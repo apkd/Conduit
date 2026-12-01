@@ -16,6 +16,11 @@ in {
       default = 5080;
       description = "HTTP port on 127.0.0.1.";
     };
+    logFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional absolute path for the server log.";
+    };
     tokenFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -40,8 +45,8 @@ in {
         message = "services.conduit accepts only one of tokenFile and tokenSha256File.";
       }
       {
-        assertion = lib.all (path: path == null || lib.hasPrefix "/" path) [ cfg.tokenFile cfg.tokenSha256File ];
-        message = "services.conduit token file paths must be absolute.";
+        assertion = lib.all (path: path == null || lib.hasPrefix "/" path) [ cfg.tokenFile cfg.tokenSha256File cfg.logFile ];
+        message = "services.conduit file paths must be absolute.";
       }
       {
         assertion = !cfg.protectProcess || pkgs.stdenv.hostPlatform.isLinux;
@@ -59,7 +64,8 @@ in {
       Service = {
         ExecStart = escapeExecArgs ([
           (lib.getExe cfg.package) "--http" "--port" (toString cfg.port)
-        ] ++ lib.optionals (cfg.tokenFile != null) [ "--token-file" cfg.tokenFile ]
+        ] ++ lib.optionals (cfg.logFile != null) [ "--log-file" cfg.logFile ]
+          ++ lib.optionals (cfg.tokenFile != null) [ "--token-file" cfg.tokenFile ]
           ++ lib.optionals (cfg.tokenSha256File != null) [ "--token-sha256-file" cfg.tokenSha256File ]
           ++ lib.optional cfg.protectProcess "--protect-process");
         Environment = [ "PATH=${config.home.profileDirectory}/bin:/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin" ]

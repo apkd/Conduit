@@ -126,7 +126,7 @@ inputs.conduit.homeManagerModules.default
 
 Apply your Home Manager configuration, then point your MCP client at
 `http://127.0.0.1:5080`. The service starts and stops automatically with your desktop
-session. You can change the port with `services.conduit.port`. Authentication is
+session. You can change the port with `services.conduit.port` and the server log path with `services.conduit.logFile`. Authentication is
 optional. To enable it, set `services.conduit.tokenFile` to a token file path as
 described below and configure the client to send it as a bearer token.
 Alternatively, set `tokenSha256File` to the absolute path of a token fingerprint
@@ -155,6 +155,9 @@ dotnet publish Conduit.Server/Conduit.csproj -c Release
 The executable is written to `Conduit.Server/publish/win-x64/conduit.exe` on Windows or `Conduit.Server/publish/linux-x64/conduit` on Linux.
 
 </details>
+
+Use `--log-file <path>` with either transport to choose the server log.
+Running `conduit --http --log-file ./logs/conduit.log` creates `./logs` if needed.
 
 ## 3. Configure your code editor
 

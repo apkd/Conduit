@@ -56,6 +56,8 @@ try
             throw new InvalidOperationException($"Binary smoke failed. Unexpected status response:\n{statusText}");
     }
 
+    if (!File.Exists(ServerLogPath(projectPath)) || new FileInfo(ServerLogPath(projectPath)).Length == 0)
+        throw new InvalidOperationException("The selected server log did not receive any output.");
     Console.WriteLine($"Binary {transport} smoke passed.");
 }
 finally
@@ -68,6 +70,8 @@ finally
     }
     catch { }
 }
+
+static string ServerLogPath(string projectPath) => Path.Combine(projectPath, "logs", "conduit.log");
 
 static async Task<string> RunStdioStatusAsync(
     string conduitExecutable,
@@ -85,6 +89,8 @@ static async Task<string> RunStdioStatusAsync(
         },
     };
 
+    process.StartInfo.ArgumentList.Add("--log-file");
+    process.StartInfo.ArgumentList.Add(ServerLogPath(projectPath));
     process.Start();
     var stderrTask = CaptureStandardErrorAsync(process);
 
@@ -160,6 +166,8 @@ static async Task<string> RunHttpStatusAsync(
             UseShellExecute = false,
         },
     };
+    process.StartInfo.ArgumentList.Add("--log-file");
+    process.StartInfo.ArgumentList.Add(ServerLogPath(projectPath));
     process.StartInfo.ArgumentList.Add("--http");
     process.StartInfo.ArgumentList.Add("--url");
     process.StartInfo.ArgumentList.Add("http://127.0.0.1:0");

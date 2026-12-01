@@ -42,6 +42,11 @@ var portOption = new Option<ushort?>("--port")
     Description = "HTTP port when running with --http. Uses 127.0.0.1 unless --url is provided.",
 };
 
+var logFileOption = new Option<string?>("--log-file")
+{
+    Description = "Write the server log to this file (stdio or HTTP).",
+};
+
 var tokenFileOption = new Option<string?>("--token-file")
 {
     Description = "Enable HTTP bearer token authentication using a token file; read once at startup.",
@@ -72,6 +77,7 @@ var rootCommand = new RootCommand("Conduit MCP server")
     httpOption,
     urlOption,
     portOption,
+    logFileOption,
     tokenFileOption,
     tokenSha256FileOption,
     protectProcessOption,
@@ -110,18 +116,26 @@ rootCommand.SetAction(async parseResult =>
         var tokenFile = parseResult.GetValue(tokenFileOption);
         var tokenSha256File = parseResult.GetValue(tokenSha256FileOption);
         var protectProcess = parseResult.GetValue(protectProcessOption);
-        if (http)
-            return await RunHttpAsync(url, port, tokenFile, tokenSha256File, protectProcess);
-
-        if (tokenFile is not null || tokenSha256File is not null || protectProcess)
+        var logFile = parseResult.GetValue(logFileOption);
+        if (!http && (tokenFile is not null || tokenSha256File is not null || protectProcess))
         {
             Console.Error.WriteLine("--token-file, --token-sha256-file and --protect-process require --http.");
             return 1;
         }
 
-        await RunStdioAsync();
+        try
+        {
+            if (http)
+                return await RunHttpAsync(url, port, tokenFile, tokenSha256File, protectProcess, logFile);
 
-        return 0;
+            await RunStdioAsync(logFile);
+            return 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine($"Server startup failed: {exception.Message}");
+            return 1;
+        }
     }
 );
 
@@ -132,7 +146,7 @@ static bool LooksLikeUnityProject(string path) =>
     && Directory.Exists(Path.Combine(path, "Packages"))
     && File.Exists(Path.Combine(path, "ProjectSettings", "ProjectVersion.txt"));
 
-static async Task RunStdioAsync()
+static async Task RunStdioAsync(string? logFile)
 {
     var builder = Host.CreateApplicationBuilder(
         new HostApplicationBuilderSettings
@@ -140,7 +154,7 @@ static async Task RunStdioAsync()
             Args = GetHostArguments(),
         }
     );
-    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services);
+    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile);
     builder.Services
         .AddMcpServer()
         .WithRequestFilters(filters =>
@@ -159,7 +173,8 @@ static async Task<int> RunHttpAsync(
     ushort? port,
     string? tokenFile,
     string? tokenSha256File,
-    bool protectProcess)
+    bool protectProcess,
+    string? logFile)
 {
     Func<HttpContext, RequestDelegate, Task> authenticate;
     try
@@ -185,7 +200,7 @@ static async Task<int> RunHttpAsync(
     if (ResolveHttpUrl(url, port) is { Length: > 0 } resolvedUrl)
         builder.WebHost.UseUrls(resolvedUrl);
 
-    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services);
+    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile);
     builder.Services
         .AddMcpServer()
         .WithRequestFilters(filters =>
@@ -223,14 +238,15 @@ static string[] GetHostArguments() =>
 static void ConfigureCommon(
     ConfigurationManager configuration,
     ILoggingBuilder logging,
-    IServiceCollection services
+    IServiceCollection services,
+    string? logFile
 )
 {
     configuration.AddEnvironmentVariables(prefix: ConduitEnvironment.Prefix);
 
     logging.ClearProviders();
     logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
-    var serverLogPath = ConduitHostPaths.GetServerLogPath();
+    var serverLogPath = ConduitHostPaths.GetServerLogPath(logFile);
     if (Path.GetDirectoryName(serverLogPath) is { Length: > 0 } logDirectoryPath)
         Directory.CreateDirectory(logDirectoryPath);
 

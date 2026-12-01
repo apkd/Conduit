@@ -2,6 +2,8 @@ namespace Conduit;
 
 static class ConduitHostPaths
 {
-    public static string GetServerLogPath()
-        => Path.Combine(Path.GetTempPath(), "Conduit", "conduit-mcp-server.log");
+    internal static string GetServerLogPath(string? configuredPath)
+        => configuredPath == null
+            ? Path.Combine(Path.GetTempPath(), "Conduit", "conduit-mcp-server.log")
+            : Path.GetFullPath(configuredPath);
 }
