@@ -60,6 +60,29 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void ScriptableObjectReplaysItsExportedAssetReference()
+    {
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"RoundTrip_{Guid.NewGuid():N}.asset");
+        var owner = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            var material = LoadMaterial(MaterialAsset);
+            owner.references = new UnityEngine.Object?[] { material };
+            AssetDatabase.CreateAsset(owner, path);
+            var json = ConduitObjectJsonUtility.ToJson(path);
+            owner.references[0] = null;
+            EditorUtility.SetDirty(owner);
+            AssetDatabase.SaveAssets();
+
+            var diff = ConduitObjectJsonUtility.FromJsonOverwrite(path, json);
+            Assert.That(owner.references[0], Is.EqualTo(material));
+            Assert.That(diff, Does.Contain("references"));
+            Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"Camera\":{}}"));
+        }
+        finally { DeleteTemporaryAsset(path); }
+    }
+
+    [Test]
     public void SceneObjectOverwriteIsRejectedBeforeMutationInPlayMode()
     {
         var gameObject = new GameObject("Conduit Play Mode Overwrite Guard");

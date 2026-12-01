@@ -59,6 +59,9 @@ namespace Conduit
 
         static bool MatchesWrappedTypeName(Object target, string wrappedTypeName)
         {
+            if (target is ScriptableObject && wrappedTypeName == nameof(MonoBehaviour))
+                return true; // Unity serializes managed ScriptableObject assets with this native wrapper
+
             for (var current = target.GetType(); current != null && current != typeof(object); current = current.BaseType)
             {
                 if (current.Name == wrappedTypeName)
