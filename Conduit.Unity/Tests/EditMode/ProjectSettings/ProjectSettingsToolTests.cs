@@ -280,6 +280,24 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void ReplacingAnObjectReferenceUsesTheDeclaredSlotType()
+    {
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            var material = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(
+                "Packages/dev.tryfinally.conduit/Tests/EditMode/TestAssets/JsonOverwriteMaterial.mat");
+            target.references = new UnityEngine.Object?[] { material };
+            Execute(RegisterArray(target), "set", "serialized_array.references.0", UnityEditor.AssetDatabase.GetAssetPath(material.shader));
+            Assert.That(target.references[0], Is.EqualTo(material.shader));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+    }
+
+    [Test]
     public void RemovingANamedLayerPreservesItsNeighborsIndex()
     {
         var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();

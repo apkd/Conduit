@@ -11,5 +11,5 @@ sealed class ProjectSettingsArrayFixture : ScriptableObject
     int[] values = { 1 };
 
     [SerializeField]
-    UnityEngine.Object?[] references = Array.Empty<UnityEngine.Object?>();
+    internal UnityEngine.Object?[] references = Array.Empty<UnityEngine.Object?>();
 }

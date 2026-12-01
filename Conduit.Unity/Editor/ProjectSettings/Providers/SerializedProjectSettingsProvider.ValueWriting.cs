@@ -312,12 +312,6 @@ namespace Conduit
 
         static Type ResolveObjectReferenceType(SerializedProperty property)
         {
-            var current = property.propertyType == SerializedPropertyType.ExposedReference
-                ? property.exposedReferenceValue
-                : property.objectReferenceValue;
-            if (current != null)
-                return current.GetType();
-
             string typeName = property.type;
             int marker = typeName.IndexOf('$');
             int end = typeName.LastIndexOf('>');
