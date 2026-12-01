@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -11,6 +13,9 @@ namespace Conduit
     static class AssetReferencesTool
     {
         static readonly object cacheGate = new();
+        static readonly Func<string, string[]>? sourceImportGuids = (Func<string, string[]>?)typeof(AssetDatabase)
+            .GetMethod("GetSourceAssetImportDependenciesAsGUIDs", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            ?.CreateDelegate(typeof(Func<string, string[]>));
         static Dictionary<string, string[]>? reverseReferenceCache;
         static DateTime cacheTimestampUtc = DateTime.MinValue;
 
@@ -38,7 +43,7 @@ namespace Conduit
                 out var dependencies
             );
 
-            foreach (var dependencyPath in AssetDatabase.GetDependencies(assetPath, false))
+            foreach (var dependencyPath in GetDependencyPaths(assetPath))
                 if (dependencyPath != assetPath)
                     if (AssetDatabase.AssetPathToGUID(dependencyPath) is { Length: > 0 } dependencyGuid)
                         dependencies.Add((dependencyGuid, dependencyPath));
@@ -90,6 +95,19 @@ namespace Conduit
         static string BuildAmbiguousSelectionMessage(string asset, string[] assetPaths, string commandName)
             => $"Asset selector '{asset}' matched {assetPaths.Length} assets, but {commandName} requires a single asset.";
 
+        static IEnumerable<string> GetDependencyPaths(string path)
+        {
+            var references = AssetDatabase.GetDependencies(path, false);
+            // shader includes are source inputs to the importer, not serialized object references
+            if (sourceImportGuids == null || !(path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".compute", StringComparison.OrdinalIgnoreCase)) || AssetDatabase.IsValidFolder(path))
+                return references;
+
+            var inputs = sourceImportGuids(path);
+            return inputs.Length == 0 ? references : references.Union(
+                inputs.Select(AssetDatabase.GUIDToAssetPath).Where(p => p.Length != 0), StringComparer.OrdinalIgnoreCase);
+        }
+
         static Dictionary<string, string[]> GetOrCreateReverseReferenceCache(bool rebuildCache)
         {
             lock (cacheGate)
@@ -127,7 +145,7 @@ namespace Conduit
                 if (AssetDatabase.GUIDToAssetPath(assetGuid) is not { Length: > 0 } assetPath)
                     continue;
 
-                foreach (var dependencyPath in AssetDatabase.GetDependencies(assetPath, false))
+                foreach (var dependencyPath in GetDependencyPaths(assetPath))
                 {
                     if (dependencyPath == assetPath)
                         continue;
