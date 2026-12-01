@@ -20,9 +20,19 @@ namespace Conduit
             if (target.Length == 0)
                 return Array.Empty<MemberInfo>();
             var index = LoadIndexForHelpers();
+            string? assembly = null;
             int separator = target.IndexOf("::", StringComparison.Ordinal);
             if (separator >= 0)
-                return FindTargetMembers(target.Substring(0, separator), target.Substring(separator + 2));
+            {
+                var prefix = target.Substring(0, separator);
+                var rest = target.Substring(separator + 2);
+                var paren = rest.IndexOf('(');
+                if (paren < 0 || rest.AsSpan(0, paren).IndexOf('.') < 0
+                    || !AppDomain.CurrentDomain.GetAssemblies().Any(a => GetAssemblyName(a) == prefix))
+                    return FindTargetMembers(prefix, rest);
+                assembly = prefix;
+                target = rest;
+            }
 
             int signature = target.IndexOf('(');
             var types = signature < 0 ? FindTargetTypes(target) : TypeMatch.None();
@@ -52,6 +62,8 @@ namespace Conduit
                     return members;
             }
 
+            if (assembly != null)
+                return Array.Empty<MemberInfo>();
             if (types.CandidateCount > 0)
                 return TypeTargets(types);
 
@@ -81,11 +93,17 @@ namespace Conduit
                 int rank = NameMatching.None;
                 var types = FindTargetTypes(type);
                 if (types.Type is { } selected)
-                    CollectTargetMembers(selected, query, matches, ref rank);
+                    Collect(selected);
                 else
                     foreach (var candidate in types.Candidates)
-                        CollectTargetMembers(candidate, query, matches, ref rank);
+                        Collect(candidate);
                 return SortTargets(matches);
+
+                void Collect(Type candidate)
+                {
+                    if (assembly == null || (types.IsExact && GetAssemblyName(candidate.Assembly) == assembly))
+                        CollectTargetMembers(candidate, query, matches, ref rank);
+                }
             }
         }
 

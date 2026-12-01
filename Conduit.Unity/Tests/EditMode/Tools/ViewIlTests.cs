@@ -36,6 +36,16 @@ public sealed class ViewIlTests
     }
 
     [Test]
+    public void DetourSelectorOpensOnlyTheRequestedAssemblyAndOverload()
+    {
+        var type = typeof(ViewIlFixture);
+        var member = type.FullName + ".Choose(int) -> int";
+        var selector = type.Assembly.GetName().Name + "::" + member;
+        Assert.That(Inspect(selector), Is.EqualTo(Inspect(nameof(ViewIlFixture) + "::Choose(int)")));
+        Assert.That(ReflectionQueryEngine.ResolveTarget(typeof(string).Assembly.GetName().Name + "::" + member), Is.Empty);
+    }
+
+    [Test]
     public void OverloadsReturnSelectorsThatEachResolveOneBody()
     {
         var result = ViewIlTool.Execute(nameof(ViewIlFixture) + "::Choose");

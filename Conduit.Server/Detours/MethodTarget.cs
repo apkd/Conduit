@@ -100,28 +100,33 @@ sealed class MethodTarget
         var assemblySeparator = selector.IndexOf("::", StringComparison.Ordinal);
         if (assemblySeparator >= 0)
         {
-            if (!selector.AsSpan(0, assemblySeparator).SequenceEqual(AssemblyName))
+            var signatureStart = selector.IndexOf('(');
+            if (signatureStart < assemblySeparator + 2)
                 return false;
 
-            var memberOffset = assemblySeparator + 2;
-            var expectedLength = DeclaringTypeName.Length + MethodName.Length + 2;
-            if (selector.Length < memberOffset + expectedLength
-                || !selector.AsSpan(memberOffset, DeclaringTypeName.Length).SequenceEqual(DeclaringTypeName)
-                || selector[memberOffset + DeclaringTypeName.Length] != '.'
-                || !selector.AsSpan(
-                        memberOffset + DeclaringTypeName.Length + 1,
-                        MethodName.Length
-                    ).SequenceEqual(MethodName)
-                || selector[memberOffset + expectedLength - 1] != '(')
+            var owner = selector.AsSpan(0, assemblySeparator);
+            var member = selector.AsSpan(assemblySeparator + 2, signatureStart - assemblySeparator - 2);
+            if (member.SequenceEqual(MethodName))
+            {
+                // reflection qualifies the type, rather than prefixing the whole selector with its assembly
+                var comma = owner.LastIndexOf(',');
+                if (comma >= 0 && !owner[(comma + 1)..].Trim().SequenceEqual(AssemblyName))
+                    return false;
+                var type = comma < 0 ? owner : owner[..comma];
+                if (!MatchesReflectionType(type))
+                    return false;
+            }
+            else if (!owner.SequenceEqual(AssemblyName)
+                     || member.Length != DeclaringTypeName.Length + MethodName.Length + 1
+                     || !member.StartsWith(DeclaringTypeName, StringComparison.Ordinal)
+                     || member[DeclaringTypeName.Length] != '.'
+                     || !member[(DeclaringTypeName.Length + 1)..].SequenceEqual(MethodName))
                 return false;
 
-            if (string.Equals(selector, CanonicalSelector, StringComparison.Ordinal))
-                return true;
-
-            return MethodSelectorSignatureComparer.Equals(
-                selector.AsSpan(memberOffset + expectedLength - 1),
-                CanonicalSelector.AsSpan(memberOffset + expectedLength - 1)
-            );
+            var canonicalSelector = CanonicalSelector;
+            var canonical = canonicalSelector.AsSpan(canonicalSelector.IndexOf('('));
+            var signature = selector.AsSpan(signatureStart);
+            return signature.SequenceEqual(canonical) || MethodSelectorSignatureComparer.Equals(signature, canonical);
         }
 
         if (MatchesCompositeSelector(selector, DeclaringTypeName, 0, MethodName))
@@ -145,6 +150,17 @@ sealed class MethodTarget
                                    + "."
                                    + CSharpSignatureProvider.EscapeMetadataQualifiedName(MethodName);
         return string.Equals(selector, escapedShortSelector, StringComparison.Ordinal);
+
+        bool MatchesReflectionType(ReadOnlySpan<char> type)
+        {
+            if (type.SequenceEqual(DeclaringTypeName))
+                return true;
+            if (type.Contains('+') || type.Contains('@'))
+                return type.ToString().Replace('+', '.').Replace("@", "") == DeclaringTypeName;
+            return type.Length > 0 && char.IsLower(type[0]) && !type.Contains('.')
+                   && DeclaringTypeName.StartsWith("System.", StringComparison.Ordinal)
+                   && MethodSelectorSignatureComparer.Equals(type, DeclaringTypeName);
+        }
 
         static bool MatchesCompositeSelector(
             string selector,

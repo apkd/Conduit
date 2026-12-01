@@ -72,7 +72,7 @@ sealed partial class MethodCatalog
                 return false;
             }
 
-            var separator = selector.LastIndexOf('.', end - 1);
+            var separator = selector.AsSpan(0, end).LastIndexOfAny('.', ':');
             if (separator < 0 || separator + 1 == end)
             {
                 start = 0;

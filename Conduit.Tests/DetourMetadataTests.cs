@@ -89,6 +89,13 @@ public sealed class DetourMetadataTests
             .Single(static line => line.EndsWith("(int) -> int", StringComparison.Ordinal));
         var canonicalTarget = catalog.Resolve(canonical).Target;
         await Assert.That(canonicalTarget).IsNotNull();
+        var type = typeof(DetourSignatureFixture);
+        var memberSelector = "::Overload(int) -> int";
+        await Assert.That(catalog.Resolve(type.FullName!.Replace('+', '.') + memberSelector).Target)
+            .IsSameReferenceAs(canonicalTarget);
+        await Assert.That(catalog.Resolve($"{type.FullName}, {type.Assembly.GetName().Name}{memberSelector}").Target)
+            .IsSameReferenceAs(canonicalTarget);
+        await Assert.That(catalog.Resolve($"{type.FullName}, MissingAssembly{memberSelector}").Target).IsNull();
 
         var clrStyle = canonical.Replace(
             "(int) -> int",
