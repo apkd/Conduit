@@ -8,9 +8,9 @@ namespace Conduit
     // this DOM retains unknown values and ordering
     static partial class ConduitSimpleJson
     {
-        internal static JsonDocument ParseObject(string json)
+        internal static JsonDocument ParseObject(string json, bool allowUnityFloats = false)
         {
-            var parser = new Parser(json);
+            var parser = new Parser(json, allowUnityFloats);
             if (parser.ParseValue() is not JsonObjectValue value)
                 throw new InvalidOperationException("JSON root must be an object.");
 

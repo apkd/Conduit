@@ -13,7 +13,10 @@ namespace Conduit
             readonly string json;
             int index;
 
-            internal Parser(string json) => this.json = json;
+            readonly bool allowUnityFloats;
+
+            internal Parser(string json, bool allowUnityFloats = false)
+                => (this.json, this.allowUnityFloats) = (json, allowUnityFloats);
 
             internal JsonValue? ParseValue()
             {
@@ -29,12 +32,17 @@ namespace Conduit
                     't'                      => ParseLiteral("true", new JsonBoolValue { Value = true }),
                     'f'                      => ParseLiteral("false", new JsonBoolValue { Value = false }),
                     'n'                      => ParseLiteral("null", JsonNullValue.Instance),
+                    'I' when allowUnityFloats => ParseUnityFloat("Infinity"),
+                    'N' when allowUnityFloats => ParseUnityFloat("NaN"),
+                    '-' when allowUnityFloats && index + 1 < json.Length && json[index + 1] == 'I' => ParseUnityFloat("-Infinity"),
                     '-' or >= '0' and <= '9' => new JsonNumberValue { Value = ParseNumber() },
                     _ => throw new InvalidOperationException(
                         $"Unexpected JSON token '{json[index]}'."
                     ),
                 };
             }
+
+            JsonValue ParseUnityFloat(string literal) => ParseLiteral(literal, new JsonNumberValue { Value = literal });
 
             internal void ExpectEnd()
             {

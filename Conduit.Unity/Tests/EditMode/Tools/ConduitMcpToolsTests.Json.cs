@@ -480,6 +480,33 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void FromJsonOverwrite_RoundTripsLiveSceneReferenceAndReportsAnExplicitClear()
+    {
+        var owner = new GameObject("Joint owner", typeof(Rigidbody), typeof(FixedJoint));
+        var other = new GameObject("Connected body", typeof(Rigidbody));
+        try
+        {
+            var joint = owner.GetComponent<FixedJoint>();
+            var body = other.GetComponent<Rigidbody>();
+            joint.connectedBody = body;
+            var query = ConduitObjectId.FormatObjectId(joint);
+            var snapshot = ConduitObjectJsonUtility.ToJson(query);
+            ConduitObjectJsonUtility.FromJsonOverwrite(query, snapshot);
+            Assert.That(joint.connectedBody, Is.EqualTo(body));
+            var cleared = ConduitObjectJsonUtility.FromJsonOverwrite(query, "{\"FixedJoint\":{\"m_ConnectedBody\":{\"instanceID\":0}}}");
+            Assert.That(joint.connectedBody, Is.Null);
+            Assert.That(cleared, Does.Contain("m_ConnectedBody"));
+            ConduitObjectJsonUtility.FromJsonOverwrite(query, snapshot);
+            Assert.That(joint.connectedBody, Is.EqualTo(body));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(owner);
+            UnityEngine.Object.DestroyImmediate(other);
+        }
+    }
+
+    [Test]
     public void FromJsonOverwrite_SceneGameObjectNameChangePersists()
     {
         var gameObject = Camera.main?.gameObject;

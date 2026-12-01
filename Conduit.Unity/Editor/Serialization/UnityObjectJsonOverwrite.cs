@@ -58,7 +58,7 @@ namespace Conduit
                 return false;
 
             Undo.RecordObject(target, UndoName);
-            EditorJsonUtility.FromJsonOverwrite(json, target);
+            SceneObjectJson.Overwrite(target, json);
             ApplyGameObjectNameOverwrite(target, json);
             MarkPrefabOverrideIfNeeded(target);
             EditorSceneManager.MarkSceneDirty(prefabStage.scene);
@@ -123,10 +123,10 @@ namespace Conduit
                 throw new InvalidOperationException("Resolved scene object does not belong to a loaded scene.");
 
             Undo.RecordObject(target, UndoName);
-            EditorJsonUtility.FromJsonOverwrite(json, target);
+            SceneObjectJson.Overwrite(target, json);
             ApplyGameObjectNameOverwrite(target, json);
             MarkPrefabOverrideIfNeeded(target);
-            var afterJson = EditorJsonUtility.ToJson(target, true);
+            var afterJson = SceneObjectJson.ToJson(target);
             if (beforeJson != afterJson)
                 EditorSceneManager.MarkSceneDirty(scene);
 

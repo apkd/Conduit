@@ -29,7 +29,7 @@ namespace Conduit
                 );
             }
 
-            return EditorJsonUtility.ToJson(target, true);
+            return SceneObjectJson.ToJson(target);
         }
 
         internal static string FromJsonOverwrite(string query, string json)
@@ -51,9 +51,9 @@ namespace Conduit
                 );
 
             var normalizedJson = NormalizeOverwriteJson(target, json);
-            var beforeJson = EditorJsonUtility.ToJson(target, true);
+            var beforeJson = SceneObjectJson.ToJson(target);
             var updatedTarget = UnityObjectJsonOverwrite.Apply(target, normalizedJson, beforeJson, out var afterJson);
-            afterJson ??= EditorJsonUtility.ToJson(updatedTarget, true);
+            afterJson ??= SceneObjectJson.ToJson(updatedTarget);
             using var pooledPaths = ConduitPool.GetPooledList<string>(out var changedPaths);
             SerializedJsonDiff.CollectChangedPaths(beforeJson, afterJson, changedPaths);
             return SerializedJsonDiff.FormatChangedPathList(changedPaths);
