@@ -23,7 +23,8 @@ try
     var endpoint = await WaitForPlayerAsync(
         ipcRoot,
         static _ => true,
-        TimeSpan.FromMinutes(2)
+        TimeSpan.FromMinutes(2),
+        options.Launcher == null ? player : null
     );
     endpoints.Add(endpoint);
     Console.WriteLine(
@@ -418,7 +419,8 @@ static Process StartPlayer(Options options, string ipcRoot)
 static async Task<PlayerEndpoint> WaitForPlayerAsync(
     string ipcRoot,
     Func<PlayerEndpoint, bool> predicate,
-    TimeSpan timeout)
+    TimeSpan timeout,
+    Process? startingPlayer = null)
 {
     var deadline = DateTime.UtcNow + timeout;
     while (DateTime.UtcNow < deadline)
@@ -454,6 +456,9 @@ static async Task<PlayerEndpoint> WaitForPlayerAsync(
                     exception is IOException
                     or UnauthorizedAccessException
                     or System.Text.Json.JsonException) { }
+
+        if (startingPlayer is { HasExited: true })
+            throw new InvalidOperationException($"Player exited before connecting (exit code {startingPlayer.ExitCode}).");
 
         await Task.Delay(100);
     }
