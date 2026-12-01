@@ -52,19 +52,10 @@ namespace Conduit
 
             var normalizedJson = NormalizeOverwriteJson(target, json);
             var beforeJson = EditorJsonUtility.ToJson(target, true);
-            var beforeOwningGameObjectName = SerializedJsonDiff.GetComparableOwningGameObjectName(
-                target,
-                normalizedJson
-            );
             var updatedTarget = UnityObjectJsonOverwrite.Apply(target, normalizedJson, beforeJson, out var afterJson);
             afterJson ??= EditorJsonUtility.ToJson(updatedTarget, true);
             using var pooledPaths = ConduitPool.GetPooledList<string>(out var changedPaths);
             SerializedJsonDiff.CollectChangedPaths(beforeJson, afterJson, changedPaths);
-            SerializedJsonDiff.AddOwningGameObjectNameChangeIfNeeded(
-                updatedTarget,
-                beforeOwningGameObjectName,
-                changedPaths
-            );
             return SerializedJsonDiff.FormatChangedPathList(changedPaths);
         }
 

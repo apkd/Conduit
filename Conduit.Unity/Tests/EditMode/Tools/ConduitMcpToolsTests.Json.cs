@@ -506,31 +506,18 @@ public sealed partial class ConduitMcpToolsTests
         }
     }
 
-    [Test]
-    public void FromJsonOverwrite_ComponentNamePatchRenamesOwningGameObjectAndReportsChange()
+    [TestCase("")]
+    [TestCase("NotTheOwnerName")]
+    public void FromJsonOverwrite_ComponentNamePatchDoesNotRenameItsOwner(string name)
     {
         var camera = Camera.main;
         Assert.That(camera, Is.Not.Null);
 
         var query = ConduitObjectId.FormatObjectId(camera);
         var originalName = camera!.gameObject.name;
-        var desiredName = $"{originalName}_FromComponent";
-        try
-        {
-            var result = ConduitObjectJsonUtility.FromJsonOverwrite(
-                query,
-                $"{{\"Camera\":{{\"m_Name\":\"{desiredName}\"}}}}");
-
-            Assert.That(result, Does.StartWith("Applied changes:"));
-            Assert.That(result, Does.Contain("- GameObject.m_Name"));
-            Assert.That(camera.gameObject.name, Is.EqualTo(desiredName));
-        }
-        finally
-        {
-            camera.gameObject.name = originalName;
-            EditorSceneManager.MarkSceneDirty(camera.gameObject.scene);
-            EditorSceneManager.SaveScene(camera.gameObject.scene);
-        }
+        var result = ConduitObjectJsonUtility.FromJsonOverwrite(query, $"{{\"Camera\":{{\"m_Name\":\"{name}\"}}}}");
+        Assert.That(camera.gameObject.name, Is.EqualTo(originalName));
+        Assert.That(result, Does.Not.Contain("GameObject.m_Name"));
     }
 
     [Test]

@@ -59,7 +59,7 @@ namespace Conduit
 
             Undo.RecordObject(target, UndoName);
             EditorJsonUtility.FromJsonOverwrite(json, target);
-            ApplyOwningGameObjectNameOverwrite(target, json);
+            ApplyGameObjectNameOverwrite(target, json);
             MarkPrefabOverrideIfNeeded(target);
             EditorSceneManager.MarkSceneDirty(prefabStage.scene);
             ConduitSceneCommandUtility.SavePrefabStage(prefabStage);
@@ -78,7 +78,7 @@ namespace Conduit
                 var stageTarget = RemapToPrefabContents(target, currentPrefabStage.prefabContentsRoot);
                 Undo.RecordObject(stageTarget, UndoName);
                 EditorJsonUtility.FromJsonOverwrite(json, stageTarget);
-                ApplyOwningGameObjectNameOverwrite(stageTarget, json);
+                ApplyGameObjectNameOverwrite(stageTarget, json);
                 MarkPrefabOverrideIfNeeded(stageTarget);
                 EditorSceneManager.MarkSceneDirty(currentPrefabStage.scene);
                 ConduitSceneCommandUtility.SavePrefabStage(currentPrefabStage);
@@ -92,7 +92,7 @@ namespace Conduit
                 var editableTarget = RemapToPrefabContents(target, prefabRoot);
                 Undo.RecordObject(editableTarget, UndoName);
                 EditorJsonUtility.FromJsonOverwrite(json, editableTarget);
-                ApplyOwningGameObjectNameOverwrite(editableTarget, json);
+                ApplyGameObjectNameOverwrite(editableTarget, json);
                 MarkPrefabOverrideIfNeeded(editableTarget);
                 PrefabUtility.SaveAsPrefabAsset(prefabRoot, assetPath);
                 AssetDatabase.SaveAssets();
@@ -122,14 +122,12 @@ namespace Conduit
             if (!scene.IsValid() || !scene.isLoaded)
                 throw new InvalidOperationException("Resolved scene object does not belong to a loaded scene.");
 
-            var beforeOwningGameObjectName = gameObject.name;
             Undo.RecordObject(target, UndoName);
             EditorJsonUtility.FromJsonOverwrite(json, target);
-            ApplyOwningGameObjectNameOverwrite(target, json);
+            ApplyGameObjectNameOverwrite(target, json);
             MarkPrefabOverrideIfNeeded(target);
             var afterJson = EditorJsonUtility.ToJson(target, true);
-            if (beforeJson != afterJson
-                || beforeOwningGameObjectName != gameObject.name)
+            if (beforeJson != afterJson)
                 EditorSceneManager.MarkSceneDirty(scene);
 
             return afterJson;
@@ -145,13 +143,10 @@ namespace Conduit
             AssetDatabase.SaveAssets();
         }
 
-        static void ApplyOwningGameObjectNameOverwrite(Object target, string json)
+        static void ApplyGameObjectNameOverwrite(Object target, string json)
         {
-            var gameObject = target.AsGameObject();
-            if (gameObject == null || !SerializedJsonDiff.TryReadRootNameOverwrite(json, out var name))
-                return;
-
-            gameObject.name = name;
+            if (target is GameObject gameObject && SerializedJsonDiff.TryReadRootNameOverwrite(json, out var name))
+                gameObject.name = name;
         }
 
         static Object RemapToPrefabContents(Object originalTarget, GameObject prefabContentsRoot)

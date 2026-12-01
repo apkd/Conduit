@@ -3,8 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace Conduit
 {
@@ -56,9 +54,6 @@ namespace Conduit
             return builder.ToString();
         }
 
-        internal static string? GetComparableOwningGameObjectName(Object target, string json)
-            => target is Component && TryReadRootNameOverwrite(json, out _) ? target.AsGameObject()?.name : null;
-
         internal static bool TryReadRootNameOverwrite(string json, out string name)
         {
             name = string.Empty;
@@ -88,20 +83,6 @@ namespace Conduit
             }
 
             return false;
-        }
-
-        internal static void AddOwningGameObjectNameChangeIfNeeded(Object updatedTarget, string? beforeOwningGameObjectName, List<string> changedPaths)
-        {
-            if (beforeOwningGameObjectName == null)
-                return;
-
-            var updatedOwningGameObjectName = updatedTarget.AsGameObject()?.name;
-            if (updatedOwningGameObjectName == null
-                || beforeOwningGameObjectName == updatedOwningGameObjectName
-                || changedPaths.Contains("GameObject.m_Name"))
-                return;
-
-            changedPaths.Add("GameObject.m_Name");
         }
 
         internal static bool TryFlatten(string json, Dictionary<string, string> values)
