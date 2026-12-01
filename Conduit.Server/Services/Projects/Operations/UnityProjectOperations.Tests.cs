@@ -4,37 +4,16 @@ namespace Conduit;
 
 public sealed partial class UnityProjectOperations
 {
-    public Task<ToolExecutionResult> RunTestsEditModeAsync(string projectPath, string? testFilter, bool @async, CT ct)
+    internal Task<ToolExecutionResult> RunTestsAsync(
+        string projectPath, string commandType, string? testFilter, bool @async, bool includeTestNames, CT ct)
         => EnqueueAsync(
             projectPath,
             new()
             {
-                CommandType = BridgeCommandTypes.RunTestsEditMode,
+                CommandType = commandType,
                 TestFilter = testFilter,
-                Async = @async ? true : null,
-            },
-            ct
-        );
-
-    public Task<ToolExecutionResult> RunTestsPlayModeAsync(string projectPath, string? testFilter, bool @async, CT ct)
-        => EnqueueAsync(
-            projectPath,
-            new()
-            {
-                CommandType = BridgeCommandTypes.RunTestsPlayMode,
-                TestFilter = testFilter,
-                Async = @async ? true : null,
-            },
-            ct
-        );
-
-    public Task<ToolExecutionResult> RunTestsPlayerAsync(string projectPath, string? testFilter, CT ct)
-        => EnqueueAsync(
-            projectPath,
-            new()
-            {
-                CommandType = BridgeCommandTypes.RunTestsPlayer,
-                TestFilter = testFilter,
+                Async = @async,
+                IncludeTestNames = includeTestNames,
             },
             ct
         );

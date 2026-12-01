@@ -234,25 +234,14 @@ public sealed partial class ConduitMcpToolsTests
         );
     }
 
-    [Test]
-    public void FilteredTestDiagnostic_IncludesStartedTests()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FilteredRunListsStartedCasesOnlyWhenRequested(bool includeNames)
     {
-        try
-        {
-            RunTestsTool.ResetState();
-            RunTestsTool.SetActiveFilterPattern("*Resolve*");
-            RunTestsTool.RecordStartedFilteredTestLabel("ConduitMcpToolsTests.Resolve_TracksMatchSource");
-            RunTestsTool.RecordStartedFilteredTestLabel("ConduitMcpToolsTests.Resolve_AcceptsWhitespaceAfterExactObjectIdPrefix");
-
-            var diagnostic = RunTestsTool.BuildFilteredTestRunDiagnostic("Passed 2 tests.");
-            Assert.That(diagnostic, Does.StartWith("Passed 2 tests."));
-            Assert.That(diagnostic, Does.Contain("RAN TESTS:"));
-            Assert.That(diagnostic, Does.Contain("ConduitMcpToolsTests.Resolve_TracksMatchSource"));
-            Assert.That(diagnostic, Does.Contain("ConduitMcpToolsTests.Resolve_AcceptsWhitespaceAfterExactObjectIdPrefix"));
-        }
-        finally
-        {
-            RunTestsTool.ResetState();
-        }
+        var diagnostic = RunTestsTool.FormatRunDiagnostic(
+            "Passed 2 tests.", "*Resolve*", includeNames ? new[] { "A.Resolve", "B.Resolve" } : null);
+        Assert.That(diagnostic, Does.Contain("Passed 2 tests.").And.Contain("*Resolve*"));
+        Assert.That(diagnostic.Contains("A.Resolve"), Is.EqualTo(includeNames));
+        Assert.That(diagnostic.Contains("B.Resolve"), Is.EqualTo(includeNames));
     }
 }

@@ -27,7 +27,7 @@ namespace Conduit
                 new()
                 {
                     outcome = result.FailCount > 0 ? ToolOutcome.TestFailed : ToolOutcome.Success,
-                    diagnostic = RunTestsTool.BuildFilteredTestRunDiagnostic(RunTestsTool.BuildCompletionSummary(result)),
+                    diagnostic = RunTestsTool.BuildCompletionSummary(result),
                 }
             );
         }
@@ -38,7 +38,7 @@ namespace Conduit
                 return;
 
             logCapture.HandleTestStarted(test);
-            RunTestsTool.RecordStartedFilteredTest(test);
+            RunTestsTool.RecordStartedTest(test, run.IncludeTestNames);
         }
 
         void HandleTestFinished(ITestResultAdaptor result)
@@ -76,7 +76,7 @@ namespace Conduit
                 new()
                 {
                     outcome = ToolOutcome.Exception,
-                    diagnostic = RunTestsTool.BuildFilteredTestRunDiagnostic(message),
+                    diagnostic = message,
                     exception = new()
                     {
                         type = typeof(InvalidOperationException).FullName ?? nameof(InvalidOperationException),
@@ -96,6 +96,7 @@ namespace Conduit
 
             // cancellation and runner errors take precedence over a normal completion callback
             // callbacks can fire before play mode exits and before all log messages are delivered
+            result.diagnostic = RunTestsTool.FormatRunDiagnostic(result.diagnostic ?? string.Empty, run);
             pendingResult = result;
             pendingCompletionRestored = false;
             checkpointCompletion(result);

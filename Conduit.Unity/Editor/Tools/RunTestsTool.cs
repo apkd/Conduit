@@ -14,16 +14,12 @@ namespace Conduit
         internal static readonly string LargeTestRunLogNote =
             $"*Non-error logs are omitted when more than {FullLogTestLimit} tests run.*";
         static readonly HashSet<string> startedTestSet = new(StringComparer.Ordinal);
-        static readonly List<string> filteredStartedTests = new();
-        static readonly HashSet<string> filteredStartedTestSet = new(StringComparer.Ordinal);
-        static string? activeTestFilterPattern;
-        static int startedTestCount;
+        static readonly List<string> listedTests = new();
 
         internal static void ApplyFilter(Filter filter, string? rawTestFilter)
         {
             ResetState();
-            activeTestFilterPattern = TestNameFilter.Normalize(rawTestFilter);
-            if (activeTestFilterPattern is { Length: > 0 })
+            if (TestNameFilter.Normalize(rawTestFilter) is { Length: > 0 } activeTestFilterPattern)
                 filter.groupNames = new[] { TestNameFilter.ToRegexPattern(activeTestFilterPattern) };
         }
 
@@ -94,7 +90,7 @@ namespace Conduit
             => new()
             {
                 outcome = ToolOutcome.Cancelled,
-                diagnostic = BuildFilteredTestRunDiagnostic(BuildCancelledTestRunDiagnostic(result)),
+                diagnostic = BuildCancelledTestRunDiagnostic(result),
             };
 
         internal static BridgeCommandResult CreateRequestCancelledResult()
@@ -164,64 +160,34 @@ namespace Conduit
             }
         }
 
-        internal static void RecordStartedFilteredTest(ITestAdaptor test)
+        internal static void RecordStartedTest(ITestAdaptor test, bool includeNames)
         {
             if (test.IsSuite || test.HasChildren)
                 return;
 
-            RecordStartedTestLabel(GetTestLabel(test));
-        }
-
-        internal static void SetActiveFilterPattern(string? rawTestFilter)
-            => activeTestFilterPattern = TestNameFilter.Normalize(rawTestFilter);
-
-        internal static void RecordStartedTestLabel(string label)
-        {
-            if (string.IsNullOrWhiteSpace(label) || !startedTestSet.Add(label))
-                return;
-
-            startedTestCount++;
-            if (HasActiveTestFilter())
-                RecordStartedFilteredTestLabel(label);
-        }
-
-        internal static void RecordStartedFilteredTestLabel(string label)
-        {
-            if (!HasActiveTestFilter() || string.IsNullOrWhiteSpace(label) || !filteredStartedTestSet.Add(label))
-                return;
-
-            filteredStartedTests.Add(label);
+            var label = GetTestLabel(test);
+            if (!string.IsNullOrWhiteSpace(label) && startedTestSet.Add(label) && includeNames)
+                listedTests.Add(label);
         }
 
         internal static bool ShouldIncludeAllTestLogs()
-            => ShouldIncludeAllTestLogs(startedTestCount);
+            => ShouldIncludeAllTestLogs(startedTestSet.Count);
 
         internal static bool ShouldIncludeAllTestLogs(int testCount)
             => testCount <= FullLogTestLimit;
 
-        internal static string BuildFilteredTestRunDiagnostic(string diagnostic)
+        internal static string FormatRunDiagnostic(string diagnostic, PendingOperationState run)
+            => FormatRunDiagnostic(diagnostic, run.TestFilter, run.IncludeTestNames ? listedTests : null);
+
+        internal static string FormatRunDiagnostic(string diagnostic, string? filter, IReadOnlyList<string>? names)
         {
-            if (!HasActiveTestFilter())
+            if (TestNameFilter.Normalize(filter) is { Length: > 0 } pattern)
+                diagnostic += $"\nFilter: {pattern}";
+            if (names == null)
                 return diagnostic;
 
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            if (!string.IsNullOrWhiteSpace(diagnostic))
-            {
-                builder.Append(diagnostic.TrimEnd());
-                builder.AppendLine().AppendLine();
-            }
-
-            builder.AppendLine("RAN TESTS:");
-            if (filteredStartedTests.Count == 0)
-            {
-                builder.Append("(none)");
-                return builder.ToString();
-            }
-
-            foreach (var testLabel in filteredStartedTests)
-                builder.AppendLine(testLabel);
-
-            return builder.ToTrimmedString();
+            var cases = names.Count == 0 ? "(none)" : string.Join("\n", names);
+            return $"{diagnostic}\n\nRAN TESTS:\n{cases}";
         }
 
         internal static string BuildTestNameRegexPattern(string testFilter)
@@ -229,11 +195,8 @@ namespace Conduit
 
         internal static void ResetState()
         {
-            activeTestFilterPattern = null;
-            startedTestCount = 0;
             startedTestSet.Clear();
-            filteredStartedTests.Clear();
-            filteredStartedTestSet.Clear();
+            listedTests.Clear();
         }
 
         static bool IsUserStoppedPlayModeTestRun(string message, bool isPlayModeTestCommand)
@@ -268,7 +231,7 @@ namespace Conduit
             if (result.FailCount <= 0 || result.Message is not { Length: > 0 })
                 return false;
 
-            builder.Append(result.Name)
+            builder.Append(string.IsNullOrWhiteSpace(result.FullName) ? result.Name : result.FullName)
                 .Append(": ")
                 .AppendLine(result.Message);
             if (result.StackTrace is { Length: > 0 })
@@ -288,9 +251,6 @@ namespace Conduit
                 ? result.Message
                 : null;
         }
-
-        static bool HasActiveTestFilter()
-            => !string.IsNullOrWhiteSpace(activeTestFilterPattern);
 
         static string GetTestLabel(ITestAdaptor test)
             => string.IsNullOrWhiteSpace(test.FullName) ? test.Name : test.FullName;

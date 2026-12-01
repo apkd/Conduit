@@ -29,6 +29,7 @@ namespace Conduit
                         Snippet = operation.Snippet,
                         Args = operation.Args,
                         TestFilter = operation.TestFilter,
+                        IncludeTestNames = operation.IncludeTestNames,
                         TestRunGuid = operation.TestRunGuid,
                         IsAsync = operation.IsAsync,
                         IncludeBackgroundLogs = operation.IncludeBackgroundLogs,
@@ -78,6 +79,7 @@ namespace Conduit
                 Target = restoredState.Target,
                 Snippet = restoredState.Snippet,
                 TestFilter = restoredState.TestFilter,
+                IncludeTestNames = restoredState.IncludeTestNames,
                 TestRunGuid = restoredState.TestRunGuid,
                 IsAsync = restoredState.IsAsync,
                 IncludeBackgroundLogs = restoredState.IncludeBackgroundLogs,
@@ -171,6 +173,7 @@ namespace Conduit
             public string? Snippet;
             public string[] Args = Array.Empty<string>();
             public string? TestFilter;
+            public bool IncludeTestNames;
             public string? TestRunGuid;
             public bool IsAsync;
             public bool IncludeBackgroundLogs;

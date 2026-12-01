@@ -210,6 +210,7 @@ namespace Conduit
                 Snippet = command.snippet,
                 DisplayName = command.display_name,
                 TestFilter = command.test_filter,
+                IncludeTestNames = command.include_test_names,
                 IsAsync = command.@async,
                 IncludeBackgroundLogs = command.include_background_logs,
                 RebuildCache = command.rebuild_cache,
