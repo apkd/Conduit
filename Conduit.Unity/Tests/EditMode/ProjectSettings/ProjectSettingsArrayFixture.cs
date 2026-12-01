@@ -5,6 +5,8 @@ using UnityEngine;
 
 sealed class ProjectSettingsArrayFixture : ScriptableObject
 {
+    [SerializeField] internal string[] layers = { "Collectibles", "NPCs" };
+
     [SerializeField]
     int[] values = { 1 };
 

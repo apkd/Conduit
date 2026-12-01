@@ -280,6 +280,24 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void RemovingANamedLayerPreservesItsNeighborsIndex()
+    {
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            var registry = new ProjectSettingsRegistry();
+            SerializedProjectSettingsProvider.RegisterObject(registry, "tag_manager", target, static () => { });
+            var result = Execute(registry, "remove_element", "tag_manager.layers.0");
+            Assert.That(result, Is.EqualTo("Cleared tag_manager.layers.0: Collectibles"));
+            Assert.That(target.layers, Is.EqualTo(new[] { string.Empty, "NPCs" }));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+    }
+
+    [Test]
     public void CollectionOperationsAddAndRemoveSerializedElements()
     {
         var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();

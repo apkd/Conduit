@@ -19,7 +19,8 @@ namespace Conduit
             Func<string> read,
             Action<string>? set,
             Action<string>? add,
-            Action? remove)
+            Action? remove,
+            bool clearsOnRemove)
         {
             Key = key;
             CompactKey = ProjectSettingKey.Compact(key);
@@ -27,7 +28,8 @@ namespace Conduit
             Read = read;
             SetValue = set;
             AddValue = add;
-            RemoveElement = remove;
+            ClearsOnRemove = clearsOnRemove;
+            RemoveElement = clearsOnRemove ? () => set!(string.Empty) : remove;
         }
 
         internal string Key { get; }
@@ -37,6 +39,7 @@ namespace Conduit
         internal Action<string>? SetValue { get; }
         internal Action<string>? AddValue { get; }
         internal Action? RemoveElement { get; }
+        internal bool ClearsOnRemove { get; }
         internal ProjectSettingOperations Operations
             => (SetValue == null ? ProjectSettingOperations.None : ProjectSettingOperations.Set)
                | (AddValue == null ? ProjectSettingOperations.None : ProjectSettingOperations.AddElement)

@@ -74,15 +74,17 @@ namespace Conduit
             string key,
             Func<string> read,
             Action<string> set,
-            Action remove)
-            => Register(key, read, set, null, remove);
+            Action remove,
+            bool clearsOnRemove = false)
+            => Register(key, read, set, null, remove, clearsOnRemove);
 
         void Register(
             string key,
             Func<string> read,
             Action<string>? set,
             Action<string>? add,
-            Action? remove)
+            Action? remove,
+            bool clearsOnRemove = false)
         {
             string canonicalKey = ProjectSettingKey.Canonicalize(key);
             if (canonicalKey.Length == 0)
@@ -91,7 +93,7 @@ namespace Conduit
                     nameof(key)
                 );
 
-            settings.Add(new(canonicalKey, read, set, add, remove));
+            settings.Add(new(canonicalKey, read, set, add, remove, clearsOnRemove));
             distinctSettings = null;
             registrations = null;
             topLevelGroups = null;

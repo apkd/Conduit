@@ -210,7 +210,7 @@ namespace Conduit
             string query)
         {
             if (operation.IsRestored && operation.ProjectSettingPrevious is { } restoredPrevious)
-                return $"Removed {ProjectSettingKey.Canonicalize(query)}: {restoredPrevious} -> <removed>";
+                return DescribeRemoval(ProjectSettingKey.Canonicalize(query), restoredPrevious);
 
             var removable = registry.Settings
                 .Where(setting => Supports(setting, ProjectSettingOperations.RemoveElement))
@@ -230,7 +230,12 @@ namespace Conduit
             string previous = operation.ProjectSettingPrevious ??= setting.Read();
             operation.Target = setting.Key;
             SaveAndApply(operation, setting.RemoveElement!);
-            return $"Removed {setting.Key}: {previous} -> <removed>";
+            return DescribeRemoval(setting.Key, previous);
+
+            string DescribeRemoval(string key, string value)
+                => registry.TryGetDistinct(key, out var slot) && slot.ClearsOnRemove
+                    ? $"Cleared {key}: {value}"
+                    : $"Removed {key}: {value} -> <removed>";
         }
 
         static void EnsureUniqueWhenExact(

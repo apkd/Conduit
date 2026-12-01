@@ -147,7 +147,8 @@ namespace Conduit
                         key,
                         () => read(capturedPath),
                         writer,
-                        () => remove!(capturedPath)
+                        () => remove!(capturedPath),
+                        clearsOnRemove: key.StartsWith("tag_manager.layers.", StringComparison.Ordinal)
                     );
                 else
                     registry.Add(key, () => read(capturedPath), writer);
