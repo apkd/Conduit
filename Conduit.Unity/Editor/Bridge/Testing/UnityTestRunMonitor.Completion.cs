@@ -23,6 +23,14 @@ namespace Conduit
 
         void HandleRunFinished(ITestResultAdaptor result)
         {
+            if (TestNameFilter.Normalize(run?.TestFilter) is { } filter
+                && result.PassCount == 0 && result.FailCount == 0 && result.InconclusiveCount == 0
+                && result.SkipCount == 0 && result.TestStatus != TestStatus.Skipped)
+            {
+                QueueCompletion(new() { outcome = ToolOutcome.NoTestsMatched, diagnostic = $"No tests matched '{filter}'." });
+                return;
+            }
+
             QueueCompletion(
                 new()
                 {
@@ -96,7 +104,8 @@ namespace Conduit
 
             // cancellation and runner errors take precedence over a normal completion callback
             // callbacks can fire before play mode exits and before all log messages are delivered
-            result.diagnostic = RunTestsTool.FormatRunDiagnostic(result.diagnostic ?? string.Empty, run);
+            if (result.outcome != ToolOutcome.NoTestsMatched)
+                result.diagnostic = RunTestsTool.FormatRunDiagnostic(result.diagnostic ?? string.Empty, run);
             pendingResult = result;
             pendingCompletionRestored = false;
             checkpointCompletion(result);
