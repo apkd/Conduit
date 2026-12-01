@@ -60,8 +60,8 @@ namespace Conduit
         }
 
         bool? GetOwnedRunActivity()
-            => !string.IsNullOrEmpty(activeRunGuid)
-               && TryInvokeTestRunnerBoolMethod(testRunnerIsRunningMethod, out var running, activeRunGuid)
+            => run?.TestRunGuid is { Length: > 0 } guid
+               && TryInvokeTestRunnerBoolMethod(testRunnerIsRunningMethod, out var running, guid)
                 ? running : null;
 
         bool IsTestRunStillActive() => GetOwnedRunActivity() ?? IsAnyTestRunActive();

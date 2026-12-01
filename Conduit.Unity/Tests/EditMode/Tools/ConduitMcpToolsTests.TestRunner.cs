@@ -10,7 +10,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using System.Threading.Tasks;
 using NUnit.Framework;
 using Conduit;
 using UnityEditor;
@@ -77,23 +76,42 @@ public sealed partial class ConduitMcpToolsTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void PlayModeStartup_ReportsEndedJobEvenWhileAnotherTestRunIsActive(bool runAsync)
+    public async Task ReconnectedPlayModeRequest_ReportsEndedJobInsteadOfReplayingIt(bool runAsync)
     {
-        BridgeCommandResult? result = null;
+        var previous = OperationPersistence.RestoreActiveOperation();
+        var completion = new TaskCompletionSource<BridgeCommandResult>();
         var monitor = new UnityTestRunMonitor(new ToolLogCapture(), finished =>
         {
-            result = finished;
+            completion.SetResult(finished);
             return Task.CompletedTask;
         }, _ => { });
         try
         {
             Assert.That(monitor.IsAnyTestRunActive(), Is.True); // the enclosing Edit Mode run
-            monitor.ObserveScheduledRun(Guid.NewGuid().ToString(), BridgeCommandKind.RunTestsPlayMode, runAsync);
-            Assert.That(result?.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+            var operation = new PendingOperationState
+            {
+                RequestID = Guid.NewGuid().ToString(),
+                CommandType = BridgeCommandTypes.RunTestsPlayMode,
+                Kind = BridgeCommandKind.RunTestsPlayMode,
+                TestRunGuid = Guid.NewGuid().ToString(),
+                IsAsync = runAsync,
+            };
+            OperationPersistence.SaveActiveOperation(operation, operation.Kind);
+            var restored = OperationPersistence.RestoreActiveOperation()!;
+            Assert.That(restored.IsAsync, Is.EqualTo(runAsync));
+            Assert.That(OperationPersistence.IsStaleRestoredOperation(restored, restored.Kind, false, false), Is.False);
+            monitor.Observe(restored);
+            var finished = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.That(finished, Is.SameAs(completion.Task));
+            Assert.That(completion.Task.Result.outcome, Is.EqualTo(ToolOutcome.Cancelled));
         }
         finally
         {
             monitor.Stop();
+            if (previous != null)
+                OperationPersistence.SaveActiveOperation(previous, previous.Kind);
+            else
+                OperationPersistence.ClearActiveOperation();
         }
     }
 

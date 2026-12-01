@@ -29,6 +29,8 @@ namespace Conduit
                         Snippet = operation.Snippet,
                         Args = operation.Args,
                         TestFilter = operation.TestFilter,
+                        TestRunGuid = operation.TestRunGuid,
+                        IsAsync = operation.IsAsync,
                         IncludeBackgroundLogs = operation.IncludeBackgroundLogs,
                         ToolUsageStartedUtcTicks = operation.ToolUsageStartedUtcTicks,
                         ReimportAssetPaths = operation.ReimportAssetPaths,
@@ -76,6 +78,8 @@ namespace Conduit
                 Target = restoredState.Target,
                 Snippet = restoredState.Snippet,
                 TestFilter = restoredState.TestFilter,
+                TestRunGuid = restoredState.TestRunGuid,
+                IsAsync = restoredState.IsAsync,
                 IncludeBackgroundLogs = restoredState.IncludeBackgroundLogs,
                 ToolUsageStartedUtcTicks = restoredState.ToolUsageStartedUtcTicks,
                 Args = restoredState.Args ?? Array.Empty<string>(),
@@ -98,6 +102,8 @@ namespace Conduit
                {
                    _ when BridgeCommandKinds.IsEditorMode(commandKind)  => false,
                    _ when BridgeCommandKinds.IsAssetImport(commandKind) => !EditorApplication.isCompiling && !EditorApplication.isUpdating,
+                   // the monitor reports a vanished Play Mode job; replaying it would start a second run
+                   BridgeCommandKind.RunTestsPlayMode when !string.IsNullOrEmpty(operation.TestRunGuid) => false,
                    _ when BridgeCommandKinds.IsTest(commandKind)        => !isAnyTestRunActive && !EditorApplication.isPlayingOrWillChangePlaymode,
                    _ when commandKind == BridgeCommandKind.ProjectSettings => false,
                    _                                                    => true,
@@ -165,6 +171,8 @@ namespace Conduit
             public string? Snippet;
             public string[] Args = Array.Empty<string>();
             public string? TestFilter;
+            public string? TestRunGuid;
+            public bool IsAsync;
             public bool IncludeBackgroundLogs;
             public long ToolUsageStartedUtcTicks;
             public string[] ReimportAssetPaths = Array.Empty<string>();

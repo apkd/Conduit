@@ -36,7 +36,13 @@ namespace Conduit
         internal bool HasOutstandingWork
             => !pendingEvents.IsEmpty || !pendingMainThreadActions.IsEmpty || Volatile.Read(ref snapshot).HasOutstandingWork;
 
-        internal void Initialize() => testRunMonitor.EnsureCallbacksRegistered();
+        internal void Initialize()
+        {
+            testRunMonitor.EnsureCallbacksRegistered();
+            // Unity can finish a test run after domain reload before the client reconnects
+            if (OperationPersistence.RestoreActiveOperation() is { TestRunGuid: { Length: > 0 } } testRun)
+                RestoreSession(testRun);
+        }
 
         internal bool IsTestRunnerActive() => testRunMonitor.IsAnyTestRunActive();
 

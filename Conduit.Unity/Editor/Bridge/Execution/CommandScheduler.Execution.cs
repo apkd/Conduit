@@ -5,7 +5,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEditor.TestTools.TestRunner.Api;
 using UnityEngine;
 
 namespace Conduit
@@ -88,13 +87,9 @@ namespace Conduit
                         await ExecuteProjectSettingsAsync(operation);
                         break;
                     case BridgeCommandKind.RunTestsEditMode:
-                        testRunMonitor.Start(operation, commandKind, TestMode.EditMode, playerRun: false);
-                        break;
                     case BridgeCommandKind.RunTestsPlayMode:
-                        testRunMonitor.Start(operation, commandKind, TestMode.PlayMode, playerRun: false);
-                        break;
                     case BridgeCommandKind.RunTestsPlayer:
-                        testRunMonitor.Start(operation, commandKind, TestMode.PlayMode, playerRun: true);
+                        testRunMonitor.Start(operation);
                         break;
                     case BridgeCommandKind.ProfilerRecord:
                         await ExecuteProfilerRecordAsync(operation);
@@ -149,10 +144,7 @@ namespace Conduit
                 case BridgeCommandKind.RunTestsPlayMode:
                 case BridgeCommandKind.RunTestsPlayer:
                     logCapture.Start(operation.Kind);
-                    testRunMonitor.ResumeRestored(
-                        operation.Kind,
-                        RestorePendingTestCompletion(operation)
-                    );
+                    testRunMonitor.Observe(operation, RestorePendingTestCompletion(operation));
                     break;
                 case BridgeCommandKind.ProjectSettings:
                     logCapture.Start(operation.Kind);

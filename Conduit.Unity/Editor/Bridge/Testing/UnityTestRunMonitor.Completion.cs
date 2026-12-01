@@ -34,7 +34,7 @@ namespace Conduit
 
         void HandleTestStarted(ITestAdaptor test)
         {
-            if (!BridgeCommandKinds.IsTest(activeCommandKind))
+            if (run == null)
                 return;
 
             logCapture.HandleTestStarted(test);
@@ -43,7 +43,7 @@ namespace Conduit
 
         void HandleTestFinished(ITestResultAdaptor result)
         {
-            if (!BridgeCommandKinds.IsTest(activeCommandKind))
+            if (run == null)
                 return;
 
             var cancelledCompletion = RunTestsTool.IsCancelledTestResult(result)
@@ -59,12 +59,12 @@ namespace Conduit
 
         void HandleRunError(string message)
         {
-            if (!string.IsNullOrEmpty(activeRunGuid))
-                TestRunnerApi.CancelTestRun(activeRunGuid);
+            if (run?.TestRunGuid is { Length: > 0 } guid)
+                TestRunnerApi.CancelTestRun(guid);
 
             if (RunTestsTool.TryCreateUserStoppedPlayModeTestRunResult(
                     message,
-                    activeCommandKind == BridgeCommandKind.RunTestsPlayMode,
+                    run?.Kind == BridgeCommandKind.RunTestsPlayMode,
                     out var stoppedResult
                 ))
             {
@@ -88,7 +88,7 @@ namespace Conduit
 
         void QueueCompletion(BridgeCommandResult result, bool discardLogs = false)
         {
-            if (!BridgeCommandKinds.IsTest(activeCommandKind))
+            if (run == null)
                 return;
 
             if (pendingResult != null && !ShouldReplacePendingResult(result))
@@ -111,7 +111,7 @@ namespace Conduit
 
         void TryCompletePendingRun()
         {
-            if (!BridgeCommandKinds.IsTest(activeCommandKind) || pendingResult == null)
+            if (pendingResult == null)
                 return;
 
             var isTestRunnerActive = IsTestRunStillActive();
@@ -144,27 +144,21 @@ namespace Conduit
                 return;
             }
 
-            if (activeCommandKind == BridgeCommandKind.RunTestsPlayMode && !EditorApplication.isPlaying)
+            if (run?.Kind == BridgeCommandKind.RunTestsPlayMode && !EditorApplication.isPlaying)
             {
                 // cancelling entry can remove the Unity test job without a single test or RunFinished callback
                 if (GetOwnedRunActivity() == false)
                     QueueCompletion(new()
                     {
                         outcome = ToolOutcome.Cancelled,
-                        diagnostic = "The Unity test run ended before entering Play Mode.",
+                        diagnostic = "The Unity Play Mode test run ended without reporting a result.",
                     });
                 return;
             }
 
-            if (!asyncStartupPending)
+            if (run is { IsAsync: true } && IsTestRunStillActive())
             {
-                RemoveCompletionHooks();
-                return;
-            }
-
-            if (IsTestRunStillActive())
-            {
-                var mode = activeCommandKind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
+                var mode = run.Kind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
                 _ = complete(CreateAsyncStartedResult(mode));
             }
         }

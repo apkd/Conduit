@@ -16,12 +16,10 @@ namespace Conduit
         readonly Action<BridgeCommandResult> checkpointCompletion;
         readonly TestRunCallbacks callbacks;
         TestRunnerApi? testRunnerApi;
-        BridgeCommandKind activeCommandKind;
-        string? activeRunGuid;
+        PendingOperationState? run;
         BridgeCommandResult? pendingResult;
         bool callbacksRegistered;
         bool completionHooksInstalled;
-        bool asyncStartupPending;
         bool pendingCompletionRestored;
 
         internal UnityTestRunMonitor(
@@ -45,15 +43,15 @@ namespace Conduit
             GetOrCreateTestRunnerApi().RegisterCallbacks(callbacks);
         }
 
-        internal void Start(PendingOperationState operation, BridgeCommandKind commandKind, TestMode mode, bool playerRun)
+        internal void Start(PendingOperationState operation)
         {
-            EnsureCallbacksRegistered();
-
             if (TryCompleteDirtySceneBlock(operation.CommandType)
                 || TryCompleteBusyStartBlock(operation.CommandType)
                 || TryCompleteCompileErrorStartBlock(operation.CommandType))
                 return;
 
+            var mode = operation.Kind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
+            var playerRun = operation.Kind == BridgeCommandKind.RunTestsPlayer;
             var filter = new Filter { testMode = mode };
             RunTestsTool.ApplyFilter(filter, operation.TestFilter);
             if (playerRun)
@@ -71,52 +69,33 @@ namespace Conduit
                     )
                     : null,
             };
-            ObserveScheduledRun(GetOrCreateTestRunnerApi().Execute(settings), commandKind, operation.IsAsync);
+            operation.TestRunGuid = GetOrCreateTestRunnerApi().Execute(settings);
+            OperationPersistence.SaveActiveOperation(operation, operation.Kind);
+            Observe(operation);
         }
 
-        internal void ObserveScheduledRun(string runGuid, BridgeCommandKind commandKind, bool isAsync)
+        internal void Observe(PendingOperationState operation, BridgeCommandResult? restoredResult = null)
         {
-            activeRunGuid = runGuid;
-            activeCommandKind = commandKind;
-            asyncStartupPending = isAsync;
-            if (isAsync || commandKind == BridgeCommandKind.RunTestsPlayMode)
-            {
+            run = operation;
+            pendingResult = restoredResult;
+            pendingCompletionRestored = restoredResult != null;
+            if (restoredResult != null || operation.IsAsync || operation.Kind == BridgeCommandKind.RunTestsPlayMode)
                 InstallCompletionHooks();
-                OnCompletionUpdate();
-            }
-        }
-
-        internal void ResumeRestored(BridgeCommandKind commandKind, BridgeCommandResult? restoredPendingResult)
-        {
-            EnsureCallbacksRegistered();
-            activeCommandKind = commandKind;
-            activeRunGuid = null;
-            pendingResult = restoredPendingResult;
-            asyncStartupPending = false;
-            pendingCompletionRestored = restoredPendingResult != null;
-
-            if (pendingResult == null)
-                return;
-
-            InstallCompletionHooks();
-            TryCompletePendingRun();
+            if (restoredResult != null)
+                TryCompletePendingRun();
         }
 
         internal void Stop()
         {
             RemoveCompletionHooks();
-            activeCommandKind = BridgeCommandKind.Unknown;
-            activeRunGuid = null;
+            run = null;
             pendingResult = null;
-            asyncStartupPending = false;
             pendingCompletionRestored = false;
         }
 
         internal bool Cancel()
         {
-            if (!BridgeCommandKinds.IsTest(activeCommandKind)
-                || string.IsNullOrEmpty(activeRunGuid)
-                || !TestRunnerApi.CancelTestRun(activeRunGuid))
+            if (run?.TestRunGuid is not { Length: > 0 } guid || !TestRunnerApi.CancelTestRun(guid))
                 return false;
 
             QueueCompletion(

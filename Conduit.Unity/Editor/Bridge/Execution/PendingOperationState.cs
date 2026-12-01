@@ -13,6 +13,7 @@ namespace Conduit
         internal string? Snippet;
         internal string? DisplayName;
         internal string? TestFilter;
+        internal string? TestRunGuid;
         internal bool IsAsync;
         internal bool RebuildCache;
         internal bool IsRestored;

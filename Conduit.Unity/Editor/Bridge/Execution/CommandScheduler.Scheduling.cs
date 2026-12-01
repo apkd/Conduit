@@ -17,7 +17,7 @@ namespace Conduit
             switch (schedulerEvent.Kind)
             {
                 case SchedulerEventKind.Connected:
-                    HandleConnected();
+                    RestoreSession();
                     break;
                 case SchedulerEventKind.Command:
                     if (schedulerEvent.Message != null)
@@ -30,7 +30,7 @@ namespace Conduit
             }
         }
 
-        void HandleConnected()
+        void RestoreSession(PendingOperationState? savedOperation = null)
         {
             pendingResult ??= OperationPersistence.RestorePendingResult();
             if (activeOperation != null)
@@ -47,7 +47,7 @@ namespace Conduit
                 return;
             }
 
-            if (OperationPersistence.RestoreActiveOperation() is not { } restoredOperation)
+            if ((savedOperation ?? OperationPersistence.RestoreActiveOperation()) is not { } restoredOperation)
             {
                 OperationPersistence.ClearPendingTestCompletion();
                 UpdateSnapshot();
