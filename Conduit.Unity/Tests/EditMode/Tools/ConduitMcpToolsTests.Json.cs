@@ -21,6 +21,44 @@ using UnityEngine.TestTools;
 
 public sealed partial class ConduitMcpToolsTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PrefabOverwriteFollowsTheSelectedDuplicateSibling(bool openStage)
+    {
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Siblings_{Guid.NewGuid():N}.prefab");
+        var root = new GameObject("Root");
+        try
+        {
+            for (int i = 1; i <= 2; i++)
+            {
+                var child = new GameObject("Duplicate");
+                child.transform.SetParent(root.transform, false);
+                var collider = child.AddComponent<SphereCollider>();
+                collider.radius = i;
+                collider.center = Vector3.right * i;
+            }
+            var asset = PrefabUtility.SaveAsPrefabAsset(root, path);
+            var second = asset.transform.GetChild(1).GetComponent<SphereCollider>();
+            var id = GlobalObjectId.GetGlobalObjectIdSlow(second);
+            if (openStage)
+                PrefabStageUtility.OpenPrefab(path);
+
+            var diff = ConduitObjectJsonUtility.FromJsonOverwrite(
+                ConduitObjectId.FormatObjectId(second), "{\"SphereCollider\":{\"m_Radius\":7}}");
+            var colliders = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponentsInChildren<SphereCollider>();
+            Assert.That(colliders.Select(c => c.radius), Is.EqualTo(new[] { 1f, 7f }));
+            Assert.That(GlobalObjectId.GetGlobalObjectIdSlow(colliders[1]), Is.EqualTo(id));
+            Assert.That(diff, Does.Contain("m_Radius").And.Not.Contain("m_Center"));
+        }
+        finally
+        {
+            if (openStage)
+                StageUtility.GoToMainStage();
+            UnityEngine.Object.DestroyImmediate(root);
+            DeleteTemporaryAsset(path);
+        }
+    }
+
     [Test]
     public void SceneObjectOverwriteIsRejectedBeforeMutationInPlayMode()
     {

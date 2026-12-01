@@ -1,15 +1,10 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using ShaderPropertyType = UnityEngine.Rendering.ShaderPropertyType;
 using Object = UnityEngine.Object;
-using PrefabStage = UnityEditor.SceneManagement.PrefabStage;
 using PrefabStageUtility = UnityEditor.SceneManagement.PrefabStageUtility;
 
 namespace Conduit
@@ -17,6 +12,9 @@ namespace Conduit
     static class UnityObjectJsonOverwrite
     {
         internal const string UndoName = "Conduit From Json Overwrite";
+        // prefab stages use file ID hints to map their editable contents back to the asset
+        static readonly Func<Object, ulong> getPrefabFileId = (Func<Object, ulong>)Delegate.CreateDelegate(
+            typeof(Func<Object, ulong>), typeof(Unsupported), "GetOrGenerateFileIDHint");
 
         internal static Object Apply(
             Object target,
@@ -34,7 +32,7 @@ namespace Conduit
             if (TryOverwriteOpenPrefabStageObject(target, json))
                 return target;
 
-            if (PrefabUtility.IsPartOfPrefabAsset(target))
+            if (target is GameObject or Component && PrefabUtility.IsPartOfPrefabAsset(target))
                 return OverwritePrefabAssetObject(target, json);
 
             if (target is GameObject or Component)
@@ -72,45 +70,31 @@ namespace Conduit
             if (AssetDatabase.GetAssetPath(target) is not { Length: > 0 } assetPath)
                 throw new InvalidOperationException("Could not resolve prefab asset path for overwrite target.");
 
-            var currentPrefabStage = PrefabStageUtility.GetCurrentPrefabStage();
-            if (currentPrefabStage != null && string.Equals(currentPrefabStage.assetPath, assetPath, StringComparison.OrdinalIgnoreCase))
-            {
-                var stageTarget = RemapToPrefabContents(target, currentPrefabStage.prefabContentsRoot);
-                Undo.RecordObject(stageTarget, UndoName);
-                EditorJsonUtility.FromJsonOverwrite(json, stageTarget);
-                ApplyGameObjectNameOverwrite(stageTarget, json);
-                MarkPrefabOverrideIfNeeded(stageTarget);
-                EditorSceneManager.MarkSceneDirty(currentPrefabStage.scene);
-                ConduitSceneCommandUtility.SavePrefabStage(currentPrefabStage);
-                AssetDatabase.SaveAssets();
-                return stageTarget;
-            }
-
-            var prefabRoot = PrefabUtility.LoadPrefabContents(assetPath);
+            var id = GlobalObjectId.GetGlobalObjectIdSlow(target);
+            var stage = PrefabStageUtility.GetCurrentPrefabStage();
+            bool inStage = stage != null && stage.assetPath == assetPath;
+            var root = inStage ? stage!.prefabContentsRoot : PrefabUtility.LoadPrefabContents(assetPath);
             try
             {
-                var editableTarget = RemapToPrefabContents(target, prefabRoot);
-                Undo.RecordObject(editableTarget, UndoName);
-                EditorJsonUtility.FromJsonOverwrite(json, editableTarget);
-                ApplyGameObjectNameOverwrite(editableTarget, json);
-                MarkPrefabOverrideIfNeeded(editableTarget);
-                PrefabUtility.SaveAsPrefabAsset(prefabRoot, assetPath);
+                var editable = FindPrefabTarget(root, target);
+                Undo.RecordObject(editable, UndoName);
+                EditorJsonUtility.FromJsonOverwrite(json, editable);
+                ApplyGameObjectNameOverwrite(editable, json);
+                MarkPrefabOverrideIfNeeded(editable);
+                if (inStage)
+                    EditorSceneManager.MarkSceneDirty(stage!.scene);
+                PrefabUtility.SaveAsPrefabAsset(root, assetPath, out var saved);
+                if (!saved)
+                    throw new InvalidOperationException($"Failed to save prefab '{assetPath}'.");
                 AssetDatabase.SaveAssets();
-                return ReloadPrefabAssetTarget(target, assetPath);
+                return GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id)
+                       ?? throw new InvalidOperationException($"Could not reload prefab object '{id}'.");
             }
             finally
             {
-                if (prefabRoot != null)
-                    PrefabUtility.UnloadPrefabContents(prefabRoot);
+                if (!inStage)
+                    PrefabUtility.UnloadPrefabContents(root);
             }
-        }
-
-        static Object ReloadPrefabAssetTarget(Object originalTarget, string assetPath)
-        {
-            var prefabRoot = AssetDatabase.LoadMainAssetAtPath(assetPath) as GameObject
-                             ?? throw new InvalidOperationException($"Could not reload prefab asset '{assetPath}'.");
-
-            return RemapToPrefabContents(originalTarget, prefabRoot);
         }
 
         static string OverwriteSceneObject(Object target, string json, string beforeJson)
@@ -149,57 +133,26 @@ namespace Conduit
                 gameObject.name = name;
         }
 
-        static Object RemapToPrefabContents(Object originalTarget, GameObject prefabContentsRoot)
+        static Object FindPrefabTarget(GameObject root, Object target)
         {
-            switch (originalTarget)
+            var fileId = Unsupported.GetLocalIdentifierInFileForPersistentObject(target);
+            if (fileId == 0)
+                throw new InvalidOperationException($"Prefab object '{target.name}' has no file ID.");
+            Object[] candidates = target is GameObject
+                ? Array.ConvertAll(root.GetComponentsInChildren<Transform>(true), transform => (Object)transform.gameObject)
+                : root.GetComponentsInChildren(target.GetType(), true);
+
+            Object? match = null;
+            foreach (var candidate in candidates)
             {
-                case GameObject gameObject:
-                    return FindGameObjectByPath(prefabContentsRoot.transform, BuildRelativeTransformPath(gameObject.transform));
-                case Component component:
-                {
-                    var mappedGameObject = FindGameObjectByPath(prefabContentsRoot.transform, BuildRelativeTransformPath(component.transform));
-                    using var pooledOriginalComponents = ConduitPool.GetPooledList<Component>(out var originalComponents);
-                    component.gameObject.GetComponents(component.GetType(), originalComponents);
-                    var componentIndex = originalComponents.IndexOf(component);
-                    if (componentIndex < 0)
-                        throw new InvalidOperationException($"Could not determine component index for '{component.GetType().FullName}'.");
-
-                    using var pooledMappedComponents = ConduitPool.GetPooledList<Component>(out var mappedComponents);
-                    mappedGameObject.GetComponents(component.GetType(), mappedComponents);
-                    if (componentIndex >= mappedComponents.Count)
-                        throw new InvalidOperationException($"Could not remap component '{component.GetType().FullName}' inside prefab contents.");
-
-                    return mappedComponents[componentIndex];
-                }
-                default:
-                    return originalTarget;
+                if (getPrefabFileId(candidate) != fileId)
+                    continue;
+                if (match != null)
+                    throw new InvalidOperationException($"Ambiguous prefab file ID {fileId}.");
+                match = candidate;
             }
-        }
 
-        static GameObject FindGameObjectByPath(Transform prefabRoot, string relativePath)
-        {
-            if (relativePath is not { Length: > 0 })
-                return prefabRoot.gameObject;
-
-            return prefabRoot.Find(relativePath) is { } current
-                ? current.gameObject
-                : throw new InvalidOperationException($"Could not find prefab object path '{relativePath}'.");
-        }
-
-        static string BuildRelativeTransformPath(Transform transform)
-        {
-            using var pooledSegments = ConduitPool.GetPooledList<string>(out var segments);
-            for (var current = transform; current != null && current.parent != null; current = current.parent)
-                segments.Add(current.name);
-
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            for (var index = segments.Count - 1; index >= 0; --index)
-            {
-                if (builder.Length > 0)
-                    builder.Append('/');
-                builder.Append(segments[index]);
-            }
-            return builder.ToString();
+            return match ?? throw new InvalidOperationException($"Could not identify prefab object with file ID {fileId}.");
         }
 
         static void MarkPrefabOverrideIfNeeded(Object target)
