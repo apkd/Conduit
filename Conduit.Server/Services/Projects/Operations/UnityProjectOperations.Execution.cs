@@ -149,6 +149,11 @@ public sealed partial class UnityProjectOperations
                              commandTimeout,
                              environmentInspector
                          );
+            // the editor confirmed a compile block; only consult that editor's current compilation batch
+            if (BridgeCommandKinds.IsTest(commandKind) && result.Outcome == ToolOutcome.CompileError
+                && environmentInspector.ReadLatestCompilationDiagnostics(execution.Handshake?.EditorLogPath).ErrorText is { Length: > 0 } errors)
+                result.Diagnostic = $"Tests blocked: {new StringReader(errors).ReadLine()}";
+
             if (commandKind == BridgeCommandKind.RunTestsPlayer)
                 await ShutdownTestPlayersAsync(queuedCommand.Session.ProjectPath, result);
             return result;
