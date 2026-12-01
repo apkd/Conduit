@@ -328,6 +328,22 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void RemovingAMiddleReferencePreservesBothNeighbors()
+    {
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            target.references = new UnityEngine.Object?[] { Texture2D.whiteTexture, Texture2D.grayTexture, Texture2D.blackTexture };
+            Execute(RegisterArray(target), "remove_element", "serialized_array.references.1");
+            Assert.That(target.references, Is.EqualTo(new[] { Texture2D.whiteTexture, Texture2D.blackTexture }));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+    }
+
+    [Test]
     public void RemovingANamedLayerPreservesItsNeighborsIndex()
     {
         var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();

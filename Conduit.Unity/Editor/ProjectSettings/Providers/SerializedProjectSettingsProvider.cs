@@ -274,10 +274,7 @@ namespace Conduit
             if (array == null || array.arraySize == 0)
                 return;
 
-            int index = array.arraySize - 1;
-            array.DeleteArrayElementAtIndex(index);
-            if (array.arraySize > index)
-                array.DeleteArrayElementAtIndex(index);
+            DeleteArraySlot(array, array.arraySize - 1);
         }
 
         // json utility needs serializable field wrappers for engine-native curve and gradient values.

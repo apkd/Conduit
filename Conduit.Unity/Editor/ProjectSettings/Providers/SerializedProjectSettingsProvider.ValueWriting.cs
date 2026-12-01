@@ -283,10 +283,15 @@ namespace Conduit
                     $"Serialized setting '{property.propertyPath}' has no collection parent."
                 );
 
-            parent.DeleteArrayElementAtIndex(index);
-            if (index < parent.arraySize
-                && parent.GetArrayElementAtIndex(index).propertyType == SerializedPropertyType.ObjectReference)
-                parent.DeleteArrayElementAtIndex(index); // unity clears object references before removing their slot
+            DeleteArraySlot(parent, index);
+        }
+
+        static void DeleteArraySlot(SerializedProperty array, int index)
+        {
+            int size = array.arraySize;
+            array.DeleteArrayElementAtIndex(index);
+            if (array.arraySize == size) // some Unity versions clear a reference before removing its slot
+                array.DeleteArrayElementAtIndex(index);
         }
 
         static void WriteEnum(SerializedProperty property, string value)
