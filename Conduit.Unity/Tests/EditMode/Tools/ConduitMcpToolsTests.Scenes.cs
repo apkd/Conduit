@@ -103,16 +103,31 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void DiscardScenes_ReloadsDirtySceneWithoutSaving()
     {
-        var temporaryObject = new GameObject("ConduitDiscardScenesTemp");
-        SceneManager.MoveGameObjectToScene(temporaryObject, SceneManager.GetActiveScene());
-        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        var main = SceneManager.GetActiveScene();
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Discard_{Guid.NewGuid():N}.unity");
+        var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            Assert.That(EditorSceneManager.SaveScene(other, path), Is.True);
+            foreach (var scene in new[] { main, other })
+            {
+                SceneManager.MoveGameObjectToScene(new GameObject("ConduitDiscardScenesTemp"), scene);
+                EditorSceneManager.MarkSceneDirty(scene);
+            }
 
-        var result = ConduitSceneCommandUtility.DiscardScenes(null);
+            var result = ConduitSceneCommandUtility.DiscardScenes(null);
 
-        Assert.That(GameObject.Find("ConduitDiscardScenesTemp"), Is.Null);
-        Assert.That(SceneManager.GetActiveScene().isDirty, Is.False);
-        Assert.That(result, Does.Contain("Discarded scene changes:"));
-        Assert.That(result, Does.Contain(SceneAsset));
+            Assert.That(GameObject.Find("ConduitDiscardScenesTemp"), Is.Null);
+            Assert.That(result, Does.Contain("- " + SceneAsset).And.Contain("- " + path));
+            Assert.That(ConduitSceneCommandUtility.GetDirtySceneDescriptions(), Is.Empty);
+        }
+        finally
+        {
+            var reloaded = SceneManager.GetSceneByPath(path);
+            if (reloaded.isLoaded)
+                EditorSceneManager.CloseScene(reloaded, true);
+            DeleteTemporaryAsset(path);
+        }
     }
 
     [Test]

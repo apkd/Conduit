@@ -128,29 +128,17 @@ namespace Conduit
 
         static string DiscardAllDirtyScenes()
         {
-            using var pooledDiscarded = ConduitPool.GetPooledList<string>(out var discardedScenes);
-            for (int i = SceneManager.sceneCount - 1; i >= 0; i--)
-            {
-                if (SceneManager.GetSceneAt(i) is not { isDirty: true } scene)
-                    continue;
-
-                discardedScenes.Add(GetSceneDisplayName(scene));
-                DiscardSingleScene(scene);
-            }
-
-            if (discardedScenes.Count == 0)
+            // restoring a scene can also reset its neighbors; capture their names before the first reload
+            var discardedScenes = GetDirtySceneDescriptions();
+            if (discardedScenes.Length == 0)
                 return "No dirty scenes to discard.";
 
-            discardedScenes.Sort(StringComparer.Ordinal);
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.AppendLine("Discarded scene changes:");
-            for (int i = 0; i < discardedScenes.Count; i++)
-            {
-                builder.Append("- ");
-                builder.AppendLine(discardedScenes[i]);
-            }
+            for (int i = SceneManager.sceneCount - 1; i >= 0; i--)
+                if (SceneManager.GetSceneAt(i) is { isDirty: true } scene)
+                    DiscardSingleScene(scene);
 
-            return builder.ToTrimmedString();
+            Array.Sort(discardedScenes, StringComparer.Ordinal);
+            return "Discarded scene changes:\n- " + string.Join("\n- ", discardedScenes);
         }
 
         static void DiscardSingleScene(Scene scene)
