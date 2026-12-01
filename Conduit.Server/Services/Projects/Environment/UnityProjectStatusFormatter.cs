@@ -24,16 +24,24 @@ static class UnityProjectStatusFormatter
                 return ConduitText.FinishText(ref builder);
             }
 
+            var diagnostic = bridgeResult?.Diagnostic;
+            // log errors can explain an unresponsive editor, but must not hide a more specific bridge failure.
+            var blockedByCompilation = snapshot.MatchedProcess is not null
+                && (diagnostic == UnityProjectEnvironmentProbe.SafeModeDiagnostic
+                    || diagnostic == UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic && compilationDiagnostics.ErrorCount > 0);
+            if (blockedByCompilation)
+                diagnostic = "The Unity editor won't start because of compilation issues. Resolve the errors and use `restart`.";
+
             builder.Append("Bridge: ");
-            builder.AppendLine(FormatBridgeStatus(bridgeResult));
+            builder.AppendLine(blockedByCompilation ? "blocked by compilation errors" : FormatBridgeStatus(bridgeResult));
             AppendProcessRuntime(ref builder, processRuntime, snapshot.MatchedProcess?.ProcessId);
             AppendEditorLogPath(ref builder, editorLogPath);
             builder.Append("Unity editor processes running: ");
             builder.AppendLine(snapshot.RunningUnityProcessCount);
-            if (!string.IsNullOrWhiteSpace(bridgeResult?.Diagnostic))
+            if (!string.IsNullOrWhiteSpace(diagnostic))
             {
-                builder.Append(bridgeResult.Diagnostic == BridgeIdleCloseMarker.Diagnostic ? "Status: " : "Diagnostic: ");
-                builder.AppendLine(bridgeResult.Diagnostic);
+                builder.Append(diagnostic == BridgeIdleCloseMarker.Diagnostic ? "Status: " : "Diagnostic: ");
+                builder.AppendLine(diagnostic);
             }
 
             AppendCompilationDiagnosticsFooter(ref builder, compilationDiagnostics);

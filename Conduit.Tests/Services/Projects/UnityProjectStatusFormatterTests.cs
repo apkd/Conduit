@@ -136,9 +136,57 @@ public sealed class UnityProjectStatusFormatterTests
         );
 
         await Assert.That(report).Contains($"Project: {snapshot.ProjectPath}");
+        await Assert.That(report).Contains("Bridge: unreachable");
         await Assert.That(report).Contains($"Editor log: {editorLogPath}");
         await Assert.That(report).Contains(compilationError);
         await Assert.That(report).Contains($"{field}: {diagnostic}");
         await Assert.That(report.Split('\n').Count(line => line.Contains(diagnostic, StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic, true)]
+    [Arguments(UnityProjectEnvironmentProbe.SafeModeDiagnostic, false)]
+    public async Task BlockedStartupExplainsHowToRecover(string diagnostic, bool hasErrors)
+    {
+        const string errors = "First.cs(1,1): error CS0103: Unknown name\nSecond.cs(2,1): error CS0246: Unknown type";
+        var report = FormatRunningEditorFailure(
+            diagnostic, hasErrors ? new(2, 0, errors, null) : CompilationDiagnosticSummary.Empty
+        );
+
+        await Assert.That(report).Contains("Bridge: blocked by compilation errors");
+        await Assert.That(report).Contains("Diagnostic: The Unity editor won't start because of compilation issues. Resolve the errors and use `restart`.");
+        await Assert.That(report).DoesNotContain(diagnostic);
+        if (hasErrors)
+            await Assert.That(report).Contains(errors);
+    }
+
+    [Test]
+    public async Task WarningsDoNotExplainAnUnresponsiveBridge()
+    {
+        var diagnostic = UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic;
+        var report = FormatRunningEditorFailure(diagnostic, new(0, 1, null, "Unused variable"));
+
+        await Assert.That(report).Contains("Bridge: unreachable");
+        await Assert.That(report).Contains($"Diagnostic: {diagnostic}");
+    }
+
+    [Test]
+    public async Task CompilationErrorsDoNotHideAMoreSpecificFailure()
+    {
+        var diagnostic = UnityProjectOfflinePreflight.MissingPackageDiagnostic;
+        var report = FormatRunningEditorFailure(diagnostic, new(1, 0, "Unknown name", null));
+
+        await Assert.That(report).Contains("Bridge: unreachable");
+        await Assert.That(report).Contains($"Diagnostic: {diagnostic}");
+    }
+
+    static string FormatRunningEditorFailure(string diagnostic, CompilationDiagnosticSummary compilationDiagnostics)
+    {
+        var snapshot = new UnityProjectEnvironmentSnapshot(
+            "/tmp/SampleProject", true, null, UnityProjectLockfileState.Locked, 1, new(1234, null, null)
+        );
+        return UnityProjectStatusFormatter.FormatPingFailure(
+            snapshot, ToolExecutionResult.NotConnected(snapshot.ProjectPath, diagnostic), null, compilationDiagnostics, null
+        );
     }
 }
