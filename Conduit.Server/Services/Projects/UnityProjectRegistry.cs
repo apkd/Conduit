@@ -60,10 +60,13 @@ public sealed class UnityProjectRegistry
         return GetOrderedProjectsSnapshot();
     }
 
-    internal string? GetLatestUnityVersion()
+    internal string? GetUnityVersion(string projectPath)
     {
         if (PruneExpiredProjects())
             _ = PersistAsync(CancellationToken.None);
+
+        if (!string.IsNullOrEmpty(projectPath))
+            return projects.TryGetValue(ProjectPathNormalizer.Normalize(projectPath), out var requested) ? requested.UnityVersion : null;
 
         foreach (var project in GetOrderedProjectsSnapshot())
             if (!string.IsNullOrWhiteSpace(project.UnityVersion))

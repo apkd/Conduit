@@ -79,12 +79,23 @@ public sealed partial class UnityProjectOperations(
                 ct
             );
 
-    public Task<ToolExecutionResult> HelpAsync(string projectPath, CT ct)
-        => EnqueueAsync(
-            projectPath,
-            new() { CommandType = BridgeCommandTypes.Help },
-            ct
-        );
+    internal async Task<ToolExecutionResult> HelpAsync(string? projectPath, CT ct)
+    {
+        var target = BridgeTarget.Normalize(projectPath);
+        if (PlayerSelector.TryParse(target, out _))
+            return await EnqueueAsync(target, new() { CommandType = BridgeCommandTypes.Help }, ct);
+
+        BridgeProjectHandshake? handshake = null;
+        if (target.Length > 0 && !bridgeClient.TryGetLiveHandshake(target, out handshake)
+            && environmentInspector.Inspect(target).MatchedProcess is { } editor)
+        {
+            handshake = (await bridgeClient.ProbeAsync(target, editor.ProcessId, UnityToolTimeouts.StatusWithoutKnownProcess, ct)).Handshake;
+            if (handshake != null)
+                await projectRegistry.UpdateFromHandshakeAsync(handshake, ct);
+        }
+
+        return ToolExecutionResult.Success(string.Empty, HelpTool.GetHelpString(handshake?.UnityVersion ?? projectRegistry.GetUnityVersion(target)));
+    }
 
     Task<ToolExecutionResult> RestartAsync(
         string projectPath,

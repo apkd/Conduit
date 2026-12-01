@@ -131,17 +131,11 @@ public sealed class UnityTools
          """
     )]
     public static Task<CallToolResult> Help(
-        UnityProjectRegistry projectRegistry,
         UnityProjectOperations operations,
         [Description("Optional project path or player selector")]
         string? projectPath = null,
         CancellationToken ct = default)
-    {
-        if (PlayerSelector.TryParse(BridgeTarget.Normalize(projectPath), out _))
-            return ToToolResponseAsync(operations.HelpAsync(projectPath!, ct));
-
-        return Task.FromResult(ToolResponseFormatter.Text(HelpTool.GetHelpString(projectRegistry.GetLatestUnityVersion())));
-    }
+        => ToToolResponseAsync(operations.HelpAsync(projectPath, ct));
 
     [McpServerTool(Name = CMD.GetDependencies, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
