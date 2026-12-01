@@ -66,7 +66,7 @@ public sealed class BridgeFifoStreamTests
     {
         using var fifo = new Fifo(asynchronous: false);
         var expected = new string('x', 1500);
-        var read = Task.Run(() => fifo.Reader.ReadLine());
+        var read = Task.Run<string?>(() => fifo.Reader.ReadLine());
         try
         {
             await fifo.SendAsync(expected + "\n");

@@ -373,8 +373,7 @@ public sealed partial class ConduitMcpToolsTests
         }
 
         var overview = ProfilerTool.Overview(new[] { $"root={markerName}", "threshold_ms=0" });
-        Assert.That(overview.outcome, Is.EqualTo(ToolOutcome.Success), overview.diagnostic);
-        var row = Reference(overview.return_value, 'h');
+        var row = Reference(RequireText(overview), 'h');
         var selected = Browse(row);
         var calls = Browse(Reference(selected, 'c'), "start_ms");
         var invocations = System.Text.RegularExpressions.Regex.Matches(calls, @"p:[^\s:]+:\d+:t\d+:s\d+")
@@ -424,8 +423,13 @@ public sealed partial class ConduitMcpToolsTests
         {
             // the reference must preserve its original target even when explicit selectors are invalid.
             var result = ProfilerTool.Browse(new[] { $"root={reference}", "frame=invalid", "thread=invalid", $"sort={sort}" });
+            return RequireText(result);
+        }
+
+        static string RequireText(BridgeCommandResult result)
+        {
             Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Success), result.diagnostic);
-            return result.return_value;
+            return result.return_value ?? throw new AssertionException("Profiler returned no text.");
         }
     }
 }
