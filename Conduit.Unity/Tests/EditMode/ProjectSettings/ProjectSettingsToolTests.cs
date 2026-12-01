@@ -280,6 +280,36 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void AddedSortingLayerCanBeAssignedToARenderer()
+    {
+        string name = "Conduit_" + Guid.NewGuid().ToString("N");
+        var go = new GameObject("Sorting layer probe", typeof(SpriteRenderer));
+        try
+        {
+            Execute("add_element", "tag_manager.sorting_layers", $"{{\"name\":\"{name}\"}}");
+            var renderer = go.GetComponent<SpriteRenderer>();
+            renderer.sortingLayerName = name;
+            Assert.That(renderer.sortingLayerName, Is.EqualTo(name));
+            Assert.That(renderer.sortingLayerID, Is.Not.Zero);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+            using var manager = new UnityEditor.SerializedObject(UnityEditor.AssetDatabase.LoadMainAssetAtPath("ProjectSettings/TagManager.asset"));
+            var layers = manager.FindProperty("m_SortingLayers");
+            for (int i = 0; i < layers.arraySize; i++)
+                if (layers.GetArrayElementAtIndex(i).FindPropertyRelative("name").stringValue == name)
+                {
+                    layers.DeleteArrayElementAtIndex(i);
+                    manager.ApplyModifiedPropertiesWithoutUndo();
+                    UnityEditor.AssetDatabase.SaveAssets();
+                    break;
+                }
+            ProjectSettingsRegistry.Invalidate();
+        }
+    }
+
+    [Test]
     public void ReplacingAnObjectReferenceUsesTheDeclaredSlotType()
     {
         var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();

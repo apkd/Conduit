@@ -194,10 +194,19 @@ namespace Conduit
                 if (remove)
                     RemoveProperty(Find(serializedObject, propertyPath));
                 else
-                    WriteProperty(
-                        FindForWrite(serializedObject, propertyPath, out appendedArray),
-                        value!
-                    );
+                {
+                    var property = FindForWrite(serializedObject, propertyPath, out appendedArray);
+                    WriteProperty(property, value!);
+                    if (appendedArray?.propertyPath == "m_SortingLayers"
+                        && AssetDatabase.GetAssetPath(target) == "ProjectSettings/TagManager.asset")
+                    {
+                        // renderers bind to this ID, not to the layer's name or position
+                        int id;
+                        do id = Guid.NewGuid().GetHashCode();
+                        while (id == 0 || SortingLayer.IsValid(id));
+                        property.FindPropertyRelative("uniqueID").uintValue = unchecked((uint)id);
+                    }
+                }
                 serializedObject.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(target);
                 save();
