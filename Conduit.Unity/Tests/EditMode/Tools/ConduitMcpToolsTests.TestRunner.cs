@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using Conduit;
 using UnityEditor;
@@ -72,6 +73,28 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(ConduitToolRunner.ShouldWaitForTestRunCompletion(true, false, true, false, false, true), Is.True);
         Assert.That(ConduitToolRunner.ShouldWaitForTestRunCompletion(true, false, false, true, false, true), Is.True);
         Assert.That(ConduitToolRunner.ShouldWaitForTestRunCompletion(true, false, false, false, true, true), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PlayModeStartup_ReportsEndedJobEvenWhileAnotherTestRunIsActive(bool runAsync)
+    {
+        BridgeCommandResult? result = null;
+        var monitor = new UnityTestRunMonitor(new ToolLogCapture(), finished =>
+        {
+            result = finished;
+            return Task.CompletedTask;
+        }, _ => { });
+        try
+        {
+            Assert.That(monitor.IsAnyTestRunActive(), Is.True); // the enclosing Edit Mode run
+            monitor.ObserveScheduledRun(Guid.NewGuid().ToString(), BridgeCommandKind.RunTestsPlayMode, runAsync);
+            Assert.That(result?.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+        }
+        finally
+        {
+            monitor.Stop();
+        }
     }
 
     [Test]

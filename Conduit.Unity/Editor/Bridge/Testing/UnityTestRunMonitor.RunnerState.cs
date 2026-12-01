@@ -59,23 +59,12 @@ namespace Conduit
             return hasEditMode ? "edit mode" : null;
         }
 
-        bool IsTestRunStillActive()
-        {
-            if (!string.IsNullOrEmpty(activeRunGuid)
-                && TryInvokeTestRunnerBoolMethod(testRunnerIsRunningMethod, out var isRunning, activeRunGuid))
-                return isRunning;
+        bool? GetOwnedRunActivity()
+            => !string.IsNullOrEmpty(activeRunGuid)
+               && TryInvokeTestRunnerBoolMethod(testRunnerIsRunningMethod, out var running, activeRunGuid)
+                ? running : null;
 
-            return IsAnyTestRunActive();
-        }
-
-        static bool IsTestRunActive(string? runGuid)
-        {
-            if (!string.IsNullOrEmpty(runGuid)
-                && TryInvokeTestRunnerBoolMethod(testRunnerIsRunningMethod, out var isRunning, runGuid))
-                return isRunning;
-
-            return TryInvokeTestRunnerBoolMethod(testRunnerIsRunActiveMethod, out var isRunActive) && isRunActive;
-        }
+        bool IsTestRunStillActive() => GetOwnedRunActivity() ?? IsAnyTestRunActive();
 
         static ExecutionSettings? TryGetActiveTestExecutionSettings()
         {

@@ -48,9 +48,6 @@ namespace Conduit
         internal void Start(PendingOperationState operation, BridgeCommandKind commandKind, TestMode mode, bool playerRun)
         {
             EnsureCallbacksRegistered();
-            activeCommandKind = commandKind;
-            asyncStartupPending = operation.IsAsync;
-            pendingCompletionRestored = false;
 
             if (TryCompleteDirtySceneBlock(operation.CommandType)
                 || TryCompleteBusyStartBlock(operation.CommandType)
@@ -74,12 +71,18 @@ namespace Conduit
                     )
                     : null,
             };
-            activeRunGuid = GetOrCreateTestRunnerApi().Execute(settings);
+            ObserveScheduledRun(GetOrCreateTestRunnerApi().Execute(settings), commandKind, operation.IsAsync);
+        }
 
-            if (operation.IsAsync)
+        internal void ObserveScheduledRun(string runGuid, BridgeCommandKind commandKind, bool isAsync)
+        {
+            activeRunGuid = runGuid;
+            activeCommandKind = commandKind;
+            asyncStartupPending = isAsync;
+            if (isAsync || commandKind == BridgeCommandKind.RunTestsPlayMode)
             {
                 InstallCompletionHooks();
-                TryCompleteAsyncStartup();
+                OnCompletionUpdate();
             }
         }
 

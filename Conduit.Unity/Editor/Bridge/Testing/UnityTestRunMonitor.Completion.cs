@@ -136,20 +136,37 @@ namespace Conduit
             _ = complete(result);
         }
 
-        void TryCompleteAsyncStartup()
+        void OnCompletionUpdate()
         {
-            if (!asyncStartupPending || !BridgeCommandKinds.IsTest(activeCommandKind))
+            if (pendingResult != null)
+            {
+                TryCompletePendingRun();
                 return;
-
-            if (!IsTestRunActive(activeRunGuid))
-                return;
+            }
 
             if (activeCommandKind == BridgeCommandKind.RunTestsPlayMode && !EditorApplication.isPlaying)
+            {
+                // cancelling entry can remove the Unity test job without a single test or RunFinished callback
+                if (GetOwnedRunActivity() == false)
+                    QueueCompletion(new()
+                    {
+                        outcome = ToolOutcome.Cancelled,
+                        diagnostic = "The Unity test run ended before entering Play Mode.",
+                    });
                 return;
+            }
 
-            // async start is reported only after Unity has actually accepted the run
-            var mode = activeCommandKind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
-            _ = complete(CreateAsyncStartedResult(mode));
+            if (!asyncStartupPending)
+            {
+                RemoveCompletionHooks();
+                return;
+            }
+
+            if (IsTestRunStillActive())
+            {
+                var mode = activeCommandKind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
+                _ = complete(CreateAsyncStartedResult(mode));
+            }
         }
 
         static bool CanCompleteDespiteStuckTestRunner(BridgeCommandResult result)
@@ -234,12 +251,6 @@ namespace Conduit
 
             completionHooksInstalled = false;
             EditorApplication.update -= OnCompletionUpdate;
-        }
-
-        void OnCompletionUpdate()
-        {
-            TryCompleteAsyncStartup();
-            TryCompletePendingRun();
         }
     }
 }
