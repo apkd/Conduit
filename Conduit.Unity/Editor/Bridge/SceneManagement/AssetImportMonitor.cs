@@ -112,24 +112,25 @@ namespace Conduit
 
         internal static string FormatReimportedAssetFilenames(IReadOnlyList<string>? assetPaths)
         {
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.AppendLine("Reimported assets:");
-            var appendedAny = false;
-            if (assetPaths != null)
+            if (assetPaths == null || assetPaths.Count == 0)
+                return "No assets were reimported.";
+            if (assetPaths.Count == 1)
+                return $"Reimported assets:\n- {GetAssetFileName(assetPaths[0])}";
+
+            var collisions = new Dictionary<string, bool>(assetPaths.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in assetPaths)
             {
-                foreach (var assetPath in assetPaths)
-                {
-                    builder.Append("- ");
-                    builder.Append(GetAssetFileName(assetPath));
-                    builder.Append('\n');
-                    appendedAny = true;
-                }
+                var name = GetAssetFileName(path);
+                collisions[name] = collisions.ContainsKey(name);
             }
-
-            if (appendedAny)
-                return builder.ToTrimmedString();
-
-            return "No assets were reimported.";
+            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
+            builder.Append("Reimported assets:");
+            foreach (var path in assetPaths)
+            {
+                var name = GetAssetFileName(path);
+                builder.Append("\n- ").Append(collisions[name] ? path : name);
+            }
+            return builder.ToString();
         }
 
         bool TryCompletePlayModeBlock(string commandType)

@@ -53,6 +53,13 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void ReimportResultsDisambiguateOnlyCollidingNames()
+    {
+        var result = AssetImportMonitor.FormatReimportedAssetFilenames(new[] { "Assets/A/Icon.png", "Assets/B/Icon.png", "Assets/B/Map.png" });
+        Assert.That(result.Split('\n').Skip(1), Is.EqualTo(new[] { "- Assets/A/Icon.png", "- Assets/B/Icon.png", "- Map.png" }));
+    }
+
+    [Test]
     public void GetDependencies_PatternWithSingleMatchMatchesExactOutput()
     {
         var exact = AssetReferencesTool.GetDependencies(SourceAsset);
