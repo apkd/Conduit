@@ -260,7 +260,7 @@ public sealed partial class ConduitMcpToolsTests
         var output = ShowTool.Show(MaterialAsset);
 
         Assert.That(output, Does.StartWith($"Asset: {MaterialAsset}"));
-        Assert.That(output, Does.Contain("Main Object:"));
+        Assert.That(output.Split('\n').Count(line => line.StartsWith("Main Object:", StringComparison.Ordinal)), Is.EqualTo(1));
         Assert.That(output, Does.Not.Contain("Imported Subassets:"));
     }
 

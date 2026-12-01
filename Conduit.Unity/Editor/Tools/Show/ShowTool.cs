@@ -261,7 +261,6 @@ namespace Conduit
             var mainAsset = AssetDatabase.LoadMainAssetAtPath(assetPath);
 
             builder.AppendLine($"Asset: {assetPath}");
-            builder.AppendLine($"Main Object: {DescribeObject(mainAsset, assetPath)}");
             var subassetCount = Math.Max(0, allAssets.Count - 1);
             if (subassetCount > 0)
                 builder.AppendLine($"Imported Subassets: {subassetCount}");
