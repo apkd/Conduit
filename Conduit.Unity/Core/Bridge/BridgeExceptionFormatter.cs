@@ -24,7 +24,7 @@ namespace Conduit
             {
                 type = SimplifyTypeName(effective.GetType().FullName ?? effective.GetType().Name),
                 message = NormalizeUserFacingText(effective.Message) ?? string.Empty,
-                stack_trace = SimplifyStackTrace(effective.StackTrace),
+                stack_trace = SimplifyStackTrace(effective.StackTrace, keepSnippetLocations: true),
             };
         }
 
@@ -61,7 +61,7 @@ namespace Conduit
                 : typeName;
         }
 
-        internal static string? SimplifyStackTrace(string? stackTrace)
+        internal static string? SimplifyStackTrace(string? stackTrace, bool keepSnippetLocations = false)
         {
             if (string.IsNullOrWhiteSpace(stackTrace))
                 return null;
@@ -71,10 +71,21 @@ namespace Conduit
                 using var pooledBuilder = BridgeStringBuilderPool.Rent(out var builder);
                 using var reader = new StringReader(stackTrace);
                 string? pendingSourceWrapper = null;
+                bool reachedSnippet = false;
                 while (reader.ReadLine() is { } line)
                 {
                     var trimmed = line.Trim();
+                    if (keepSnippetLocations && trimmed.Contains("ConduitGenerated.ExecuteCode.", StringComparison.Ordinal))
+                    {
+                        reachedSnippet = true;
+                        var location = stackTraceFilePattern.Match(trimmed);
+                        if (location.Success && location.Groups[2].Value != "0")
+                            Append($"at {Path.GetFileName(location.Groups[1].Value.Replace('\\', '/'))}:{location.Groups[2].Value}");
+                        continue;
+                    }
                     if (trimmed.Length == 0
+                        || reachedSnippet && (trimmed.Contains("System.Reflection.RuntimeMethodInfo.", StringComparison.Ordinal)
+                            || trimmed.Contains("System.Reflection.MethodBase.Invoke", StringComparison.Ordinal))
                         || IsInternalStackTraceFrame(trimmed)
                         || IsAsyncMethodBuilderFrame(trimmed))
                         continue;
@@ -87,13 +98,18 @@ namespace Conduit
                             continue;
                     }
 
-                    if (builder.Length > 0)
-                        builder.Append('\n');
-                    builder.Append(frame.Text);
+                    Append(frame.Text);
                     pendingSourceWrapper = frame.IsStateMachine ? frame.Identity : null;
                 }
 
                 return builder.Length == 0 ? null : builder.ToString();
+
+                void Append(string text)
+                {
+                    if (builder.Length > 0)
+                        builder.Append('\n');
+                    builder.Append(text);
+                }
             }
             catch
             {
