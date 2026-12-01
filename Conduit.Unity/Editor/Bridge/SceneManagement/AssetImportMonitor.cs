@@ -6,7 +6,10 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEditor.AssetImporters;
 using UnityEditor.Compilation;
+using UnityEditor.Rendering;
+using UnityEngine;
 
 namespace Conduit
 {
@@ -251,6 +254,13 @@ namespace Conduit
             if (ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, idleUpdateCount))
                 return;
 
+            if (commandKind == BridgeCommandKind.ReimportAssets
+                && GetImportFailures(operation.ReimportAssetPaths) is { } failures)
+            {
+                _ = complete(new() { outcome = ToolOutcome.ImportError, diagnostic = failures });
+                return;
+            }
+
             var compilerMessages = compilerMessageBuffer.Trim().ToString();
             bool hasCompilerMessages = compilerMessages.Length > 0;
             // restored refreshes miss compilation callbacks that fired before domain reload
@@ -263,7 +273,7 @@ namespace Conduit
                     outcome = !hasCompilerMessages && !hasRestoredCompileFailure
                         ? ToolOutcome.Success
                         : ToolOutcome.CompileError,
-                    return_value = commandKind == BridgeCommandKind.ReimportAssets
+                    return_value = commandKind == BridgeCommandKind.ReimportAssets && !hasCompilerMessages && !hasRestoredCompileFailure
                         ? FormatReimportedAssetFilenames(operation.ReimportAssetPaths)
                         : null,
                     diagnostic = !hasCompilerMessages
@@ -271,6 +281,36 @@ namespace Conduit
                         : compilerMessages,
                 }
             );
+        }
+
+        static string? GetImportFailures(IEnumerable<string> paths)
+        {
+            using var pooled = ConduitPool.GetPooledSet<string>(out var failures);
+            foreach (var path in paths)
+            {
+                // the importer owns these diagnostics; unrelated console errors must not fail the request
+                if (AssetImporter.GetImportLog(path) is { } log)
+                    foreach (var entry in log.logEntries)
+                        if ((entry.flags & ImportLogFlags.Error) != 0)
+                        {
+                            var prefix = $"Could not create asset from {path}: ";
+                            var detail = entry.message.StartsWith(prefix, StringComparison.Ordinal)
+                                ? entry.message.Substring(prefix.Length) : entry.message;
+                            failures.Add($"{path}: {detail}");
+                        }
+
+                var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                var messages = type == typeof(Shader)
+                    ? ShaderUtil.GetShaderMessages(AssetDatabase.LoadAssetAtPath<Shader>(path))
+                    : type == typeof(ComputeShader)
+                        ? ShaderUtil.GetComputeShaderMessages(AssetDatabase.LoadAssetAtPath<ComputeShader>(path))
+                        : null;
+                if (messages != null)
+                    foreach (var message in messages)
+                        if (message.severity == ShaderCompilerMessageSeverity.Error)
+                            failures.Add($"{path}: {message.message}");
+            }
+            return failures.Count == 0 ? null : string.Join("\n", failures);
         }
 
         void ResetSettlementState()

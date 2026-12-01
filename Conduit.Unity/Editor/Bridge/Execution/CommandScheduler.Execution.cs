@@ -251,9 +251,11 @@ namespace Conduit
                 Volatile.Write(ref pumpRequested, 1);
 
             result.diagnostic = BridgeExceptionFormatter.NormalizeDiagnostic(result.diagnostic, result.exception?.message);
+            if (result.outcome == ToolOutcome.ImportError)
+                logCapture.DiscardOnCompletion(); // the per-asset diagnostics already contain the import failures
             var logs = logCapture.Drain(operation.Kind, result.outcome, result.diagnostic, out var discardLogs);
             result.logs = discardLogs ? string.Empty : logs;
-            result.background_logs = operation.BackgroundLogs;
+            result.background_logs = result.outcome == ToolOutcome.ImportError ? null : operation.BackgroundLogs;
 
             StopOperationHooks();
             OperationPersistence.ClearActiveOperation();

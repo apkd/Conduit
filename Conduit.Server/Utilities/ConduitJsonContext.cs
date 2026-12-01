@@ -22,6 +22,7 @@ namespace Conduit;
 [JsonSerializable(typeof(RecentProjectDocument))]
 [JsonSerializable(typeof(RecentProjectRecord))]
 [JsonSerializable(typeof(ToolExecutionResult))]
+[JsonSerializable(typeof(ModelContextProtocol.Protocol.CallToolResult))]
 [JsonSerializable(typeof(ToolExceptionInfo))]
 [JsonSerializable(typeof(ProjectListItem))]
 [JsonSerializable(typeof(ProfilerRecordAction))]

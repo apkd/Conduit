@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using CMD = Conduit.BridgeCommandTypes;
 
@@ -294,13 +295,13 @@ public sealed class UnityTools
         Do not use unless you actually need to force reimport an asset. Usually prefer `refresh_asset_database` after making changes.
         """
     )]
-    public static Task<string> ReimportAssets(
+    public static Task<CallToolResult> ReimportAssets(
         [Description("Project path")] string projectPath,
         [Description("Entity ID, asset path, GUID, or Unity search query. All matching assets are reimported.")]
         string query,
         UnityProjectOperations operations,
         CancellationToken ct
-    ) => ToPlainTextToolResponseAsync(operations.ReimportAssetsAsync(projectPath, query, ct));
+    ) => ToToolResponseAsync(operations.ReimportAssetsAsync(projectPath, query, ct));
 
     [McpServerTool(Name = CMD.ExecuteCode, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description(
@@ -532,4 +533,14 @@ public sealed class UnityTools
 
     static async Task<string> ToPlainTextToolResponseAsync(Task<ToolExecutionResult> resultTask)
         => ToolResponseFormatter.Format(await resultTask);
+
+    static async Task<CallToolResult> ToToolResponseAsync(Task<ToolExecutionResult> resultTask)
+    {
+        var result = await resultTask;
+        return new()
+        {
+            Content = [new TextContentBlock { Text = ToolResponseFormatter.Format(result) }],
+            IsError = result.Outcome != ToolOutcome.Success,
+        };
+    }
 }

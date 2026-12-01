@@ -78,6 +78,16 @@ public sealed class McpToolArgumentDiagnosticsTests
             "unknown argument 'unexpected' (expected arguments: 'projectPath')"
         );
 
+        var failedImport = await client.CallToolAsync(
+            BridgeCommandTypes.ReimportAssets,
+            new Dictionary<string, object?>
+            {
+                ["projectPath"] = Path.Combine(Path.GetTempPath(), $"conduit-missing-{Guid.NewGuid():N}"),
+                ["query"] = "Assets/Icon.png",
+            });
+        await Assert.That(failedImport.IsError).IsTrue();
+        await Assert.That(((TextContentBlock)failedImport.Content.Single()).Text).DoesNotContain("Invalid arguments");
+
         var validNull = await client.CallToolAsync(
             BridgeCommandTypes.SaveScenes,
             new Dictionary<string, object?> { ["projectPath"] = "/tmp/project", ["scenePath"] = null }
