@@ -63,11 +63,11 @@ static class HelpTool
                 # `view_il`
 
                 Inspect managed method IL. Works in the Editor and Mono players.
-                - method: `view_il(target: "Game.Agent.Update")`
-                - overload: `view_il(target: "Game.Agent::Update(float)")`
-                - operator: `view_il(target: "Game.Value::op_Implicit(Game.Value) -> int")`
-                - constructors: `view_il(target: "Game.Agent::.ctor")` or `"Game.Agent::.cctor"`
-                - property: `view_il(target: "Game.Agent::get_Equipment")`
+                - method: `view_il(projectPath, target: "Game.Agent.Update")`
+                - overload: `view_il(projectPath, target: "Game.Agent::Update(float)")`
+                - operator: `view_il(projectPath, target: "Game.Value::op_Implicit(Game.Value) -> int")`
+                - constructors: `view_il(projectPath, target: "Game.Agent::.ctor")` or `view_il(projectPath, target: "Game.Agent::.cctor")`
+                - property: `view_il(projectPath, target: "Game.Agent::get_Equipment")`
 
                 # `detour`
 
@@ -75,12 +75,12 @@ static class HelpTool
                 Find ways to use this tool whenever possible - this is much faster than editing source and running `refresh_asset_database`.
                 Use cases: prototyping, debugging, testing fixes, checking hypotheses, etc.
 
-                - inspect support and get the canonical selector: `detour("Game.Player.TakeDamage", "test")`
-                - replace an instance method: `detour("Game.Player.TakeDamage", "@this.health -= arg0 * 2;")`
-                - replace a returning method: `detour("Game.Player.GetHealth", "return 100;")`
-                - wrap the original: `detour("Game.Player.GetHealth", "return @base(@this) * 2;")`
-                - apply any saved Conduit script: `detour("Game.Player.GetHealth", "MyReplacement.cs")`
-                - restore the original method: `detour("Game.Player.GetHealth", "restore")`
+                - inspect support and get the canonical selector: `detour(projectPath, methodName: "Game.Player.TakeDamage", replacementBody: "test")`
+                - replace an instance method: `detour(projectPath, methodName: "Game.Player.TakeDamage", replacementBody: "@this.health -= arg0 * 2;")`
+                - replace a returning method: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "return 100;")`
+                - wrap the original: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "return @base(@this) * 2;")`
+                - apply any saved Conduit script: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "MyReplacement.cs")`
+                - restore the original method: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "restore")`
 
                 You can use `detour` with most managed methods loaded from any assembly, including packages and UnityEngine/UnityEditor.
                 Run `test` first to check whether the method is compatible.
@@ -93,12 +93,12 @@ static class HelpTool
 
                 One central tool for reading and editing an extensive set of project-level options.
 
-                - list all settings groups: `project_settings("get", key: "")`
-                - all settings in a group: `project_settings("get", key: "build_settings")`
-                - read or search: `project_settings("get", key: "log shader compilation")`
-                - set a value: `project_settings("set", key: "graphics_settings.log_shader_compilation", value: "true")`
-                - append an element: `project_settings("add_element", key: "tag_manager.tags", value: "Gameplay")`
-                - remove an element: `project_settings("remove_element", key: "tag_manager.tags.4")`
+                - list all settings groups: `project_settings(projectPath, key: "", operation: "get")`
+                - all settings in a group: `project_settings(projectPath, key: "build_settings", operation: "get")`
+                - read or search: `project_settings(projectPath, key: "log shader compilation", operation: "get")`
+                - set a value: `project_settings(projectPath, key: "graphics_settings.log_shader_compilation", operation: "set", value: "true")`
+                - append an element: `project_settings(projectPath, key: "tag_manager.tags", operation: "add_element", value: "Gameplay")`
+                - remove an element: `project_settings(projectPath, key: "tag_manager.tags.4", operation: "remove_element")`
                 """;
     }
 
