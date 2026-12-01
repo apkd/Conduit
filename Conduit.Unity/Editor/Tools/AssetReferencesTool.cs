@@ -17,6 +17,9 @@ namespace Conduit
             .GetMethod("GetSourceAssetImportDependenciesAsGUIDs", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             ?.CreateDelegate(typeof(Func<string, string[]>));
         static Dictionary<string, string[]>? reverseReferenceCache;
+        static readonly HashSet<string> pendingPaths = new(StringComparer.Ordinal);
+        static readonly Dictionary<string, string[]> changedOwners = new(StringComparer.Ordinal);
+        static readonly Dictionary<string, HashSet<string>> changedReferencers = new(StringComparer.Ordinal);
         static DateTime cacheTimestampUtc = DateTime.MinValue;
 
         static string CachePath => ConduitPaths.GetReferenceCachePath();
@@ -74,8 +77,14 @@ namespace Conduit
                 throw new InvalidOperationException($"Could not resolve a GUID for asset '{assetPath}'.");
 
             var cache = GetOrCreateReverseReferenceCache(rebuildCache);
-            if (!cache.TryGetValue(assetGuid, out var referencerGuids) || referencerGuids.Length == 0)
-                return $"No direct references found to '{assetPath}'.";
+            RefreshChangedOwners();
+            IEnumerable<string> referencerGuids = cache.TryGetValue(assetGuid, out var original) ? original : Array.Empty<string>();
+            if (changedOwners.Count > 0)
+            {
+                referencerGuids = referencerGuids.Where(owner => !changedOwners.ContainsKey(owner));
+                if (changedReferencers.TryGetValue(assetGuid, out var changed))
+                    referencerGuids = referencerGuids.Concat(changed).OrderBy(guid => guid, StringComparer.Ordinal);
+            }
 
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             foreach (var guid in referencerGuids)
@@ -121,6 +130,8 @@ namespace Conduit
                 {
                     var cache = loadedCache
                                 ?? throw new InvalidOperationException("Reverse reference cache load returned no cache data.");
+                    if (File.Exists(CachePath + ".changes"))
+                        pendingPaths.UnionWith(File.ReadLines(CachePath + ".changes"));
                     reverseReferenceCache = cache;
                     cacheTimestampUtc = loadedTimestampUtc;
                     return cache;
@@ -129,8 +140,52 @@ namespace Conduit
                 reverseReferenceCache = RebuildCache();
                 cacheTimestampUtc = DateTime.UtcNow;
                 SaveCache(reverseReferenceCache, cacheTimestampUtc);
+                pendingPaths.Clear();
+                changedOwners.Clear();
+                changedReferencers.Clear();
+                File.Delete(CachePath + ".changes");
                 return reverseReferenceCache;
             }
+        }
+
+        internal static void MarkChanged(IEnumerable<string> paths)
+        {
+            if (IsExpired(File.GetLastWriteTimeUtc(CachePath)))
+                return;
+
+            // persist only changed owners; the cached project graph is never rewritten by a save
+            var added = paths.Where(path => (path.StartsWith("Assets/", StringComparison.Ordinal)
+                || path.StartsWith("Packages/", StringComparison.Ordinal)) && pendingPaths.Add(path)).ToArray();
+            if (added.Length == 0)
+                return;
+            try { File.AppendAllLines(CachePath + ".changes", added); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static void RefreshChangedOwners()
+        {
+            foreach (var path in pendingPaths)
+            {
+                var owner = AssetDatabase.AssetPathToGUID(path);
+                if (owner.Length == 0 || AssetDatabase.IsValidFolder(path))
+                    continue;
+
+                if (changedOwners.TryGetValue(owner, out var previous))
+                    foreach (var dependency in previous)
+                        changedReferencers[dependency].Remove(owner);
+
+                var dependencies = GetDependencyPaths(path).Where(p => p != path)
+                    .Select(AssetDatabase.AssetPathToGUID).Where(guid => guid.Length > 0).ToArray();
+                changedOwners[owner] = dependencies;
+                foreach (var dependency in dependencies)
+                {
+                    if (!changedReferencers.TryGetValue(dependency, out var owners))
+                        changedReferencers.Add(dependency, owners = new(StringComparer.Ordinal));
+                    owners.Add(owner);
+                }
+            }
+            pendingPaths.Clear();
         }
 
         static Dictionary<string, string[]> RebuildCache()
@@ -261,4 +316,11 @@ namespace Conduit
             public string[] referencer_guids = Array.Empty<string>();
         }
     }
+
+    sealed class ReferenceImportChanges : AssetPostprocessor
+    {
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+            => AssetReferencesTool.MarkChanged(imported.Concat(moved));
+    }
+
 }

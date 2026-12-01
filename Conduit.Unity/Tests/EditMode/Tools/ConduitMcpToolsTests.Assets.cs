@@ -77,6 +77,40 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void SavedReferenceMovesBetweenWarmReverseLookups()
+    {
+        var replacementPath = CreateTemporaryMaterialAsset(MaterialShaderAsset);
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"References_{Guid.NewGuid():N}.asset");
+        try
+        {
+            var owner = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+            var original = LoadMaterial(MaterialAsset);
+            owner.references = new UnityEngine.Object?[] { original };
+            AssetDatabase.CreateAsset(owner, path);
+            Assert.That(AssetReferencesTool.FindReferencesTo(MaterialAsset, true), Does.Contain(path));
+
+            Assign(LoadMaterial(replacementPath));
+            Assert.That(AssetReferencesTool.FindReferencesTo(replacementPath, false), Does.Contain(path));
+            Assert.That(AssetReferencesTool.FindReferencesTo(MaterialAsset, false), Does.Not.Contain(path));
+            Assign(original);
+            Assert.That(AssetReferencesTool.FindReferencesTo(MaterialAsset, false), Does.Contain(path));
+            Assert.That(AssetReferencesTool.FindReferencesTo(replacementPath, false), Does.Not.Contain(path));
+
+            void Assign(Material material)
+            {
+                owner.references[0] = material;
+                EditorUtility.SetDirty(owner);
+                AssetDatabase.SaveAssets();
+            }
+        }
+        finally
+        {
+            DeleteTemporaryAsset(path);
+            DeleteTemporaryAsset(replacementPath);
+        }
+    }
+
+    [Test]
     public void FindReferencesTo_PatternWithSingleMatchMatchesExactOutput()
     {
         var exact = AssetReferencesTool.FindReferencesTo(DependencyAsset, true);
