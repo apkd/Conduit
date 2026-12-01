@@ -27,6 +27,7 @@ namespace Conduit
                 editor_mode = EditorApplication.isPlaying ? "play mode" : "edit mode",
                 is_paused = EditorApplication.isPaused,
                 is_compiling = EditorApplication.isCompiling,
+                last_compilation_failed = EditorUtility.scriptCompilationFailed,
                 is_updating = EditorApplication.isUpdating,
                 is_test_runner_active = ConduitToolRunner.IsTestRunnerActive(),
                 active_test_mode = ConduitToolRunner.GetActiveTestRunMode(),
@@ -82,6 +83,7 @@ namespace Conduit
             public string editor_mode = string.Empty;
             public bool is_paused;
             public bool is_compiling;
+            public bool last_compilation_failed;
             public bool is_updating;
             public bool is_test_runner_active;
             public string? active_test_mode;

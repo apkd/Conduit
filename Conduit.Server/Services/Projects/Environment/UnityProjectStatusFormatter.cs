@@ -245,6 +245,8 @@ static class UnityProjectStatusFormatter
                     : null;
 
         var mode = string.IsNullOrWhiteSpace(pingSnapshot.EditorMode) ? "edit mode" : pingSnapshot.EditorMode;
+        if (detail == null && pingSnapshot.LastCompilationFailed)
+            detail = "last compilation failed";
         if (!pingSnapshot.IsPaused)
             return detail is null ? mode : $"{mode} ({detail})";
 
