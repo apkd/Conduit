@@ -130,6 +130,65 @@ public sealed partial class ConduitMcpToolsTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DiscardScenes_TargetLeavesOtherSceneDirtyAndInPlace(bool targetActive)
+    {
+        var main = SceneManager.GetActiveScene();
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Keep_{Guid.NewGuid():N}.unity");
+        var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            Assert.That(EditorSceneManager.SaveScene(other, path), Is.True);
+            var activePath = targetActive ? main.path : other.path;
+            SceneManager.SetActiveScene(targetActive ? main : other);
+            var keep = new GameObject("KeepUnsaved");
+            SceneManager.MoveGameObjectToScene(keep, other);
+            SceneManager.MoveGameObjectToScene(new GameObject("DiscardUnsaved"), main);
+            EditorSceneManager.MarkSceneDirty(main);
+            EditorSceneManager.MarkSceneDirty(other);
+
+            ConduitSceneCommandUtility.DiscardScenes(main.path);
+
+            Assert.That(SceneManager.GetSceneAt(0).path, Is.EqualTo(SceneAsset));
+            Assert.That(SceneManager.GetSceneAt(1).path, Is.EqualTo(path));
+            Assert.That(SceneManager.GetActiveScene().path, Is.EqualTo(activePath));
+            Assert.That(SceneManager.GetSceneAt(0).isDirty, Is.False);
+            Assert.That(GameObject.Find("DiscardUnsaved"), Is.Null);
+            Assert.That(other.isDirty && keep != null && keep.scene == other, Is.True);
+        }
+        finally
+        {
+            EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(path), true);
+            DeleteTemporaryAsset(path);
+        }
+    }
+
+    [Test]
+    public void DiscardScenes_LastLoadedSceneKeepsUnloadedSlots()
+    {
+        var main = SceneManager.GetActiveScene();
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Unloaded_{Guid.NewGuid():N}.unity");
+        var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            Assert.That(EditorSceneManager.SaveScene(other, path), Is.True);
+            Assert.That(EditorSceneManager.CloseScene(other, false), Is.True);
+            EditorSceneManager.MarkSceneDirty(main);
+            ConduitSceneCommandUtility.DiscardScenes(main.path);
+
+            var setup = EditorSceneManager.GetSceneManagerSetup();
+            Assert.That(setup.Select(s => s.path), Is.EqualTo(new[] { SceneAsset, path }));
+            Assert.That(setup[0].isActive && !setup[1].isLoaded, Is.True);
+            Assert.That(SceneManager.GetActiveScene().isDirty, Is.False);
+        }
+        finally
+        {
+            EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(path), true);
+            DeleteTemporaryAsset(path);
+        }
+    }
+
     [Test]
     public void DiscardScenes_SpecifiedSoleActiveSceneRetainsItsPathInTheResult()
     {

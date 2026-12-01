@@ -128,7 +128,6 @@ namespace Conduit
 
         static string DiscardAllDirtyScenes()
         {
-            // restoring a scene can also reset its neighbors; capture their names before the first reload
             var discardedScenes = GetDirtySceneDescriptions();
             if (discardedScenes.Length == 0)
                 return "No dirty scenes to discard.";
@@ -158,30 +157,23 @@ namespace Conduit
                 return;
             }
 
-            if (SceneManager.sceneCount == 1 && SceneManager.GetActiveScene() == scene)
+            if (SceneManager.loadedSceneCount == 1)
             {
-                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (SceneManager.sceneCount == 1)
+                    EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                else // Unity cannot unload the last scene; the other slots contain no loaded objects
+                    EditorSceneManager.RestoreSceneManagerSetup(EditorSceneManager.GetSceneManagerSetup());
                 return;
             }
 
-            var currentSetup = EditorSceneManager.GetSceneManagerSetup();
-            var updatedSetup = new SceneSetup[currentSetup.Length];
-            var replacementFound = false;
-            for (var index = 0; index < currentSetup.Length; index++)
-            {
-                updatedSetup[index] = currentSetup[index];
-                if (!string.Equals(currentSetup[index].path, scenePath, StringComparison.OrdinalIgnoreCase))
-                    continue;
+            bool wasActive = SceneManager.GetActiveScene() == scene;
+            // keep the unloaded slot so reopening this scene preserves its position
+            if (!EditorSceneManager.CloseScene(scene, removeScene: false))
+                throw new InvalidOperationException($"Failed to unload scene '{scenePath}' for discard.");
 
-                updatedSetup[index].path = scenePath;
-                updatedSetup[index].isLoaded = true;
-                replacementFound = true;
-            }
-
-            if (!replacementFound)
-                throw new InvalidOperationException($"Failed to rebuild scene setup for '{scenePath}'.");
-
-            EditorSceneManager.RestoreSceneManagerSetup(updatedSetup);
+            var reloaded = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+            if (wasActive)
+                SceneManager.SetActiveScene(reloaded);
         }
 
         static Scene FindOpenSceneByPath(string? targetScenePath)
