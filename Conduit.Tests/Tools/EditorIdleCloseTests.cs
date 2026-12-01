@@ -49,6 +49,7 @@ public sealed class EditorIdleCloseTests
         {
             var result = await client.CallToolAsync("status", new Dictionary<string, object?> { ["projectPath"] = projectPath });
             var report = GetText(result);
+            await Assert.That(result.IsError == true).IsFalse();
             await Assert.That(report).Contains($"Project: {ProjectPathNormalizer.Normalize(projectPath)}");
             await Assert.That(report).Contains("Bridge: unreachable");
             await Assert.That(report).Contains($"Status: {BridgeIdleCloseMarker.Diagnostic}");
@@ -60,6 +61,7 @@ public sealed class EditorIdleCloseTests
         {
             arguments["projectPath"] = projectPath;
             var result = await client.CallToolAsync(tool, arguments);
+            await Assert.That(result.IsError).IsTrue();
             await Assert.That(GetText(result)).IsEqualTo(BridgeIdleCloseMarker.Diagnostic);
         }
 

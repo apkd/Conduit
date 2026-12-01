@@ -1,9 +1,13 @@
 using Cysharp.Text;
+using ModelContextProtocol.Protocol;
 
 namespace Conduit;
 
 static class ToolResponseFormatter
 {
+    internal static CallToolResult Text(string text, bool isError = false)
+        => new() { Content = [new TextContentBlock { Text = text }], IsError = isError };
+
     public static string Format(ToolExecutionResult result)
     {
         var exceptionText = FormatException(result.Exception);

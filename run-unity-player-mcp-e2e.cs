@@ -196,7 +196,7 @@ try
     );
     RequireContains(asynchronousSnippet, "7", "async player snippet");
 
-    var screenshot = await client.CallAsync(
+    var (screenshot, screenshotFailed) = await client.CallResultAsync(
         "screenshot",
         new()
         {
@@ -206,25 +206,22 @@ try
     );
     const string headlessScreenshotDiagnostic =
         "Player screenshots require an interactive Unity player with a graphics device.";
-    if (options.ExpectScreenshotUnavailable)
+    if (screenshotFailed)
     {
         RequireContains(
             screenshot,
-            "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
-            "`com.unity.modules.screencapture` are not enabled in this project.",
-            "player screenshot module diagnostic"
+            options.ExpectScreenshotUnavailable
+                ? "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
+                  "`com.unity.modules.screencapture` are not enabled in this project."
+                : headlessScreenshotDiagnostic,
+            "player screenshot diagnostic"
         );
     }
-    else if (options.AttachIpcRoot == null)
+    else
     {
-        RequireContains(
-            screenshot,
-            headlessScreenshotDiagnostic,
-            "headless player screenshot diagnostic"
-        );
-    }
-    else if (!screenshot.Contains(headlessScreenshotDiagnostic, StringComparison.Ordinal))
-    {
+        if (options.ExpectScreenshotUnavailable || options.AttachIpcRoot == null)
+            throw new InvalidOperationException($"Expected the unavailable screenshot to be flagged as an error: {screenshot}");
+
         var screenshotPath = Regex.Match(
             screenshot,
             @"^Player image captured:\s*(?<path>[^\r\n]+)",
@@ -240,7 +237,8 @@ try
 
     var editorOnly = await client.CallAsync(
         "playmode",
-        new() { ["projectPath"] = endpoint.Selector }
+        new() { ["projectPath"] = endpoint.Selector },
+        expectToolError: true
     );
     RequireContains(
         editorOnly,
@@ -250,7 +248,8 @@ try
 
     var profilerDiagnostic = await client.CallAsync(
         "profiler_overview",
-        new() { ["projectPath"] = endpoint.Selector }
+        new() { ["projectPath"] = endpoint.Selector },
+        expectToolError: true
     );
     RequireContains(
         profilerDiagnostic,
@@ -559,6 +558,17 @@ sealed class McpClient : IAsyncDisposable
         TimeSpan? timeout = null,
         bool expectToolError = false)
     {
+        var (text, isError) = await CallResultAsync(tool, arguments, timeout);
+        if (isError != expectToolError)
+            throw new InvalidOperationException($"Tool '{tool}' returned isError={isError}: {text}");
+        return text;
+    }
+
+    public async Task<(string Text, bool IsError)> CallResultAsync(
+        string tool,
+        JsonObject arguments,
+        TimeSpan? timeout = null)
+    {
         var response = await RequestAsync(
             "tools/call",
             new()
@@ -572,16 +582,9 @@ sealed class McpClient : IAsyncDisposable
                      ?? throw new InvalidOperationException(
                          $"Tool '{tool}' returned no MCP result: {response}"
                      );
-        var isError = result["isError"]?.GetValue<bool>() ?? false;
-        if (isError != expectToolError)
-            throw new InvalidOperationException(
-                $"Tool '{tool}' returned isError={isError}: {response}"
-            );
-
-        return result["content"]?[0]?["text"]?.GetValue<string>()
-               ?? throw new InvalidOperationException(
-                   $"Tool '{tool}' returned no text content: {response}"
-               );
+        var text = result["content"]?[0]?["text"]?.GetValue<string>()
+            ?? throw new InvalidOperationException($"Tool '{tool}' returned no text content: {response}");
+        return (text, result["isError"]?.GetValue<bool>() ?? false);
     }
 
     async Task<JsonObject> RequestAsync(

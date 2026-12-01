@@ -92,7 +92,8 @@ public sealed class McpToolArgumentDiagnosticsTests
             BridgeCommandTypes.SaveScenes,
             new Dictionary<string, object?> { ["projectPath"] = "/tmp/project", ["scenePath"] = null }
         );
-        await Assert.That(validNull.IsError == true).IsFalse();
+        await Assert.That(validNull.IsError).IsTrue();
+        await Assert.That(((TextContentBlock)validNull.Content.Single()).Text).DoesNotContain("Invalid arguments");
 
         var validRestartOptions = await client.CallToolAsync(
             BridgeCommandTypes.Restart,
@@ -106,7 +107,8 @@ public sealed class McpToolArgumentDiagnosticsTests
                 },
             }
         );
-        await Assert.That(validRestartOptions.IsError == true).IsFalse();
+        await Assert.That(validRestartOptions.IsError).IsTrue();
+        await Assert.That(((TextContentBlock)validRestartOptions.Content.Single()).Text).DoesNotContain("Invalid arguments");
 
         async Task AssertError(string tool, Dictionary<string, object?> arguments, string diagnostic)
         {

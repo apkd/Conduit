@@ -19,10 +19,7 @@ static class EditorIdleCloseToolFilter
             && request.Services!.GetRequiredService<UnityProjectOperations>()
                 .GetIdleCloseDiagnostic(target.GetString()!) is { } diagnostic)
         {
-            return ValueTask.FromResult(new CallToolResult
-            {
-                Content = [new TextContentBlock { Text = diagnostic }],
-            });
+            return ValueTask.FromResult(ToolResponseFormatter.Text(diagnostic, isError: true));
         }
 
         return next(request, ct);
