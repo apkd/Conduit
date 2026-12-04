@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Threading;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,8 @@ public sealed partial class UnityProjectOperations(
     UnitySceneReloadPromptRecovery sceneReloadPromptRecovery,
     IHostApplicationLifetime applicationLifetime,
     TimeProvider timeProvider,
-    ILoggerFactory loggerFactory)
+    ILoggerFactory loggerFactory,
+    ConduitOptions options)
 {
     static readonly TimeSpan recentReachablePreflightBypassWindow = TimeSpan.FromSeconds(10);
     static readonly Regex assetDatabaseRefreshCallPattern = new(
@@ -47,6 +49,8 @@ public sealed partial class UnityProjectOperations(
         = new(StringComparer.Ordinal);
 
     readonly ProjectSingleFlight<ToolExecutionResult> restartOperations = new();
+    readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout
+        ? new(timeout, timeProvider, applicationLifetime.ApplicationStopping) : null;
 
     readonly RefreshAssetDatabaseRecoveryCoordinator refreshAssetDatabaseRecoveryCoordinator
         = new(bridgeClient, projectRegistry, environmentInspector, sceneReloadPromptRecovery, loggerFactory.CreateLogger<RefreshAssetDatabaseRecoveryCoordinator>());
@@ -65,19 +69,29 @@ public sealed partial class UnityProjectOperations(
         IReadOnlyDictionary<string, string?>? environmentVariables,
         CT ct
     )
-        => PlayerSelector.TryParse(BridgeTarget.Normalize(projectPath), out _)
-            ? EnqueueAsync(
-                projectPath,
-                new() { CommandType = BridgeCommandTypes.Restart },
-                ct
-            )
-            : RestartAsync(
-                projectPath,
-                trackUsage: true,
-                editorArguments,
-                environmentVariables,
-                ct
-            );
+    {
+        var target = BridgeTarget.Normalize(projectPath);
+        if (PlayerSelector.TryParse(target, out _))
+            return EnqueueAsync(target, new() { CommandType = BridgeCommandTypes.Restart }, ct);
+        if (clientWaits == null)
+            return Start(ct);
+        string? input = null;
+        if (editorArguments is { Count: > 0 } || environmentVariables is { Count: > 0 })
+        {
+            var variables = environmentVariables?.OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => p.Value == null ? p.Key : $"{p.Key}={p.Value}").ToArray();
+            input = JsonSerializer.Serialize(editorArguments?.ToArray() ?? [], ConduitJsonContext.Default.StringArray)
+                  + JsonSerializer.Serialize(variables ?? [], ConduitJsonContext.Default.StringArray);
+        }
+        return clientWaits.RunAsync(new(target, BridgeCommandTypes.Restart, input), Start,
+            () => processController.DescribeRestart(target, includeTail: true)
+                  ?? EditorLogProgress.Report(target, "Restarting", environmentInspector.GetRestartLogPath(target)),
+            ct, retry: result => result.Outcome == ToolOutcome.Timeout);
+
+        Task<ToolExecutionResult> Start(CT token) => restartOperations.RunAsync(target,
+            (path, lifetime) => processController.RestartAsync(path, true, editorArguments, environmentVariables, lifetime),
+            applicationLifetime.ApplicationStopping, token);
+    }
 
     internal async Task<ToolExecutionResult> HelpAsync(string? projectPath, CT ct)
     {
@@ -96,26 +110,6 @@ public sealed partial class UnityProjectOperations(
 
         return ToolExecutionResult.Success(string.Empty, HelpTool.GetHelpString(handshake?.UnityVersion ?? projectRegistry.GetUnityVersion(target)));
     }
-
-    Task<ToolExecutionResult> RestartAsync(
-        string projectPath,
-        bool trackUsage,
-        IReadOnlyList<string>? editorArguments,
-        IReadOnlyDictionary<string, string?>? environmentVariables,
-        CT ct
-    )
-        => restartOperations.RunAsync(
-            projectPath,
-            (path, token) => processController.RestartAsync(
-                path,
-                trackUsage,
-                editorArguments,
-                environmentVariables,
-                token
-            ),
-            applicationLifetime.ApplicationStopping,
-            ct
-        );
 
     public Task<ToolExecutionResult> EnterPlayModeAsync(string projectPath, CT ct)
         => EnqueueAsync(

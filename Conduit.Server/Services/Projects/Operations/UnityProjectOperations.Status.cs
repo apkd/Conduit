@@ -11,6 +11,8 @@ public sealed partial class UnityProjectOperations
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
         if (PlayerSelector.TryParse(normalizedProjectPath, out var playerSelector))
             return await StatusPlayerAsync(playerSelector, ct);
+        if (processController.DescribeRestart(normalizedProjectPath, includeTail: false) is { } restart)
+            return restart;
 
         var usage = new StatusUsageState();
         string AppendPlayers(string report) =>

@@ -230,6 +230,7 @@ public sealed partial class ConduitSetupWizardTests
             "command = \"elsewhere\"\n\n" +
             "[mcp_servers.unity]\n" +
             "startup_timeout_sec = 15\n" +
+            "tool_timeout_sec = 600\n" +
             "url = \"http://127.0.0.1:5080\"\n" +
             "bearer_token = \"stale\"\n"
         );
@@ -247,8 +248,8 @@ public sealed partial class ConduitSetupWizardTests
         Assert.That(config, Does.Contain("tools.profiler_record.approval_mode = \"approve\""));
         Assert.That(config, Does.Contain("tools.view_burst_asm.approval_mode = \"approve\""));
         Assert.That(config, Does.Contain("startup_timeout_sec = 15"));
-        Assert.That(config, Does.Contain("args = []"));
-        Assert.That(config, Does.Contain("tool_timeout_sec = 300"));
+        Assert.That(config, Does.Contain("args = [\"--client-side-timeout\", \"600\"]"));
+        Assert.That(config, Does.Contain("tool_timeout_sec = 600"));
         Assert.That(config, Does.Not.Contain("bearer_token"));
         Assert.That(config, Does.Not.Contain("url ="));
     }

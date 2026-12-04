@@ -80,7 +80,8 @@ public sealed partial class UnityBridgeClient
         TimeSpan timeout,
         int? processIdHint,
         CancellationToken ct,
-        CancellationToken commandCancellation = default
+        CancellationToken commandCancellation = default,
+        bool waitForCompletion = false
     )
     {
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
@@ -131,7 +132,8 @@ public sealed partial class UnityBridgeClient
             timeout,
             command,
             commandCancellation,
-            ct
+            ct,
+            waitForCompletion
         );
 
         // keep the player isolation workaround; healthy editor connections remain reusable.

@@ -245,58 +245,66 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
-    public async Task RestartStartupWindowExtendsByOneMinuteWhenTheLogKeepsChanging()
+    [Timeout(30_000)]
+    public async Task StalledForeignRestartIsReportedWithoutTakingOver(CancellationToken ct)
     {
-        var startupDeadlineUtc = DateTimeOffset.UtcNow + UnityToolTimeouts.RestartStartupMax;
-        var currentWindowDeadlineUtc = DateTimeOffset.UtcNow + UnityToolTimeouts.RestartStartupWindow;
-
-        var extended = UnityEditorProcessController.TryExtendRestartStartupWindow(
-            currentWindowDeadlineUtc,
-            startupDeadlineUtc,
-            new(10, new(2026, 04, 02, 12, 0, 0, TimeSpan.Zero)),
-            new(11, new(2026, 04, 02, 12, 0, 1, TimeSpan.Zero)),
-            out var nextWindowDeadlineUtc
-        );
-
-        await Assert.That(extended).IsTrue();
-        await Assert.That(nextWindowDeadlineUtc - currentWindowDeadlineUtc).IsEqualTo(UnityToolTimeouts.RestartStartupWindow);
+        var project = CreateTempProject();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));
+            File.WriteAllText(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+            Directory.CreateDirectory(Path.Combine(project, "Packages"));
+            File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), """{"dependencies":{"dev.tryfinally.conduit":"file:pkg"}}""");
+            var logPath = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "Logs")).FullName, "Editor.log");
+            File.WriteAllText(logPath, "started\n");
+            using var owner = ProjectRestartLock.TryAcquire(project)!;
+            var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+            var inspector = new UnityProjectEnvironmentInspector();
+            var options = new ConduitOptions { StateDirectoryPath = project };
+            var registry = new UnityProjectRegistry(new(options, clock), inspector, options, clock,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnityProjectRegistry>.Instance);
+            var observer = new UnityEditorProcessController(new(Microsoft.Extensions.Logging.Abstractions.NullLogger<UnityBridgeClient>.Instance),
+                inspector, registry, clock);
+            var wait = observer.RestartAsync(project, true, null, null, ct);
+            await Assert.That(observer.DescribeRestart(project, false)).Contains("Restarting");
+            clock.Advance(TimeSpan.FromMinutes(3));
+            var result = await wait.WaitAsync(ct);
+            await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
+            await Assert.That(result.Diagnostic!).Contains("stuck");
+            await Assert.That(ProjectRestartLock.IsHeld(project)).IsTrue();
+        }
+        finally { Directory.Delete(project, recursive: true); }
     }
 
     [Test]
-    public async Task RestartStartupWindowDoesNotExtendWhenTheLogIsIdle()
+    public async Task RestartCountsRecentLinesAndRecognizesAQuietEditor()
     {
-        var startupDeadlineUtc = DateTimeOffset.UtcNow + UnityToolTimeouts.RestartStartupMax;
-        var currentWindowDeadlineUtc = DateTimeOffset.UtcNow + UnityToolTimeouts.RestartStartupWindow;
-        var unchangedSnapshot = new EditorLogSnapshot(10, new(2026, 04, 02, 12, 0, 0, TimeSpan.Zero));
-
-        var extended = UnityEditorProcessController.TryExtendRestartStartupWindow(
-            currentWindowDeadlineUtc,
-            startupDeadlineUtc,
-            unchangedSnapshot,
-            unchangedSnapshot,
-            out var nextWindowDeadlineUtc
-        );
-
-        await Assert.That(extended).IsFalse();
-        await Assert.That(nextWindowDeadlineUtc).IsEqualTo(currentWindowDeadlineUtc);
-    }
-
-    [Test]
-    public async Task RestartStartupWindowHonorsTheHardDeadline()
-    {
-        var startupDeadlineUtc = DateTimeOffset.UtcNow + UnityToolTimeouts.RestartStartupMax;
-        var currentWindowDeadlineUtc = startupDeadlineUtc - TimeSpan.FromSeconds(10);
-
-        var extended = UnityEditorProcessController.TryExtendRestartStartupWindow(
-            currentWindowDeadlineUtc,
-            startupDeadlineUtc,
-            new(10, new(2026, 04, 02, 12, 0, 0, TimeSpan.Zero)),
-            new(12, new(2026, 04, 02, 12, 0, 2, TimeSpan.Zero)),
-            out var nextWindowDeadlineUtc
-        );
-
-        await Assert.That(extended).IsTrue();
-        await Assert.That(nextWindowDeadlineUtc).IsEqualTo(startupDeadlineUtc);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "old log\n");
+            var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+            var log = new EditorLogProgress(path, clock);
+            File.AppendAllText(path, "importing\ncompiling\n");
+            log.Sample();
+            clock.Advance(TimeSpan.FromSeconds(61));
+            await Assert.That(log.Describe()).Contains("2 lines in the last 3 minutes");
+            File.AppendAllText(path, "reloading\n");
+            log.Sample();
+            log.Sample();
+            await Assert.That(log.Describe()).Contains("1 line in the last minute");
+            clock.Advance(TimeSpan.FromMinutes(3));
+            await Assert.That(log.IsQuiet).IsTrue();
+            await Assert.That(log.Describe()).Contains("0 lines in the last 3 minutes");
+            File.WriteAllText(path, "new\n");
+            log.Sample();
+            await Assert.That(log.IsQuiet).IsFalse();
+            await Assert.That(log.Describe()).Contains("1 line in the last minute");
+            File.Delete(path);
+            log.Sample();
+            await Assert.That(log.Describe()).Contains("unavailable");
+        }
+        finally { File.Delete(path); }
     }
 
     static Process StartShortLivedProcess()

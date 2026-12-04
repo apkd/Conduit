@@ -3,24 +3,25 @@ namespace Conduit;
 public sealed class ProjectRestartLockTests
 {
     [Test]
-    [Timeout(60_000)]
-    public async Task SameProjectWaitsForTheActiveRestartProcess(CancellationToken ct)
+    public async Task OnlyAnActiveOwnerOrItsLiveReplacementConfirmsARestart()
     {
         string projectPath = Path.Combine(Path.GetTempPath(), $"conduit-restart-{Guid.NewGuid():N}");
-        Task<ProjectRestartLock> secondTask;
-        bool wasBlocked;
-        using (var first = await ProjectRestartLock.AcquireAsync(projectPath, ct))
-        {
-            secondTask = ProjectRestartLock.AcquireAsync(projectPath, ct);
-            // acquisition tries the file lock before yielding, so contention is already established
-            wasBlocked = !secondTask.IsCompleted;
-        }
-
         try
         {
-            using var second = await secondTask;
-            await Assert.That(wasBlocked).IsTrue();
-            await Assert.That(second.WasContended).IsTrue();
+            var editor = new UnityEditorProcessRuntimeInfo(32, DateTimeOffset.UtcNow);
+            var owner = Guid.NewGuid();
+            using (var first = ProjectRestartLock.TryAcquire(projectPath)!)
+            {
+                await Assert.That(ProjectRestartLock.IsHeld(projectPath)).IsTrue();
+                await Assert.That(ProjectRestartLock.TryAcquire(projectPath)).IsNull();
+                first.Remember(editor, owner);
+            }
+            await Assert.That(ProjectRestartLock.IsHeld(projectPath)).IsFalse();
+            using var next = ProjectRestartLock.TryAcquire(projectPath)!;
+            await Assert.That(next.OwnerOf(editor)).IsEqualTo(owner);
+            await Assert.That(next.OwnerOf(editor with { StartedAtUtc = editor.StartedAtUtc.AddDays(1) })).IsNull();
+            next.Clear();
+            await Assert.That(next.OwnerOf(editor)).IsNull();
         }
         finally
         {

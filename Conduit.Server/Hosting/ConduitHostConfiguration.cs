@@ -8,7 +8,9 @@ public sealed class ConduitHostConfiguration
 
     public int? RecentProjectRetentionDays { get; init; }
 
-    public ConduitOptions ToOptions()
+    public int? ClientSideTimeoutSeconds { get; init; }
+
+    public ConduitOptions ToOptions(int? clientTimeout = null)
     {
         var options = new ConduitOptions();
 
@@ -21,6 +23,12 @@ public sealed class ConduitHostConfiguration
         if (RecentProjectRetentionDays is > 0)
             options.RecentProjectRetention = TimeSpan.FromDays(RecentProjectRetentionDays.Value);
 
+        if ((clientTimeout ?? ClientSideTimeoutSeconds) is { } seconds)
+        {
+            if (seconds is < 1 or > 4294967) // maximum supported by .NET timers, in whole seconds
+                throw new ArgumentException("--client-side-timeout must be between 1 and 4294967 seconds.");
+            options.ClientSideTimeout = TimeSpan.FromSeconds(seconds);
+        }
         return options;
     }
 }

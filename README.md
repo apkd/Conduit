@@ -159,6 +159,8 @@ The executable is written to `Conduit.Server/publish/win-x64/conduit.exe` on Win
 Use `--log-file <path>` with either transport to choose the server log.
 Running `conduit --http --log-file ./logs/conduit.log` creates `./logs` if needed.
 
+Set `--client-side-timeout <seconds>` to your client's tool-call timeout to receive progress during long restarts, imports, and test runs.
+
 ## 3. Configure your code editor
 
 > [!TIP]
@@ -182,7 +184,7 @@ Configure the MCP server in either location:
 ```toml
 [mcp_servers.unity]
 command = "C:\\src\\Conduit\\Conduit.Server\\publish\\win-x64\\conduit.exe"
-args = []
+args = ["--client-side-timeout", "300"]
 cwd = "C:\\src\\Conduit"
 disabled_tools = []
 tool_timeout_sec = 300
@@ -194,7 +196,7 @@ enabled = true
 ```toml
 [mcp_servers.unity]
 command = "/mnt/c/src/Conduit/Conduit.Server/publish/win-x64/conduit.exe"
-args = []
+args = ["--client-side-timeout", "300"]
 cwd = "/mnt/c/src/Conduit"
 disabled_tools = []
 tool_timeout_sec = 300
@@ -206,7 +208,7 @@ enabled = true
 ```toml
 [mcp_servers.unity]
 command = "/home/you/src/Conduit/Conduit.Server/publish/linux-x64/conduit"
-args = []
+args = ["--client-side-timeout", "300"]
 env_vars = ["XDG_RUNTIME_DIR"]
 cwd = "/home/you/src/Conduit"
 disabled_tools = []
@@ -217,12 +219,14 @@ enabled = true
 ##### http
 
 ```bash
-conduit --http [--port 5080] [--url http://127.0.0.1:5080]
+conduit --http --client-side-timeout 600
 ```
 
 ```bash
 codex mcp add unity --url http://127.0.0.1:5080
 ```
+
+In the resulting `[mcp_servers.unity]` table, set `tool_timeout_sec = 600` to match.
 
 ##### approve tool calls
 

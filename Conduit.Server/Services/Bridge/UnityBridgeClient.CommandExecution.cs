@@ -46,7 +46,8 @@ public sealed partial class UnityBridgeClient
         TimeSpan timeout,
         BridgeCommand command,
         CancellationToken commandCancellation,
-        CancellationToken ct
+        CancellationToken ct,
+        bool waitForCompletion
     )
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -97,6 +98,8 @@ public sealed partial class UnityBridgeClient
             if (startOutcome.FinalResult is { } earlyResult)
                 return earlyResult;
 
+            if (waitForCompletion)
+                timeoutCts.CancelAfter(Timeout.InfiniteTimeSpan); // Unity acknowledged the run; await its result, disconnect or exit
             var waitForResultTask = connection.WaitForResultAsync(pending, timeout, effectiveToken, ct);
             if (processExitTask is not null)
             {

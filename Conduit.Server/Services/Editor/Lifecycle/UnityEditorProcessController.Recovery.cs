@@ -74,27 +74,6 @@ public sealed partial class UnityEditorProcessController
         builder.AppendLine(footer);
     }
 
-    internal static bool TryExtendRestartStartupWindow(
-        DateTimeOffset currentWindowDeadlineUtc,
-        DateTimeOffset startupDeadlineUtc,
-        EditorLogSnapshot previousLogSnapshot,
-        EditorLogSnapshot currentLogSnapshot,
-        out DateTimeOffset nextWindowDeadlineUtc
-    )
-    {
-        nextWindowDeadlineUtc = currentWindowDeadlineUtc;
-        if (!currentLogSnapshot.HasActivitySince(previousLogSnapshot))
-            return false;
-
-        var remaining = startupDeadlineUtc - currentWindowDeadlineUtc;
-        if (remaining <= TimeSpan.Zero)
-            return false;
-
-        nextWindowDeadlineUtc = currentWindowDeadlineUtc
-            + (remaining < UnityToolTimeouts.RestartStartupWindow ? remaining : UnityToolTimeouts.RestartStartupWindow);
-        return true;
-    }
-
     static string NormalizeRecoveryFileName(string fileName)
     {
         if (!fileName.EndsWith(".backup", StringComparison.OrdinalIgnoreCase))

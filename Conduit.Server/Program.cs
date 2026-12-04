@@ -47,6 +47,11 @@ var logFileOption = new Option<string?>("--log-file")
     Description = "Write the server log to this file (stdio or HTTP).",
 };
 
+var clientSideTimeoutOption = new Option<int?>("--client-side-timeout")
+{
+    Description = "Client tool-call timeout in seconds. Return progress before a long operation exceeds it.",
+};
+
 var tokenFileOption = new Option<string?>("--token-file")
 {
     Description = "Enable HTTP bearer token authentication using a token file; read once at startup.",
@@ -78,6 +83,7 @@ var rootCommand = new RootCommand("Conduit MCP server")
     urlOption,
     portOption,
     logFileOption,
+    clientSideTimeoutOption,
     tokenFileOption,
     tokenSha256FileOption,
     protectProcessOption,
@@ -117,6 +123,7 @@ rootCommand.SetAction(async parseResult =>
         var tokenSha256File = parseResult.GetValue(tokenSha256FileOption);
         var protectProcess = parseResult.GetValue(protectProcessOption);
         var logFile = parseResult.GetValue(logFileOption);
+        var clientTimeout = parseResult.GetValue(clientSideTimeoutOption);
         if (!http && (tokenFile is not null || tokenSha256File is not null || protectProcess))
         {
             Console.Error.WriteLine("--token-file, --token-sha256-file and --protect-process require --http.");
@@ -126,9 +133,9 @@ rootCommand.SetAction(async parseResult =>
         try
         {
             if (http)
-                return await RunHttpAsync(url, port, tokenFile, tokenSha256File, protectProcess, logFile);
+                return await RunHttpAsync(url, port, tokenFile, tokenSha256File, protectProcess, logFile, clientTimeout);
 
-            await RunStdioAsync(logFile);
+            await RunStdioAsync(logFile, clientTimeout);
             return 0;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -146,7 +153,7 @@ static bool LooksLikeUnityProject(string path) =>
     && Directory.Exists(Path.Combine(path, "Packages"))
     && File.Exists(Path.Combine(path, "ProjectSettings", "ProjectVersion.txt"));
 
-static async Task RunStdioAsync(string? logFile)
+static async Task RunStdioAsync(string? logFile, int? clientTimeout)
 {
     var builder = Host.CreateApplicationBuilder(
         new HostApplicationBuilderSettings
@@ -154,7 +161,7 @@ static async Task RunStdioAsync(string? logFile)
             Args = GetHostArguments(),
         }
     );
-    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile);
+    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile, clientTimeout);
     builder.Services
         .AddMcpServer()
         .WithRequestFilters(filters =>
@@ -174,7 +181,8 @@ static async Task<int> RunHttpAsync(
     string? tokenFile,
     string? tokenSha256File,
     bool protectProcess,
-    string? logFile)
+    string? logFile,
+    int? clientTimeout)
 {
     Func<HttpContext, RequestDelegate, Task> authenticate;
     try
@@ -200,7 +208,7 @@ static async Task<int> RunHttpAsync(
     if (ResolveHttpUrl(url, port) is { Length: > 0 } resolvedUrl)
         builder.WebHost.UseUrls(resolvedUrl);
 
-    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile);
+    ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile, clientTimeout);
     builder.Services
         .AddMcpServer()
         .WithRequestFilters(filters =>
@@ -239,7 +247,8 @@ static void ConfigureCommon(
     ConfigurationManager configuration,
     ILoggingBuilder logging,
     IServiceCollection services,
-    string? logFile
+    string? logFile,
+    int? clientTimeout
 )
 {
     configuration.AddEnvironmentVariables(prefix: ConduitEnvironment.Prefix);
@@ -254,7 +263,7 @@ static void ConfigureCommon(
 
     var hostConfiguration = configuration.Get<ConduitHostConfiguration>() ?? new();
     services.AddSingleton(hostConfiguration);
-    services.AddSingleton(hostConfiguration.ToOptions());
+    services.AddSingleton(hostConfiguration.ToOptions(clientTimeout));
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<RecentProjectStore>();
     services.AddSingleton<UnityProjectRegistry>();

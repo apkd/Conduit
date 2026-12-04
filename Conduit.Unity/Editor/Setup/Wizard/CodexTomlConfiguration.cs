@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace Conduit
@@ -46,8 +47,10 @@ namespace Conduit
             var document = ReadTomlDocument(configPath);
             SetTomlKey(document, "mcp_servers.unity", "enabled", "true");
             SetTomlKey(document, "mcp_servers.unity", "command", QuoteToml(serverExecutablePath));
-            SetTomlKey(document, "mcp_servers.unity", "args", "[]");
-            SetTomlKey(document, "mcp_servers.unity", "tool_timeout_sec", "300");
+            string timeout = int.TryParse(GetTomlValue(document, "mcp_servers.unity", "tool_timeout_sec"), out var seconds) && seconds > 0
+                ? seconds.ToString(CultureInfo.InvariantCulture) : "300";
+            SetTomlKey(document, "mcp_servers.unity", "args", $"[\"--client-side-timeout\", \"{timeout}\"]");
+            SetTomlKey(document, "mcp_servers.unity", "tool_timeout_sec", timeout);
             RemoveTomlKey(document, "mcp_servers.unity", "url");
             RemoveTomlKey(document, "mcp_servers.unity", "type");
             RemoveTomlKey(document, "mcp_servers.unity", "bearer_token");

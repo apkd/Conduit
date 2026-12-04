@@ -38,10 +38,16 @@ static class LinuxProcessQuery
     {
         processInfo = default;
         var executablePath = TryReadExecutablePath(directoryPath);
-        if (!MatchesProcessName(processName, TryReadComm(directoryPath), executablePath))
+        var comm = TryReadComm(directoryPath);
+        bool matches = MatchesProcessName(processName, comm, executablePath);
+        // Unity renames its main thread; across a namespace boundary /proc/pid/exe can also be unreadable
+        if (!matches && comm?.StartsWith(processName, StringComparison.OrdinalIgnoreCase) != true)
             return false;
 
-        processInfo = new(processId, executablePath, TryReadCommandLine(directoryPath));
+        var commandLine = TryReadCommandLine(directoryPath, out var argv0);
+        if (!matches && !MatchesProcessName(processName, null, argv0))
+            return false;
+        processInfo = new(processId, executablePath ?? (Path.IsPathRooted(argv0) ? argv0 : null), commandLine);
         return true;
     }
 
@@ -98,13 +104,16 @@ static class LinuxProcessQuery
         }
     }
 
-    static string? TryReadCommandLine(string directoryPath)
+    static string? TryReadCommandLine(string directoryPath, out string? argv0)
     {
+        argv0 = null;
         try
         {
             var bytes = File.ReadAllBytes(Path.Combine(directoryPath, "cmdline"));
             if (bytes.Length == 0)
                 return null;
+            var terminator = Array.IndexOf(bytes, (byte)0);
+            argv0 = Encoding.UTF8.GetString(bytes, 0, terminator < 0 ? bytes.Length : terminator);
 
             var builder = new StringBuilder(bytes.Length);
             var argumentStart = 0;

@@ -46,11 +46,32 @@ public sealed partial class UnityProjectOperations
         }
 
         var session = projectRegistry.GetOrAddProject(normalizedProjectPath);
-        var blockedResult = await TryPrepareProjectAsync(normalizedProjectPath, session, command.CommandType, ct);
+        var kind = BridgeCommandKinds.Parse(command.CommandType);
+        bool resumable = clientWaits != null && (BridgeCommandKinds.IsAssetImport(kind)
+            || BridgeCommandKinds.IsTest(kind) && command.Async != true);
+        if (!resumable)
+            return await EnqueueEditorAsync(session, command, ct, false);
+
+        return await clientWaits!.RunAsync(
+            new(session.ProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
+            token => EnqueueEditorAsync(session, command, token, true), Describe, ct, cancelWork: true);
+
+        string Describe()
+        {
+            var (running, path) = session.InspectWait(command);
+            return EditorLogProgress.Report(session.ProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
+        }
+    }
+
+    async Task<ToolExecutionResult> EnqueueEditorAsync(ProjectSession session, BridgeCommand command, CT ct, bool resumable)
+    {
+        var blockedResult = await TryPrepareProjectAsync(session.ProjectPath, session, command.CommandType, ct);
         if (blockedResult is { } preparationResult)
             return preparationResult;
 
         var queue = GetOrCreateEditorQueue(session.ProjectPath);
+        if (resumable)
+            return await queue.EnqueueAsync(new(session, command, ct), ct);
 
         var commandTimeout = UnityToolTimeouts.ForCommand(BridgeCommandKinds.Parse(command.CommandType));
 
@@ -132,7 +153,8 @@ public sealed partial class UnityProjectOperations
                     UnityToolTimeouts.StatusCommand,
                     commandTimeout,
                     UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval,
-                    ct
+                    ct,
+                    followProgress: clientWaits != null
                 );
 
                 monitoredProcessId = recovery.MonitoredProcessId;
@@ -165,6 +187,7 @@ public sealed partial class UnityProjectOperations
 
         async Task<BridgeClientResult> ExecuteReplayableCommandAsync(TimeSpan timeout)
         {
+            bool waitForCompletion = clientWaits != null && BridgeCommandKinds.IsTest(commandKind) && queuedCommand.Command.Async != true;
             var execution = await bridgeClient.ExecuteCommandAsync(
                 queuedCommand.Session.ProjectPath,
                 context.RequestId,
@@ -172,7 +195,8 @@ public sealed partial class UnityProjectOperations
                 timeout,
                 monitoredProcessId,
                 ct,
-                commandCancellation
+                commandCancellation,
+                waitForCompletion
             );
 
             await ApplyHandshakeAsync(execution);
@@ -193,7 +217,8 @@ public sealed partial class UnityProjectOperations
                 timeout,
                 monitoredProcessId,
                 ct,
-                commandCancellation
+                commandCancellation,
+                waitForCompletion
             );
 
             await ApplyHandshakeAsync(retriedExecution);

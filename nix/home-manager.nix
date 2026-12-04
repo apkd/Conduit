@@ -21,6 +21,11 @@ in {
       default = null;
       description = "Optional absolute path for the server log.";
     };
+    clientSideTimeout = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      description = "Client tool-call timeout in seconds.";
+    };
     tokenFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -69,6 +74,7 @@ in {
           ++ lib.optionals (cfg.tokenSha256File != null) [ "--token-sha256-file" cfg.tokenSha256File ]
           ++ lib.optional cfg.protectProcess "--protect-process");
         Environment = [ "PATH=${config.home.profileDirectory}/bin:/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin" ]
+          ++ lib.optional (cfg.clientSideTimeout != null) "UNITY_CONDUIT_ClientSideTimeoutSeconds=${toString cfg.clientSideTimeout}"
           ++ lib.optional cfg.protectProcess "DOTNET_EnableDiagnostics=0";
         Restart = "on-failure";
         RestartSec = 1;

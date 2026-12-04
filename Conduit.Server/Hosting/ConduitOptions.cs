@@ -2,6 +2,8 @@ namespace Conduit;
 
 public sealed class ConduitOptions
 {
+    public TimeSpan? ClientSideTimeout { get; set; }
+
     public string PipeName { get; set; }
         = "unity-conduit";
 

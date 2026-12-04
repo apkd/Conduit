@@ -114,6 +114,9 @@ public sealed class UnityProjectEnvironmentInspector
     internal int? ResolveEditorProcessId(UnityProjectEnvironmentSnapshot snapshot, BridgeProjectHandshake? handshake = null) =>
         UnityEditorProcessProbe.ResolveEditorProcessId(snapshot, handshake);
 
+    internal Process? FindRestartProcess(UnityProjectEnvironmentSnapshot snapshot, BridgeProjectHandshake? handshake) =>
+        UnityEditorProcessProbe.FindRestartProcess(snapshot, handshake);
+
     internal UnityEditorProcessRuntimeInfo? TryReadProcessRuntime(int? processId) =>
         UnityEditorProcessProbe.TryReadProcessRuntime(processId);
 

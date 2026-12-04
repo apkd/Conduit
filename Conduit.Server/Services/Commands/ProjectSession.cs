@@ -5,6 +5,7 @@ sealed class ProjectSession
     readonly Lock gate = new();
     ActiveCommandState? activeCommand;
     bool isReachable;
+    int lastEditorPid;
     int queuedCount;
     string currentStatus = ProjectStatus.Offline;
     string editorLogPath = string.Empty;
@@ -34,6 +35,19 @@ sealed class ProjectSession
 
     public DateTimeOffset LastSeenUtc { get; private set; }
 
+    internal (bool Running, string LogPath) InspectWait(BridgeCommand command)
+    {
+        lock (gate)
+            return (ReferenceEquals(activeCommand?.Command, command), editorLogPath);
+    }
+
+    internal bool SawPreviousEditor(UnityEditorProcessRuntimeInfo? editor)
+    {
+        lock (gate)
+            return editor is { } current && lastEditorPid > 0 && current.ProcessId != lastEditorPid
+                   && current.StartedAtUtc >= LastSeenUtc;
+    }
+
     public bool UpdateMetadata(BridgeProjectHandshake handshake)
     {
         lock (gate)
@@ -55,6 +69,7 @@ sealed class ProjectSession
             UnityVersion = handshake.UnityVersion;
             editorLogPath = normalizedEditorLogPath;
             LastSeenUtc = handshake.LastSeenUtc;
+            lastEditorPid = handshake.EditorProcessId;
             isReachable = true;
             UpdateStatusUnderLock();
             return changed;

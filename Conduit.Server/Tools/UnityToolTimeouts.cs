@@ -14,8 +14,6 @@ static class UnityToolTimeouts
     public static readonly TimeSpan RefreshAssetDatabaseRecoveryPollInterval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan RestartShutdownGracePeriod = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan RestartShutdownKillWait = TimeSpan.FromSeconds(15);
-    public static readonly TimeSpan RestartStartupWindow = TimeSpan.FromMinutes(1);
-    public static readonly TimeSpan RestartStartupMax = TimeSpan.FromMinutes(20);
     public static readonly TimeSpan RestartStartupPollInterval = TimeSpan.FromSeconds(2);
 
     public static TimeSpan ForCommand(BridgeCommandKind commandKind) =>

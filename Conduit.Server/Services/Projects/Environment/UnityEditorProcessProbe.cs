@@ -57,6 +57,20 @@ static partial class UnityEditorProcessProbe
         }
     }
 
+    internal static Process? FindRestartProcess(UnityProjectEnvironmentSnapshot snapshot, BridgeProjectHandshake? handshake)
+    {
+        // the project command line identifies the host PID even when Unity reports its PID inside a sandbox
+        if (snapshot.MatchedProcess is { } matched)
+            return ProcessInspection.TryGetProcess(matched.ProcessId);
+        if (handshake is not { EditorProcessId: > 0 })
+            return null;
+
+        // Editors launched without -projectPath can still identify themselves through the bridge
+        var candidate = QueryUnityProcesses().FirstOrDefault(p => p.ProcessId == handshake.EditorProcessId);
+        return candidate.CommandLine is { } args && !EditorProjectPathArgumentRegex().IsMatch(args)
+            && !AuxiliaryUnityProcessArgumentRegex().IsMatch(args) ? ProcessInspection.TryGetProcess(candidate.ProcessId) : null;
+    }
+
     internal static UnityProjectProcessInfo? FindMatchingProjectProcess(
         IReadOnlyList<UnityProjectProcessInfo> runningUnityProcesses,
         string projectPath

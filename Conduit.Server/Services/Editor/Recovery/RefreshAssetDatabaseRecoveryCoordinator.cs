@@ -19,7 +19,8 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
         TimeSpan pingTimeout,
         TimeSpan reconnectWindow,
         TimeSpan pollInterval,
-        CancellationToken ct
+        CancellationToken ct,
+        bool followProgress = false
     )
     {
         var initialSnapshot = environmentInspector.Inspect(projectPath);
@@ -70,9 +71,18 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
         string? lastStatusIssue = null;
         string? lastLoggedStatusIssue = null;
         var recoveryDeadline = DateTimeOffset.UtcNow + reconnectWindow;
+        var previousLog = initialLogSnapshot;
 
-        while (!ct.IsCancellationRequested && DateTimeOffset.UtcNow < recoveryDeadline)
+        while (!ct.IsCancellationRequested)
         {
+            if (DateTimeOffset.UtcNow >= recoveryDeadline)
+            {
+                var latest = environmentInspector.GetEditorLogSnapshot(logPath);
+                if (!followProgress || !latest.HasActivitySince(previousLog))
+                    break;
+                previousLog = latest;
+                recoveryDeadline = DateTimeOffset.UtcNow + reconnectWindow;
+            }
             if (monitoredProcessId is > 0 && environmentInspector.TryReadProcessRuntime(monitoredProcessId) is null)
                 return CompleteWith(
                     BuildProcessExitResult(
@@ -138,6 +148,8 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
 
             if (IsRefreshStillBusy(pingSnapshot))
             {
+                if (followProgress)
+                    recoveryDeadline = DateTimeOffset.UtcNow + reconnectWindow;
                 await DelayUntilNextProbeAsync();
                 continue;
             }

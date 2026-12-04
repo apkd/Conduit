@@ -5,7 +5,7 @@ namespace Conduit;
 
 public sealed partial class UnityEditorProcessController
 {
-    async Task<ToolExecutionResult?> TryCreateDirtySceneBlockAsync(string projectPath, int? processIdHint, CancellationToken ct)
+    async Task<(bool Responsive, ToolExecutionResult? Dirty)> CheckRestartStateAsync(string projectPath, int? processIdHint, CancellationToken ct)
     {
         var pingExecution = await bridgeClient.ExecuteCommandAsync(
             projectPath,
@@ -18,9 +18,10 @@ public sealed partial class UnityEditorProcessController
 
         if (pingExecution.Result?.Outcome != ToolOutcome.Success
             || string.IsNullOrWhiteSpace(pingExecution.Result.ReturnValue)
-            || !UnityPingSnapshotParser.TryParse(pingExecution.Result.ReturnValue, out var pingSnapshot)
-            || pingSnapshot.DirtyScenes.Length == 0)
-            return null;
+            || !UnityPingSnapshotParser.TryParse(pingExecution.Result.ReturnValue, out var pingSnapshot))
+            return (false, null);
+        if (pingSnapshot.DirtyScenes.Length == 0)
+            return (true, null);
 
         var builder = new StringBuilder();
         builder.AppendLine("Cannot run 'restart' while scenes have unsaved changes.");
@@ -33,7 +34,7 @@ public sealed partial class UnityEditorProcessController
         builder.Append("' to save them or '");
         builder.Append(BridgeCommandTypes.DiscardScenes);
         builder.Append("' to discard them.");
-        return ToolExecutionResult.DirtyScene(builder.ToTrimmedString());
+        return (true, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()));
     }
 
     static async Task<ToolExecutionResult?> TryTerminateExistingEditorAsync(

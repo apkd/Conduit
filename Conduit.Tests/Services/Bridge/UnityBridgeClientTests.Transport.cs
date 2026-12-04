@@ -269,6 +269,25 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
+    public async Task AcknowledgedTestCanFinishBeyondItsConnectionDeadline(CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var projectPath = $"/tmp/conduit-test-deadline-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(projectPath, int.MaxValue, holdCommand: true);
+        var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+        await client.ProbeAsync(projectPath, null, TestTimeout, ct);
+        var deadline = TimeSpan.FromSeconds(1);
+        var run = client.ExecuteCommandAsync(projectPath, "long-run",
+            new() { CommandType = BridgeCommandTypes.RunTestsEditMode }, deadline, null, ct, waitForCompletion: true);
+        await bridge.CommandStarted.WaitAsync(ct);
+        await Task.Delay(deadline + TimeSpan.FromMilliseconds(100), ct);
+        bridge.ReleaseFirstCommand();
+        await Assert.That((await run).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
+    }
+
+    [Test]
     public async Task IdempotentCommandReconnectsOnceAfterDisconnect(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
