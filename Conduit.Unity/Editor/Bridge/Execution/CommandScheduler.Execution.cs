@@ -273,7 +273,7 @@ namespace Conduit
             testRunMonitor.Stop();
             OperationPersistence.ClearPendingTestCompletion();
             ConduitGameViewFocus.Restore();
-            ConduitGameViewResolution.RestoreIfInEditMode();
+            ConduitGameViewResolution.Project.RestoreIfInEditMode();
             ConduitGameViewAudio.RestoreIfInEditMode();
         }
 

@@ -26,7 +26,7 @@ namespace Conduit
         internal static void PrepareForPlayMode()
         {
             ConduitGameViewFocus.Prepare();
-            ConduitGameViewResolution.Prepare();
+            ConduitGameViewResolution.Project.Prepare();
             ConduitGameViewAudio.Prepare();
         }
 

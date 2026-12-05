@@ -1,110 +1,116 @@
 #nullable enable
 
 using System;
-using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
+using Preset = Conduit.GameViewPresets.Preset;
 
 namespace Conduit
 {
-
     [InitializeOnLoad]
-    static class ConduitGameViewResolution
+    sealed class ConduitGameViewResolution
     {
-        // session state survives the domain reloads on both sides of play mode
-        const string ActiveStateKey = "Conduit.GameViewResolution.Active";
-        const string GameViewObjectIdStateKey = "Conduit.GameViewResolution.GameViewObjectId";
-        const string PreviousSizeIndexStateKey = "Conduit.GameViewResolution.PreviousSizeIndex";
-        const string SizeGroupTypeStateKey = "Conduit.GameViewResolution.SizeGroupType";
-        const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        const BindingFlags StaticMembers = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        internal static readonly ConduitGameViewResolution Project =
+            new("Conduit.GameViewResolution.Backups." + Hash128.Compute(Application.dataPath));
+        readonly string backupsKey;
+        readonly string activeKey;
 
-        // unity keeps Game View presets in internal editor types, so reflection failures remain optional
-        static readonly Assembly editorAssembly = typeof(EditorWindow).Assembly;
-        static readonly Type? gameViewSizesType = editorAssembly.GetType("UnityEditor.GameViewSizes");
-        static readonly Type? gameViewSizeType = editorAssembly.GetType("UnityEditor.GameViewSize");
-        static readonly Type? gameViewSizeTypeEnum = editorAssembly.GetType("UnityEditor.GameViewSizeType");
-        static readonly PropertyInfo? selectedSizeIndexProperty = ConduitGameView.GameViewType?.GetProperty(
-            "selectedSizeIndex",
-            InstanceMembers
-        );
-        static readonly FieldInfo? selectedSizesField = ConduitGameView.GameViewType?.GetField(
-            "m_SelectedSizes",
-            InstanceMembers
-        );
-        static readonly PropertyInfo? gameViewSizesInstanceProperty = gameViewSizesType?.GetProperty(
-            "instance",
-            StaticMembers | BindingFlags.FlattenHierarchy
-        );
-        static readonly PropertyInfo? currentGroupProperty = gameViewSizesType?.GetProperty(
-            "currentGroup",
-            InstanceMembers
-        );
-        static readonly PropertyInfo? currentGroupTypeProperty = gameViewSizesType?.GetProperty(
-            "currentGroupType",
-            InstanceMembers
-        );
-        static readonly MethodInfo? changedMethod = gameViewSizesType?.GetMethod(
-            "Changed",
-            InstanceMembers
-        );
-        static readonly MethodInfo? saveToHddMethod = gameViewSizesType?.GetMethod(
-            "SaveToHDD",
-            InstanceMembers
-        );
-        static readonly PropertyInfo? sizeTypeProperty = gameViewSizeType?.GetProperty(
-            "sizeType",
-            InstanceMembers
-        );
-        static readonly PropertyInfo? widthProperty = gameViewSizeType?.GetProperty(
-            "width",
-            InstanceMembers
-        );
-        static readonly PropertyInfo? heightProperty = gameViewSizeType?.GetProperty(
-            "height",
-            InstanceMembers
-        );
-        static readonly ConstructorInfo? gameViewSizeConstructor = GetGameViewSizeConstructor();
+        [Serializable]
+        sealed class Backup
+        {
+            public GameViewSizeGroupType group;
+            public int index;
+            public Preset original;
+            public Preset marker;
+        }
+
+        [Serializable]
+        sealed class Catalog
+        {
+            public Backup[] entries = Array.Empty<Backup>();
+            ILookup<GameViewSizeGroupType, Backup>? groups;
+            internal ILookup<GameViewSizeGroupType, Backup> Groups => groups ??= entries.ToLookup(b => b.group);
+        }
+
+        // Saved layouts can reintroduce a marker long after a successful restore.
+        Catalog? catalog;
+        Catalog Backups => catalog ??= EditorPrefs.HasKey(backupsKey)
+            ? JsonUtility.FromJson<Catalog>(EditorPrefs.GetString(backupsKey))
+            : new Catalog();
+
+        double nextCheck;
+        bool recoveryWarningShown;
 
         static ConduitGameViewResolution()
         {
-            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
-            EditorApplication.quitting += Restore;
+            if (AssetDatabase.IsAssetImportWorkerProcess())
+                return;
+
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.EnteredEditMode)
+                    Project.Restore();
+            };
+            EditorApplication.quitting += Project.Restore;
+            if (EditorPrefs.HasKey(Project.backupsKey))
+                EditorApplication.update += Project.CheckForStaleSelections;
         }
 
-        internal static bool IsPrepared => SessionState.GetBool(ActiveStateKey, false);
+        internal ConduitGameViewResolution(string backupsKey)
+        {
+            this.backupsKey = backupsKey;
+            activeKey = backupsKey + ".Active";
+        }
 
-        internal static void Prepare()
+        internal bool IsPrepared => SessionState.GetBool(activeKey, false);
+
+        internal void Prepare()
         {
             var settings = ConduitSettings.instance;
-            if (!settings.LowResolutionPlayMode || IsPrepared)
+            if (settings.LowResolutionPlayMode)
+                Prepare(settings.PlayModeResolution);
+        }
+
+        internal void Prepare(Vector2Int resolution)
+        {
+            if (IsPrepared)
                 return;
 
             try
             {
-                var gameView = ConduitGameView.FindOrOpen();
-                var selectedSize = selectedSizeIndexProperty
-                                   ?? throw new MissingMemberException("UnityEditor.GameView.selectedSizeIndex");
-                var sizes = GetGameViewSizes();
-                int previousSizeIndex = Convert.ToInt32(selectedSize.GetValue(gameView));
-                int sizeGroupType = Convert.ToInt32(
-                    currentGroupTypeProperty?.GetValue(sizes)
-                    ?? throw new MissingMemberException("UnityEditor.GameViewSizes.currentGroupType")
-                );
-                int targetSizeIndex = FindOrCreateTargetSize(sizes, settings.PlayModeResolution);
+                var view = ConduitGameView.FindOrOpen();
+                RecoverSelections();
+                var group = GameViewPresets.CurrentGroup;
+                var presets = new GameViewPresets(group);
+                int index = GameViewPresets.SelectedIndex(view);
+                var original = presets.Read(index);
+                if (original.HasFixedSize(resolution)
+                    || Array.Exists(Backups.entries, b => b.marker.Matches(original)))
+                    return;
 
-                // persist restoration data before the caller asks Unity to enter play mode
-                SessionState.SetString(
-                    GameViewObjectIdStateKey,
-                    ConduitObjectId.GetObjectId(gameView).ToString(CultureInfo.InvariantCulture)
-                );
-                SessionState.SetInt(PreviousSizeIndexStateKey, previousSizeIndex);
-                SessionState.SetInt(SizeGroupTypeStateKey, sizeGroupType);
-                SessionState.SetBool(ActiveStateKey, true);
+                var existing = Array.Find(Backups.entries, b =>
+                    b.group == group && b.marker.size == resolution && b.original.Matches(original)
+                    && presets.Find(original, b.index) == index);
+                var backup = existing ?? new Backup
+                {
+                    group = group,
+                    index = index,
+                    original = original,
+                    marker = new Preset
+                    {
+                        isFixed = true,
+                        size = resolution,
+                        name = $"Conduit {resolution.x}x{resolution.y} #{Guid.NewGuid().ToString("N").Substring(0, 16)}",
+                    },
+                };
 
-                selectedSize.SetValue(gameView, targetSizeIndex);
-                gameView.Repaint();
+                if (existing == null)
+                    SaveBackup(backup);
+                int target = presets.GetOrAddFixed(backup.marker);
+                SessionState.SetBool(activeKey, true);
+                GameViewPresets.Select(view, target);
             }
             catch (Exception exception)
             {
@@ -113,153 +119,90 @@ namespace Conduit
             }
         }
 
-        internal static void RestoreIfInEditMode()
+        void SaveBackup(Backup backup)
         {
-            if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
+            var updated = new Catalog { entries = Backups.entries.Append(backup).ToArray() };
+
+            // Flush before selecting the marker: a forced quit can skip Unity's normal preferences save.
+            var sync = typeof(EditorPrefs).GetMethod("Sync", BindingFlags.Static | BindingFlags.NonPublic)
+                       ?? throw new MissingMethodException("UnityEditor.EditorPrefs.Sync");
+            EditorPrefs.SetString(backupsKey, JsonUtility.ToJson(updated));
+            sync.Invoke(null, null);
+            catalog = updated;
+            if (this == Project && updated.entries.Length == 1)
+                EditorApplication.update += CheckForStaleSelections;
+        }
+
+        void CheckForStaleSelections()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now < nextCheck)
+                return;
+
+            nextCheck = now + 2;
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying
+                || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                return;
+            // The test runner can remain in Edit Mode briefly after preparing an override.
+            if (IsPrepared && ConduitToolRunner.HasOutstandingWork)
+                return;
+            Restore();
+        }
+
+        internal void RestoreIfInEditMode()
+        {
+            if (IsPrepared && !EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
                 Restore();
         }
 
-        internal static void Restore()
+        internal void Restore()
         {
-            if (!IsPrepared)
-                return;
+            if (IsPrepared)
+                SessionState.EraseBool(activeKey);
 
             try
             {
-                var objectId = ulong.Parse(
-                    SessionState.GetString(GameViewObjectIdStateKey, "0"),
-                    CultureInfo.InvariantCulture
-                );
-                if (ConduitObjectId.ResolveObjectId(objectId) is not EditorWindow gameView)
-                    return;
-
-                int previousSizeIndex = SessionState.GetInt(PreviousSizeIndexStateKey, 0);
-                int previousSizeGroupType = SessionState.GetInt(SizeGroupTypeStateKey, 0);
-                int currentSizeGroupType = Convert.ToInt32(
-                    currentGroupTypeProperty?.GetValue(GetGameViewSizes())
-                    ?? throw new MissingMemberException("UnityEditor.GameViewSizes.currentGroupType")
-                );
-
-                if (currentSizeGroupType == previousSizeGroupType)
-                {
-                    var selectedSize = selectedSizeIndexProperty
-                                       ?? throw new MissingMemberException(
-                                           "UnityEditor.GameView.selectedSizeIndex"
-                    );
-                    selectedSize.SetValue(gameView, previousSizeIndex);
-                }
-                // each build-target group has its own selection slot
-                else if (selectedSizesField?.GetValue(gameView) is int[] selectedSizes
-                         && previousSizeGroupType >= 0
-                         && previousSizeGroupType < selectedSizes.Length)
-                    selectedSizes[previousSizeGroupType] = previousSizeIndex;
-                else
-                    throw new InvalidOperationException(
-                        "The previous Game View size group was unavailable."
-                    );
-
-                gameView.Repaint();
+                RecoverSelections();
+                recoveryWarningShown = false;
             }
             catch (Exception exception)
             {
-                ConduitDiagnostics.Warn($"Could not restore the Game View resolution: {exception.Message}");
+                if (!recoveryWarningShown)
+                    ConduitDiagnostics.Warn($"Could not restore the Game View resolution: {exception.Message}");
+                recoveryWarningShown = true;
             }
-            finally
+        }
+
+        void RecoverSelections()
+        {
+            if (Backups.entries.Length == 0)
+                return;
+
+            var views = Resources.FindObjectsOfTypeAll(ConduitGameView.GameViewType);
+            var activeGroup = GameViewPresets.CurrentGroup;
+            foreach (var history in Backups.Groups)
             {
-                SessionState.EraseBool(ActiveStateKey);
-                SessionState.EraseString(GameViewObjectIdStateKey);
-                SessionState.EraseInt(PreviousSizeIndexStateKey);
-                SessionState.EraseInt(SizeGroupTypeStateKey);
+                int slot = (int)history.Key;
+                var presets = new GameViewPresets(history.Key);
+                int count = presets.Count;
+                foreach (EditorWindow view in views)
+                {
+                    var indices = GameViewPresets.SelectedIndices(view);
+                    if (slot >= indices.Length || indices[slot] < 0 || indices[slot] >= count)
+                        continue;
+                    var selected = presets.Read(indices[slot]);
+                    var backup = history.FirstOrDefault(b => b.marker.Matches(selected));
+                    if (backup == null)
+                        continue;
+                    int original = presets.Find(backup.original, backup.index);
+                    if (original < 0)
+                        continue;
+                    if (history.Key == activeGroup)
+                        GameViewPresets.Select(view, original);
+                    else
+                        indices[slot] = original;
+                }
             }
-        }
-
-        static void OnPlayModeStateChanged(PlayModeStateChange state)
-        {
-            if (state == PlayModeStateChange.EnteredEditMode)
-                Restore();
-        }
-
-        static object GetGameViewSizes()
-            => gameViewSizesInstanceProperty?.GetValue(null)
-               ?? throw new MissingMemberException("UnityEditor.GameViewSizes.instance");
-
-        static int FindOrCreateTargetSize(object sizes, Vector2Int resolution)
-        {
-            var group = currentGroupProperty?.GetValue(sizes)
-                        ?? throw new MissingMemberException("UnityEditor.GameViewSizes.currentGroup");
-            var groupType = group.GetType();
-            var getTotalCount = groupType.GetMethod(
-                                    "GetTotalCount",
-                                    InstanceMembers
-                                )
-                                ?? throw new MissingMemberException(
-                                    "UnityEditor.GameViewSizeGroup.GetTotalCount"
-                                );
-            var getGameViewSize = groupType.GetMethod(
-                                      "GetGameViewSize",
-                                      InstanceMembers
-                                  )
-                                  ?? throw new MissingMemberException(
-                                      "UnityEditor.GameViewSizeGroup.GetGameViewSize"
-                                  );
-            int sizeCount = Convert.ToInt32(getTotalCount.Invoke(group, null));
-            var sizeType = sizeTypeProperty
-                           ?? throw new MissingMemberException("UnityEditor.GameViewSize.sizeType");
-            var width = widthProperty
-                        ?? throw new MissingMemberException("UnityEditor.GameViewSize.width");
-            var height = heightProperty
-                         ?? throw new MissingMemberException("UnityEditor.GameViewSize.height");
-            var fixedResolution = gameViewSizeTypeEnum is null
-                ? throw new TypeLoadException("UnityEditor.GameViewSizeType")
-                : Enum.Parse(gameViewSizeTypeEnum, "FixedResolution");
-
-            for (int index = 0; index < sizeCount; ++index)
-            {
-                var size = getGameViewSize.Invoke(group, new object[] { index });
-                if (Equals(sizeType.GetValue(size), fixedResolution)
-                    && Convert.ToInt32(width.GetValue(size)) == resolution.x
-                    && Convert.ToInt32(height.GetValue(size)) == resolution.y)
-                    return index;
-            }
-
-            var constructor = gameViewSizeConstructor
-                              ?? throw new MissingMemberException("UnityEditor.GameViewSize constructor");
-            var changed = changedMethod
-                          ?? throw new MissingMemberException("UnityEditor.GameViewSizes.Changed");
-            var saveToHdd = saveToHddMethod
-                            ?? throw new MissingMemberException("UnityEditor.GameViewSizes.SaveToHDD");
-            var addCustomSize = gameViewSizeType is null
-                ? null
-                : groupType.GetMethod(
-                    "AddCustomSize",
-                    InstanceMembers,
-                    null,
-                    new[] { gameViewSizeType },
-                    null
-                );
-            if (addCustomSize is null)
-                throw new MissingMemberException("UnityEditor.GameViewSizeGroup.AddCustomSize");
-
-            var targetSize = constructor.Invoke(
-                new[] { fixedResolution, resolution.x, resolution.y, string.Empty }
-            );
-            addCustomSize.Invoke(group, new[] { targetSize });
-            changed.Invoke(sizes, null);
-            saveToHdd.Invoke(sizes, null);
-            return sizeCount;
-        }
-
-        static ConstructorInfo? GetGameViewSizeConstructor()
-        {
-            if (gameViewSizeType is null || gameViewSizeTypeEnum is null)
-                return null;
-
-            return gameViewSizeType.GetConstructor(
-                InstanceMembers,
-                null,
-                new[] { gameViewSizeTypeEnum, typeof(int), typeof(int), typeof(string) },
-                null
-            );
         }
     }
 }
