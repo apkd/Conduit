@@ -11,6 +11,10 @@ namespace Conduit
 {
     sealed partial class ConduitSettingsProvider : SettingsProvider
     {
+        // both axes use the same token-friendly pixel sizes
+        static readonly int[] resolutionSizes = { 224, 448, 672, 896, 1120, 1568 };
+        static readonly string[] resolutionLabels = Array.ConvertAll(resolutionSizes, size => size.ToString());
+
         static void DrawOutdatedWarning(
             bool serverOutdated,
             bool clientOutdated,
@@ -64,13 +68,22 @@ namespace Conduit
             EditorGUILayout.HelpBox(UnfocusedGameViewDescription, MessageType.None);
 
             EditorGUILayout.Space();
-            EditorGUI.BeginChangeCheck();
-            bool lowResolutionPlayMode = EditorGUILayout.ToggleLeft(
-                "Low resolution play mode",
-                settings.LowResolutionPlayMode
-            );
-            if (EditorGUI.EndChangeCheck())
-                settings.SetLowResolutionPlayMode(lowResolutionPlayMode);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                bool enabled = GUILayout.Toggle(settings.LowResolutionPlayMode, "Low resolution play mode",
+                    GUILayout.ExpandWidth(false));
+                settings.SetLowResolutionPlayMode(enabled);
+
+                using (new EditorGUI.DisabledScope(!enabled))
+                {
+                    var resolution = settings.PlayModeResolution;
+                    var width = GUILayout.Width(60f);
+                    resolution.x = EditorGUILayout.IntPopup(resolution.x, resolutionLabels, resolutionSizes, width);
+                    GUILayout.Label("×", GUILayout.ExpandWidth(false));
+                    resolution.y = EditorGUILayout.IntPopup(resolution.y, resolutionLabels, resolutionSizes, width);
+                    settings.SetPlayModeResolution(resolution);
+                }
+            }
 
             EditorGUILayout.HelpBox(LowResolutionPlayModeDescription, MessageType.None);
 

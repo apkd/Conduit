@@ -21,8 +21,8 @@ namespace Conduit
         const string UnfocusedGameViewDescription =
             "Saves some power by keeping the game view window unfocused during play mode runs.";
         const string LowResolutionPlayModeDescription =
-            "Lowers the game view resolution to 480x320 when executing play mode commands. " +
-            "This helps preserve GPU resources. Useful when running multiple Unity instances at the same time.";
+            "Uses the selected Game View resolution during Conduit play mode runs. " +
+            "The previous resolution is restored on return to edit mode.";
         const string MuteAudioInPlayModeDescription =
             "Mutes Game View audio when executing play mode commands. " +
             "The previous mute setting is restored after returning to edit mode.";

@@ -234,7 +234,7 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [UnityTest]
-    public IEnumerator LowResolutionGameView_PrepareAndRestorePreservesSelectedSize()
+    public IEnumerator LowResolutionGameView_AppliesConfiguredSizeAndRestoresPreviousSelection()
     {
         RequireInteractiveEditorWindows();
 
@@ -270,6 +270,10 @@ public sealed partial class ConduitMcpToolsTests
         var gameView = ConduitGameView.FindOrOpen();
         yield return null;
 
+        var settings = ConduitSettings.instance;
+        bool wasEnabled = settings.LowResolutionPlayMode;
+        var previousResolution = settings.PlayModeResolution;
+        var resolution = new Vector2Int(672, 896);
         int originalSizeIndex = Convert.ToInt32(selectedSizeIndexProperty.GetValue(gameView));
         int originalTargetSizeIndex = FindTargetSizeIndex();
         int previousSizeIndex = originalTargetSizeIndex == 0 ? 1 : 0;
@@ -279,7 +283,9 @@ public sealed partial class ConduitMcpToolsTests
             ConduitGameViewResolution.Restore();
             selectedSizeIndexProperty.SetValue(gameView, previousSizeIndex);
 
-            ConduitGameViewResolution.Prepare(true);
+            settings.SetLowResolutionPlayMode(true);
+            settings.SetPlayModeResolution(resolution);
+            ConduitGameViewResolution.Prepare();
 
             int targetSizeIndex = FindTargetSizeIndex();
             Assert.That(ConduitGameViewResolution.IsPrepared, Is.True);
@@ -299,6 +305,8 @@ public sealed partial class ConduitMcpToolsTests
         }
         finally
         {
+            settings.SetPlayModeResolution(previousResolution);
+            settings.SetLowResolutionPlayMode(wasEnabled);
             ConduitGameViewResolution.Restore();
             selectedSizeIndexProperty.SetValue(gameView, originalSizeIndex);
             if (originalTargetSizeIndex < 0)
@@ -325,9 +333,7 @@ public sealed partial class ConduitMcpToolsTests
                 string? typeName = sizeType.GetProperty("sizeType")?.GetValue(size)?.ToString();
                 int width = Convert.ToInt32(sizeType.GetProperty("width")?.GetValue(size));
                 int height = Convert.ToInt32(sizeType.GetProperty("height")?.GetValue(size));
-                if (typeName == "FixedResolution"
-                    && width == ConduitGameViewResolution.TargetWidth
-                    && height == ConduitGameViewResolution.TargetHeight)
+                if (typeName == "FixedResolution" && width == resolution.x && height == resolution.y)
                     return index;
             }
 
@@ -340,22 +346,11 @@ public sealed partial class ConduitMcpToolsTests
             if (targetSizeIndex < 0)
                 return;
 
-            var totalIndexToCustomIndex = group.GetType().GetMethod("TotalIndexToCustomIndex")
-                                          ?? throw new MissingMemberException(
-                                              "UnityEditor.GameViewSizeGroup.TotalIndexToCustomIndex"
-                                          );
             var removeCustomSize = group.GetType().GetMethod("RemoveCustomSize")
                                    ?? throw new MissingMemberException(
                                        "UnityEditor.GameViewSizeGroup.RemoveCustomSize"
                                    );
-            int customSizeIndex = Convert.ToInt32(
-                totalIndexToCustomIndex.Invoke(group, new object[] { targetSizeIndex })
-            );
-            removeCustomSize.Invoke(
-                group,
-                new object[] { customSizeIndex }
-            );
-            gameViewSizesType.GetMethod("Changed")?.Invoke(sizes, null);
+            removeCustomSize.Invoke(group, new object[] { targetSizeIndex });
             gameViewSizesType.GetMethod("SaveToHDD")?.Invoke(sizes, null);
         }
     }

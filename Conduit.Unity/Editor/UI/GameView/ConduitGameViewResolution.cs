@@ -12,9 +12,6 @@ namespace Conduit
     [InitializeOnLoad]
     static class ConduitGameViewResolution
     {
-        internal const int TargetWidth = 480;
-        internal const int TargetHeight = 320;
-
         // session state survives the domain reloads on both sides of play mode
         const string ActiveStateKey = "Conduit.GameViewResolution.Active";
         const string GameViewObjectIdStateKey = "Conduit.GameViewResolution.GameViewObjectId";
@@ -79,11 +76,9 @@ namespace Conduit
         internal static bool IsPrepared => SessionState.GetBool(ActiveStateKey, false);
 
         internal static void Prepare()
-            => Prepare(ConduitSettings.instance.LowResolutionPlayMode);
-
-        internal static void Prepare(bool enabled)
         {
-            if (!enabled || IsPrepared)
+            var settings = ConduitSettings.instance;
+            if (!settings.LowResolutionPlayMode || IsPrepared)
                 return;
 
             try
@@ -97,7 +92,7 @@ namespace Conduit
                     currentGroupTypeProperty?.GetValue(sizes)
                     ?? throw new MissingMemberException("UnityEditor.GameViewSizes.currentGroupType")
                 );
-                int targetSizeIndex = FindOrCreateTargetSize(sizes);
+                int targetSizeIndex = FindOrCreateTargetSize(sizes, settings.PlayModeResolution);
 
                 // persist restoration data before the caller asks Unity to enter play mode
                 SessionState.SetString(
@@ -188,7 +183,7 @@ namespace Conduit
             => gameViewSizesInstanceProperty?.GetValue(null)
                ?? throw new MissingMemberException("UnityEditor.GameViewSizes.instance");
 
-        static int FindOrCreateTargetSize(object sizes)
+        static int FindOrCreateTargetSize(object sizes, Vector2Int resolution)
         {
             var group = currentGroupProperty?.GetValue(sizes)
                         ?? throw new MissingMemberException("UnityEditor.GameViewSizes.currentGroup");
@@ -222,8 +217,8 @@ namespace Conduit
             {
                 var size = getGameViewSize.Invoke(group, new object[] { index });
                 if (Equals(sizeType.GetValue(size), fixedResolution)
-                    && Convert.ToInt32(width.GetValue(size)) == TargetWidth
-                    && Convert.ToInt32(height.GetValue(size)) == TargetHeight)
+                    && Convert.ToInt32(width.GetValue(size)) == resolution.x
+                    && Convert.ToInt32(height.GetValue(size)) == resolution.y)
                     return index;
             }
 
@@ -246,7 +241,7 @@ namespace Conduit
                 throw new MissingMemberException("UnityEditor.GameViewSizeGroup.AddCustomSize");
 
             var targetSize = constructor.Invoke(
-                new[] { fixedResolution, TargetWidth, TargetHeight, string.Empty }
+                new[] { fixedResolution, resolution.x, resolution.y, string.Empty }
             );
             addCustomSize.Invoke(group, new[] { targetSize });
             changed.Invoke(sizes, null);

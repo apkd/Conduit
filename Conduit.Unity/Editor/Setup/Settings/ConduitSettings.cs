@@ -11,6 +11,7 @@ namespace Conduit
     {
         [SerializeField] bool unfocusedGameView;
         [SerializeField] bool lowResolutionPlayMode;
+        [SerializeField] Vector2Int playModeResolution = new(448, 224);
         [SerializeField] bool muteAudioInPlayMode;
         [SerializeField] bool includeBackgroundLogs;
         [SerializeField] bool automaticallyCloseWhenIdle;
@@ -21,6 +22,7 @@ namespace Conduit
 
         internal bool UnfocusedGameView => unfocusedGameView;
         internal bool LowResolutionPlayMode => lowResolutionPlayMode;
+        internal Vector2Int PlayModeResolution => playModeResolution;
         internal bool MuteAudioInPlayMode => muteAudioInPlayMode;
         internal bool IncludeBackgroundLogs => includeBackgroundLogs;
         internal bool AutomaticallyCloseWhenIdle => automaticallyCloseWhenIdle;
@@ -55,6 +57,15 @@ namespace Conduit
                 return;
 
             lowResolutionPlayMode = value;
+            Save(true);
+        }
+
+        internal void SetPlayModeResolution(Vector2Int value)
+        {
+            if (playModeResolution == value)
+                return;
+
+            playModeResolution = value;
             Save(true);
         }
 
