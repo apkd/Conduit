@@ -5,14 +5,7 @@ static class HelpTool
     internal static string ForTarget(string? projectPath)
     {
         var target = BridgeTarget.Normalize(projectPath);
-        if (PlayerSelector.TryParse(target, out _))
-            return """
-                   Player searches inspect loaded objects only.
-                   Use eid:12345 for an exact object ID, /Root/Child for a hierarchy path,
-                   t:Camera for a loaded type, or a case-insensitive object/type name fragment.
-                   """;
-
-        var unityVersion = target.Length == 0 ? null : UnityProjectMetadata.TryReadEditorVersion(
+        var unityVersion = target.Length == 0 || PlayerSelector.TryParse(target, out _) ? null : UnityProjectMetadata.TryReadEditorVersion(
             Path.Combine(ProjectPathNormalizer.ToPlatformPath(target), "ProjectSettings", "ProjectVersion.txt"));
         var usesEntityIds = UsesEntityIds(unityVersion);
         string eid = usesEntityIds ? "eid" : "id";
@@ -21,17 +14,18 @@ static class HelpTool
         return $"""
                 # Common tool search format
 
-                The same search query format is used for `search`, `show`, `to_json`, `from_json_overwrite`, and `reimport_assets`.
+                In the Editor and Development players, `search`, `show`, `to_json`, and `from_json_overwrite` use the same query format.
+                Player searches inspect loaded objects only.
 
-                If you have an exact search target, you can simply specify one of these:
+                Examples:
                 - exact {entity} ID: `{eid}:12345`
-                - exact asset path: `Assets/Foo.prefab`, `Assets/Materials/My Material.mat`
                 - exact hierarchy path: `/Root GameObject/Child (1)` for a scene object
-                - list project NUnit tests: `t:test`, `t:test editmode`, `t:test SomeModule`
+                - type: `t:Camera`; in a player, a name fragment also matches loaded objects or types
 
-                # Unity Search fallback
+                # Project assets, tests, and Unity Search (Editor only)
 
-                If none of the above match, the Unity Search query engine is used, supporting the following formats.
+                Use an exact asset path such as `Assets/Foo.prefab`, or list project NUnit tests with `t:test`, `t:test editmode`, or `t:test SomeModule`.
+                `reimport_assets` also accepts editor search queries. Other queries use the Unity Search engine:
 
                 ## Hierarchy (`h:`) filters
 
@@ -69,6 +63,8 @@ static class HelpTool
 
                 Use `return <value>;` to print the value in the tool response. `return;` exits without a result.
                 Pass a prior snippet's filename, such as `7.cs` instead of source code to run it again.
+                `execute_code` supplies `ct`, a `CancellationToken` signalled when the caller cancels that request.
+                Use `await Task.Delay(60_000, ct);` for a cancellable wait or `ct.ThrowIfCancellationRequested();` in a loop.
 
                 # `view_il`
 
@@ -82,24 +78,23 @@ static class HelpTool
                 # `detour`
 
                 Replace a managed method body at runtime without recompiling the Unity project.
-                Find ways to use this tool whenever possible - this is much faster than editing source and running `refresh_asset_database`.
                 Use cases: prototyping, debugging, testing fixes, checking hypotheses, etc.
 
                 - inspect support and get the canonical selector: `detour(projectPath, methodName: "Game.Player.TakeDamage", replacementBody: "test")`
                 - replace an instance method: `detour(projectPath, methodName: "Game.Player.TakeDamage", replacementBody: "@this.health -= arg0 * 2;")`
                 - replace a returning method: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "return 100;")`
                 - wrap the original: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "return @base(@this) * 2;")`
-                - apply any saved Conduit script: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "MyReplacement.cs")`
+                - reuse a script from the same target: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "7.cs")`
                 - restore the original method: `detour(projectPath, methodName: "Game.Player.GetHealth", replacementBody: "restore")`
 
-                You can use `detour` with most managed methods loaded from any assembly, including packages and UnityEngine/UnityEditor.
+                You can use `detour` with supported managed methods from assemblies loaded in the target.
                 Run `test` first to check whether the method is compatible.
                 Replacement bodies use `@this` for the instance and `arg0`, `arg1`, etc. for parameters.
                 `@base` calls the original loaded method body, even after updating the replacement.
                 Pass `@this` first for instances, `ref @this` for structs, and only arguments for static methods.
                 Does not support generic methods and small/inlined methods.
 
-                # `project_settings`
+                # `project_settings` (Editor only)
 
                 One central tool for reading and editing an extensive set of project-level options.
 

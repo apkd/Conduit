@@ -3,6 +3,10 @@ namespace Conduit;
 public sealed class HelpToolTests
 {
     [Test]
+    public async Task OfflinePlayerGetsTheSameGuideAsAnUnversionedEditor()
+        => await Assert.That(HelpTool.ForTarget("player:1234")).IsEqualTo(HelpTool.ForTarget(null));
+
+    [Test]
     public async Task ClosedProjectUsesItsOwnVersionWithoutAHandshake()
     {
         var project = Directory.CreateTempSubdirectory();
