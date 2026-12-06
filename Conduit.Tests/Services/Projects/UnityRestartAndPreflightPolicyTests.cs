@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Conduit;
 
@@ -248,32 +249,116 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     [Timeout(30_000)]
     public async Task StalledForeignRestartIsReportedWithoutTakingOver(CancellationToken ct)
     {
-        var project = CreateTempProject();
+        var project = CreateRestartProject();
         try
         {
-            Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));
-            File.WriteAllText(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
-            Directory.CreateDirectory(Path.Combine(project, "Packages"));
-            File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), """{"dependencies":{"dev.tryfinally.conduit":"file:pkg"}}""");
-            var logPath = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "Logs")).FullName, "Editor.log");
-            File.WriteAllText(logPath, "started\n");
             using var owner = ProjectRestartLock.TryAcquire(project)!;
             var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-            var inspector = new UnityProjectEnvironmentInspector();
-            var options = new ConduitOptions { StateDirectoryPath = project };
-            var registry = new UnityProjectRegistry(new(options, clock), inspector, options, clock,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnityProjectRegistry>.Instance);
-            var observer = new UnityEditorProcessController(new(Microsoft.Extensions.Logging.Abstractions.NullLogger<UnityBridgeClient>.Instance),
-                inspector, registry, clock);
+            var observer = CreateRestartController(project, clock, out _);
             var wait = observer.RestartAsync(project, true, null, null, ct);
             await Assert.That(observer.DescribeRestart(project, false)).Contains("Restarting");
             clock.Advance(TimeSpan.FromMinutes(3));
             var result = await wait.WaitAsync(ct);
             await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
-            await Assert.That(result.Diagnostic!).Contains("stuck");
+            await Assert.That(result.Diagnostic!).Contains("restart lock");
             await Assert.That(ProjectRestartLock.IsHeld(project)).IsTrue();
         }
         finally { Directory.Delete(project, recursive: true); }
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Timeout(60_000)]
+    public async Task ReleasedLockAllowsRecoveryOnlyAfterReplacementStartupStalls(
+        bool recordedByObserver, bool stalled, CancellationToken ct)
+    {
+        var project = CreateRestartProject();
+        Process? editor = null;
+        try
+        {
+            var logPath = UnityEditorLogProbe.GetRestartLogPath(project);
+            editor = StartWaitingEditor(project, logPath);
+            var runtime = new UnityEditorProcessRuntimeInfo(editor.Id, editor.StartTime);
+            var clock = new FakeTimeProvider(runtime.StartedAtUtc.AddDays(1));
+            var controller = CreateRestartController(project, clock, out var registry);
+            if (recordedByObserver)
+            {
+                using var previous = ProjectRestartLock.TryAcquire(project)!;
+                previous.Remember(runtime, Guid.Empty);
+            }
+            else
+                await registry.UpdateFromHandshakeAsync(new()
+                {
+                    ProjectPath = project,
+                    EditorProcessId = int.MaxValue,
+                    LastSeenUtc = runtime.StartedAtUtc.AddMinutes(-1),
+                }, ct);
+
+            var log = stalled ? "Starting\n" : "## Script Compilation Error\nAssets/Broken.cs(1,1): error CS0001: Broken\n";
+            File.WriteAllText(logPath, log);
+            if (!stalled)
+                File.SetLastWriteTimeUtc(logPath, clock.GetUtcNow().UtcDateTime);
+
+            // another owner still holds the project when the stalled process exits
+            using var projectClaim = File.Create(Path.Combine(project, "Temp", "UnityLockfile"));
+            var result = await controller.RestartAsync(project, false, null, null, ct);
+
+            await Assert.That(editor.HasExited).IsEqualTo(stalled);
+            await Assert.That(result.Outcome).IsEqualTo(stalled ? ToolOutcome.NotConnected : ToolOutcome.CompileError);
+            if (stalled)
+                await Assert.That(result.Diagnostic!).Contains("duplicate");
+            await Assert.That(File.ReadAllText(logPath)).IsEqualTo(log);
+        }
+        finally
+        {
+            if (editor is { HasExited: false })
+            {
+                editor.Kill();
+                editor.WaitForExit();
+            }
+            editor?.Dispose();
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    static Process StartWaitingEditor(string project, string logPath)
+    {
+        var windows = OperatingSystem.IsWindows();
+        var executable = Path.Combine(project, windows ? "Unity.exe" : "Unity");
+        if (windows)
+            File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), executable);
+        else
+            File.CreateSymbolicLink(executable, "/bin/sh");
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true };
+        foreach (var argument in windows ? new[] { "/d", "/q", "/k", "rem" } : ["-s", "--"])
+            info.ArgumentList.Add(argument);
+        info.ArgumentList.Add("-projectPath");
+        info.ArgumentList.Add(project);
+        info.ArgumentList.Add("-logFile");
+        info.ArgumentList.Add(logPath);
+        return Process.Start(info)!;
+    }
+
+    static string CreateRestartProject()
+    {
+        var project = CreateTempProject();
+        Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));
+        File.WriteAllText(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+        Directory.CreateDirectory(Path.Combine(project, "Packages"));
+        File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), """{"dependencies":{"dev.tryfinally.conduit":"file:pkg"}}""");
+        Directory.CreateDirectory(Path.Combine(project, "Logs"));
+        return project;
+    }
+
+    static UnityEditorProcessController CreateRestartController(string project, TimeProvider clock, out UnityProjectRegistry registry)
+    {
+        var inspector = new UnityProjectEnvironmentInspector();
+        var options = new ConduitOptions { StateDirectoryPath = project };
+        registry = new(new(options, clock), inspector, options, clock, NullLogger<UnityProjectRegistry>.Instance);
+        return new(new(NullLogger<UnityBridgeClient>.Instance), inspector, registry, clock);
     }
 
     [Test]
