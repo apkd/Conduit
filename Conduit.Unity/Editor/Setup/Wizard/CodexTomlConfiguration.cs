@@ -46,6 +46,7 @@ namespace Conduit
         {
             var document = ReadTomlDocument(configPath);
             SetTomlKey(document, "mcp_servers.unity", "enabled", "true");
+            SetTomlKey(document, "mcp_servers.unity", "supports_parallel_tool_calls", "true");
             SetTomlKey(document, "mcp_servers.unity", "command", QuoteToml(serverExecutablePath));
             string timeout = int.TryParse(GetTomlValue(document, "mcp_servers.unity", "tool_timeout_sec"), out var seconds) && seconds > 0
                 ? seconds.ToString(CultureInfo.InvariantCulture) : "300";

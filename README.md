@@ -186,6 +186,7 @@ Configure the MCP server in either location:
 command = "C:\\src\\Conduit\\Conduit.Server\\publish\\win-x64\\conduit.exe"
 args = ["--client-side-timeout", "300"]
 cwd = "C:\\src\\Conduit"
+supports_parallel_tool_calls = true
 disabled_tools = []
 tool_timeout_sec = 300
 enabled = true
@@ -198,6 +199,7 @@ enabled = true
 command = "/mnt/c/src/Conduit/Conduit.Server/publish/win-x64/conduit.exe"
 args = ["--client-side-timeout", "300"]
 cwd = "/mnt/c/src/Conduit"
+supports_parallel_tool_calls = true
 disabled_tools = []
 tool_timeout_sec = 300
 enabled = true
@@ -211,6 +213,7 @@ command = "/home/you/src/Conduit/Conduit.Server/publish/linux-x64/conduit"
 args = ["--client-side-timeout", "300"]
 env_vars = ["XDG_RUNTIME_DIR"]
 cwd = "/home/you/src/Conduit"
+supports_parallel_tool_calls = true
 disabled_tools = []
 tool_timeout_sec = 300
 enabled = true
@@ -226,7 +229,12 @@ conduit --http --client-side-timeout 600
 codex mcp add unity --url http://127.0.0.1:5080
 ```
 
-In the resulting `[mcp_servers.unity]` table, set `tool_timeout_sec = 600` to match.
+In the resulting `[mcp_servers.unity]` table, set:
+
+```toml
+tool_timeout_sec = 600
+supports_parallel_tool_calls = true
+```
 
 ##### approve tool calls
 
