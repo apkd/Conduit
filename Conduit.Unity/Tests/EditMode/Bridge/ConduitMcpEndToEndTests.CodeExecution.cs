@@ -12,7 +12,15 @@ public sealed partial class ConduitMcpEndToEndTests
 {
     [Test]
     public Task ExecuteCode_ConcurrentCallsWaitForEachOtherAndIsolateOutput()
-        => ConcurrentExecutionScenario.OverlapAsync(ExecuteSnippetAsync);
+        => ConcurrentExecutionScenario.OverlapAsync(ExecuteSnippetAsync, async (tool, args) =>
+        {
+            var arguments = Args(("projectPath", projectPath));
+            foreach (var pair in args)
+                arguments.Add(pair.Key, pair.Value);
+            var result = await client.CallToolAsync(tool, arguments);
+            AssertSuccessful(result);
+            return result.Text;
+        });
 
     [Test]
     public Task ExecuteCode_ConcurrentCancellationStopsOnlyItsOriginalRequest()

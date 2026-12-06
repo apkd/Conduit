@@ -65,13 +65,17 @@ public sealed class ProjectCommandQueueTests
     }
 
     [Test]
-    public async Task SnippetsEnterInOrderFinishIndependentlyAndCannotOvertakeAnExclusiveCommand(CancellationToken ct)
+    [Arguments(BridgeCommandTypes.ExecuteCode)]
+    [Arguments(BridgeCommandTypes.Reflect)]
+    [Arguments(BridgeCommandTypes.ViewIl)]
+    public async Task SharedCommandsCannotOvertakeAnExclusiveCommand(string followingKind, CancellationToken ct)
     {
         var session = new ProjectSession("/tmp/conduit-overlap");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var caller = new CancellationTokenSource();
         var commands = new[] { Snippet(caller.Token), Snippet(ct),
-            new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.PlayMode }, ct), Snippet(ct) };
+            new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.PlayMode }, ct),
+            new QueuedProjectCommand(session, new() { CommandType = followingKind }, ct) };
         var entered = commands.Select(_ => Signal()).ToArray();
         var release = commands.Select(_ => Signal()).ToArray();
         var queue = new ProjectCommandQueue(NullLogger<ProjectCommandQueue>.Instance, async (command, lifetime) =>

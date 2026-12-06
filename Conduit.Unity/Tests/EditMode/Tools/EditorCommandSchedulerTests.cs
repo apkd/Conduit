@@ -18,7 +18,9 @@ public sealed class EditorCommandSchedulerTests
         editor.Command("references", BridgeCommandTypes.CompilationReferences);
         editor.Command("second");
         editor.Command("blobs", BridgeCommandTypes.AssemblyBlob);
-        editor.Command("barrier", BridgeCommandTypes.Reflect);
+        editor.Command("barrier", BridgeCommandTypes.Show);
+        editor.Command("reflect", BridgeCommandTypes.Reflect);
+        editor.Command("il", BridgeCommandTypes.ViewIl);
         editor.Command("queued");
         editor.Runner.Pump();
         try
@@ -39,12 +41,16 @@ public sealed class EditorCommandSchedulerTests
             editor.Runner.Pump();
             Assert.That(editor.Results["second"].Result.return_value, Is.EqualTo("second"));
             Assert.That(editor.Results.ContainsKey("barrier"), Is.False);
+            Assert.That(editor.Results.ContainsKey("reflect"), Is.False);
+            Assert.That(editor.Results.ContainsKey("il"), Is.False);
             Assert.That(editor.Tokens["second"].IsCancellationRequested, Is.False);
 
             editor.Finish("first");
             await Task.Yield();
             editor.Runner.Pump();
             Assert.That(editor.Results.ContainsKey("barrier"), Is.True);
+            Assert.That(editor.Results.ContainsKey("reflect"), Is.True);
+            Assert.That(editor.Results.ContainsKey("il"), Is.True);
             Assert.That(editor.Starts, Does.Not.Contain("queued"));
         }
         finally { editor.FinishAll(); }
@@ -90,11 +96,11 @@ public sealed class EditorCommandSchedulerTests
     public void UndeliveredExclusiveResultSurvivesLargePayloadsAndInterleavedReads()
     {
         var editor = new Editor { Deliver = false };
-        editor.Command("exclusive", BridgeCommandTypes.Reflect);
+        editor.Command("exclusive", BridgeCommandTypes.Show);
         editor.Runner.Pump();
         var original = editor.Results["exclusive"].Result;
         editor.Command("metadata", BridgeCommandTypes.AssemblyBlob);
-        editor.Command("exclusive", BridgeCommandTypes.Reflect);
+        editor.Command("exclusive", BridgeCommandTypes.Show);
         editor.Runner.Pump();
         Assert.That(editor.Results["exclusive"].Result, Is.SameAs(original));
 
@@ -102,7 +108,7 @@ public sealed class EditorCommandSchedulerTests
         var large = new PersistedPendingResultState
         {
             RequestID = "large",
-            CommandType = BridgeCommandTypes.Reflect,
+            CommandType = BridgeCommandTypes.Show,
             Result = BridgeCommandResult.Success(new string('x', 4 * 1024 * 1024)),
         };
         cache.Add(large);

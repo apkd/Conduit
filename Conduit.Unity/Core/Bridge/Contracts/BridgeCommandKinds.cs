@@ -65,7 +65,7 @@ namespace Conduit
 
         // Even a cached snippet asks its target for compiler metadata before admission.
         public static bool CanRunAlongsideSnippets(BridgeCommandKind commandKind)
-            => commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.CompilationReferences
-                or BridgeCommandKind.AssemblyBlob;
+            => commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.Reflect or BridgeCommandKind.ViewIl
+                or BridgeCommandKind.CompilationReferences or BridgeCommandKind.AssemblyBlob;
     }
 }

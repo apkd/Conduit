@@ -97,6 +97,8 @@ public sealed class RuntimeTransportTests
         await admission;
         await Submit(sessionA, "refs", BridgeCommandTypes.CompilationReferences, "references");
         await Submit(sessionA, "barrier", BridgeCommandTypes.Show, "barrier");
+        await Submit(sessionA, "reflect", BridgeCommandTypes.Reflect, "reflect");
+        await Submit(sessionB, "il", BridgeCommandTypes.ViewIl, "il");
         await Submit(sessionA, "cancelled", BridgeCommandTypes.ExecuteCode, "queued");
         await Submit(sessionB, "after", BridgeCommandTypes.ExecuteCode, "after");
         dispatcher.Pump();
@@ -120,7 +122,7 @@ public sealed class RuntimeTransportTests
         await Task.Yield();
         dispatcher.Pump();
 
-        Assert.That(started, Is.EqualTo(new[] { "first", "second", "references", "status", "barrier", "after" }));
+        Assert.That(started, Is.EqualTo(new[] { "first", "second", "references", "status", "barrier", "reflect", "il", "after" }));
         Assert.That(Results(outputA)["same-id"].outcome, Is.EqualTo(ToolOutcome.Cancelled));
         Assert.That(Results(outputB)["same-id"].return_value, Is.EqualTo("second result"));
 

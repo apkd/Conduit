@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -22,7 +23,8 @@ namespace Conduit
             }
             var entryThread = MainThread();";
 
-        public static async Task OverlapAsync(Func<string, CancellationToken, Task<string>> execute)
+        public static async Task OverlapAsync(Func<string, CancellationToken, Task<string>> execute,
+            Func<string, Dictionary<string, string>, Task<string>> inspect)
         {
             using var probe = new Probe();
             var key = $"Conduit.overlap.{Guid.NewGuid():N}";
@@ -61,6 +63,8 @@ namespace Conduit
                 using var peer = await probe.AcceptWhenRunningAsync(pending);
                 var secondReply = await execute(second, default);
                 CheckReply(secondReply, "B", "A");
+                Require(await inspect("reflect", new() { ["mode"] = "types", ["type"] = "UnityEngine.Camera" }), "UnityEngine.Camera");
+                Require(await inspect("view_il", new() { ["target"] = "int::GetHashCode()" }), "stack=");
                 if (pending.IsCompleted)
                     throw new InvalidOperationException("A completed before its gate was released.");
                 peer.GetStream().WriteByte(1);

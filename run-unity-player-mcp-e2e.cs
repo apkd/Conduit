@@ -45,7 +45,13 @@ try
     await CheckBackgroundLogsAsync(client, endpoint.Selector);
     Task<string> Execute(string snippet, CancellationToken ct) => client.CallAsync(
         "execute_code", new() { ["projectPath"] = endpoint.Selector, ["snippet"] = snippet }, ct: ct);
-    await ConcurrentExecutionScenario.OverlapAsync(Execute);
+    await ConcurrentExecutionScenario.OverlapAsync(Execute, (tool, args) =>
+    {
+        var arguments = new JsonObject { ["projectPath"] = endpoint.Selector };
+        foreach (var pair in args)
+            arguments.Add(pair.Key, pair.Value);
+        return client.CallAsync(tool, arguments);
+    });
     await ConcurrentExecutionScenario.CancelAsync(Execute);
     await ConcurrentExecutionScenario.CancelSynchronousAsync(Execute);
 
@@ -127,17 +133,6 @@ try
         }
     );
     RequireContains(updatedCamera, "/Updated Main Camera", "updated player object");
-
-    var reflection = await client.CallAsync(
-        "reflect",
-        new()
-        {
-            ["projectPath"] = endpoint.Selector,
-            ["mode"] = "types",
-            ["type"] = "UnityEngine.Camera",
-        }
-    );
-    RequireContains(reflection, "UnityEngine.Camera", "player reflection");
 
     var firstSnippet = await client.CallAsync(
         "execute_code",

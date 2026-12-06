@@ -122,21 +122,6 @@ namespace Conduit
             return CompleteCurrentAsync(result);
         }
 
-        Task ExecuteReflectAsync(PendingOperationState operation)
-        {
-            BridgeCommandResult result;
-            try
-            {
-                result = ReflectionTool.Reflect(operation.Args);
-            }
-            catch (Exception exception)
-            {
-                result = CreateExceptionResult(exception);
-            }
-
-            return CompleteCurrentAsync(result);
-        }
-
         Task ExecuteProjectSettingsAsync(PendingOperationState operation)
             => ExecuteCommandAsync(() => ProjectSettingsTool.Execute(operation));
 

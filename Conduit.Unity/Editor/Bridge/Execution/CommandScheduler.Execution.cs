@@ -65,12 +65,6 @@ namespace Conduit
                     case BridgeCommandKind.ViewBurstAsm:
                         await ExecuteViewBurstAsmAsync(operation);
                         break;
-                    case BridgeCommandKind.Reflect:
-                        await ExecuteReflectAsync(operation);
-                        break;
-                    case BridgeCommandKind.ViewIl:
-                        await CompleteCurrentAsync(ViewIlTool.Execute(operation.Target ?? string.Empty));
-                        break;
                     case BridgeCommandKind.ProjectSettings:
                         await ExecuteProjectSettingsAsync(operation);
                         break;
@@ -122,9 +116,14 @@ namespace Conduit
                         : await executeSnippet(operation, cancellation.Token);
                 }
                 else
-                    result = operation.Kind == BridgeCommandKind.CompilationReferences
-                        ? CompilationReferencesTool.GetManifest()
-                        : CompilationReferencesTool.GetAssemblyBlobs(operation.Args);
+                    result = operation.Kind switch
+                    {
+                        BridgeCommandKind.Reflect => ReflectionTool.Reflect(operation.Args),
+                        BridgeCommandKind.ViewIl => ViewIlTool.Execute(operation.Target ?? string.Empty),
+                        BridgeCommandKind.CompilationReferences => CompilationReferencesTool.GetManifest(),
+                        BridgeCommandKind.AssemblyBlob => CompilationReferencesTool.GetAssemblyBlobs(operation.Args),
+                        _ => BridgeCommandResult.UnsupportedEditorTool(operation.CommandType),
+                    };
             }
             catch (OperationCanceledException) when (operation.Cancellation?.IsRequested == true)
             {

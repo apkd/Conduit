@@ -99,7 +99,8 @@ sealed class ProjectCommandQueue
         {
             await foreach (var command in channel.Reader.ReadAllAsync(shutdownToken))
             {
-                if (command.Started is null && snippets.Count > 0)
+                if (snippets.Count > 0
+                    && !BridgeCommandKinds.CanRunAlongsideSnippets(BridgeCommandKinds.Parse(command.Command.CommandType)))
                 {
                     try
                     {
