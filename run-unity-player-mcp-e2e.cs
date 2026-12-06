@@ -1,3 +1,6 @@
+#:project Conduit.E2E/Conduit.E2E.csproj
+
+using Conduit;
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
@@ -40,6 +43,11 @@ try
     RequireContains(status, "Status: player", "player status mode");
 
     await CheckBackgroundLogsAsync(client, endpoint.Selector);
+    Task<string> Execute(string snippet, CancellationToken ct) => client.CallAsync(
+        "execute_code", new() { ["projectPath"] = endpoint.Selector, ["snippet"] = snippet }, ct: ct);
+    await ConcurrentExecutionScenario.OverlapAsync(Execute);
+    await ConcurrentExecutionScenario.CancelAsync(Execute);
+    await ConcurrentExecutionScenario.CancelSynchronousAsync(Execute);
 
     var projects = new[]
     {
@@ -509,12 +517,13 @@ sealed class McpClient : IAsyncDisposable
     readonly Process process;
     readonly ConcurrentQueue<string> stderr = new();
     readonly Task stderrCapture;
-    int nextRequestId;
+    readonly McpTestTransport transport;
 
     McpClient(Process process)
     {
         this.process = process;
         stderrCapture = CaptureErrorsAsync(process, stderr);
+        transport = new(process.StandardInput, process.StandardOutput, line => (int?)JsonNode.Parse(line)?["id"]);
     }
 
     public static async Task<McpClient> StartAsync(
@@ -546,13 +555,13 @@ sealed class McpClient : IAsyncDisposable
             },
             TimeSpan.FromSeconds(20)
         );
-        await client.SendAsync(
-            new()
+        await client.transport.SendAsync(
+            new JsonObject
             {
                 ["jsonrpc"] = "2.0",
                 ["method"] = "notifications/initialized",
                 ["params"] = new JsonObject(),
-            }
+            }.ToJsonString()
         );
         return client;
     }
@@ -561,9 +570,10 @@ sealed class McpClient : IAsyncDisposable
         string tool,
         JsonObject arguments,
         TimeSpan? timeout = null,
-        bool expectToolError = false)
+        bool expectToolError = false,
+        CancellationToken ct = default)
     {
-        var (text, isError) = await CallResultAsync(tool, arguments, timeout);
+        var (text, isError) = await CallResultAsync(tool, arguments, timeout, ct);
         if (isError != expectToolError)
             throw new InvalidOperationException($"Tool '{tool}' returned isError={isError}: {text}");
         return text;
@@ -572,7 +582,8 @@ sealed class McpClient : IAsyncDisposable
     public async Task<(string Text, bool IsError)> CallResultAsync(
         string tool,
         JsonObject arguments,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        CancellationToken ct = default)
     {
         var response = await RequestAsync(
             "tools/call",
@@ -581,7 +592,7 @@ sealed class McpClient : IAsyncDisposable
                 ["name"] = tool,
                 ["arguments"] = arguments,
             },
-            timeout ?? TimeSpan.FromMinutes(2)
+            timeout ?? TimeSpan.FromMinutes(2), ct
         );
         var result = response["result"]?.AsObject()
                      ?? throw new InvalidOperationException(
@@ -595,40 +606,19 @@ sealed class McpClient : IAsyncDisposable
     async Task<JsonObject> RequestAsync(
         string method,
         JsonObject parameters,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        CancellationToken ct = default)
     {
-        var requestId = Interlocked.Increment(ref nextRequestId);
-        await SendAsync(
-            new()
+        var response = await transport.RequestAsync(
+            id => new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = requestId,
+                ["id"] = id,
                 ["method"] = method,
                 ["params"] = parameters,
-            }
+            }.ToJsonString(), timeout, ct
         );
-
-        using var cancellation = new CancellationTokenSource(timeout);
-        while (true)
-        {
-            var line = await process.StandardOutput.ReadLineAsync(
-                cancellation.Token
-            );
-            if (line == null)
-                throw new IOException(
-                    $"The MCP server exited before response {requestId}."
-                );
-
-            if (JsonNode.Parse(line) is JsonObject response
-                && response["id"]?.GetValue<int>() == requestId)
-                return response;
-        }
-    }
-
-    async Task SendAsync(JsonObject payload)
-    {
-        await process.StandardInput.WriteLineAsync(payload.ToJsonString());
-        await process.StandardInput.FlushAsync();
+        return JsonNode.Parse(response)!.AsObject();
     }
 
     public string ReadCapturedErrors() =>

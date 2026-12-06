@@ -1250,7 +1250,7 @@ jobs:
             -v "$RUNNER_TEMP/conduit-server:/mnt/conduit-server:ro" \
             -v "$RUNNER_TEMP/conduit-player:/mnt/conduit-player:ro" \
             "$IMAGE_TAG" \
-            xvfb-run -a dotnet run --file /mnt/conduit/run-unity-player-mcp-e2e.cs -- \
+            xvfb-run -a dotnet run --artifacts-path /tmp/conduit-player-e2e-build --file /mnt/conduit/run-unity-player-mcp-e2e.cs -- \
               --server /mnt/conduit-server/conduit-linux-x64 \
               --player /mnt/conduit-player/conduit-player.exe \
               --launcher /usr/bin/umu-run \

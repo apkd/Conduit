@@ -11,6 +11,26 @@ using UnityEditor;
 public sealed partial class ConduitMcpEndToEndTests
 {
     [Test]
+    public Task ExecuteCode_ConcurrentCallsWaitForEachOtherAndIsolateOutput()
+        => ConcurrentExecutionScenario.OverlapAsync(ExecuteSnippetAsync);
+
+    [Test]
+    public Task ExecuteCode_ConcurrentCancellationStopsOnlyItsOriginalRequest()
+        => ConcurrentExecutionScenario.CancelAsync(ExecuteSnippetAsync);
+
+    [Test]
+    public Task ExecuteCode_ConcurrentCancellationReachesBlockedMainThread()
+        => Task.Run(() => ConcurrentExecutionScenario.CancelSynchronousAsync(ExecuteSnippetAsync));
+
+    async Task<string> ExecuteSnippetAsync(string snippet, System.Threading.CancellationToken ct)
+    {
+        var result = await client.CallToolAsync(BridgeCommandTypes.ExecuteCode,
+            Args(("projectPath", projectPath), ("snippet", snippet)), ct: ct);
+        AssertSuccessful(result);
+        return result.Text;
+    }
+
+    [Test]
     [Order(14)]
     public async Task ExecuteCode_AutoInfersMissingNamespaceAndKeepsSuccessSilent()
     {

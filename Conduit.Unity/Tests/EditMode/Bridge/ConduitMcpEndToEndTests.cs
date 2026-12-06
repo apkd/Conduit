@@ -35,7 +35,7 @@ public sealed partial class ConduitMcpEndToEndTests
     [OneTimeSetUp]
     public void OneTimeSetUp()
     {
-        if (ConduitConnection.GetConnectionStatus() == ConduitConnectionStatus.Connected)
+        if (ConduitConnection.HasConnectedClients)
             Assert.Ignore("This end-to-end suite must run without another active Conduit bridge client attached to the editor.");
 
         editorProjectPath = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
