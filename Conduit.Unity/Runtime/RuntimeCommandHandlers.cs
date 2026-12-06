@@ -45,11 +45,6 @@ namespace Conduit.Runtime
             );
         }
 
-        internal static string BuildHelp() =>
-            "Player searches inspect loaded objects only.\n"
-            + $"Use {BridgeObjectId.Prefix}12345 for an exact object ID, /Root/Child for a hierarchy path,\n"
-            + "t:Camera for a loaded type, or a case-insensitive object/type name fragment.";
-
         internal static Task<BridgeCommandResult> ExecuteCodeAsync(
             BridgeCommand command,
             CancellationToken ct)

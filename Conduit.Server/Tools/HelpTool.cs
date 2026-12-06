@@ -2,8 +2,18 @@ namespace Conduit;
 
 static class HelpTool
 {
-    public static string GetHelpString(string? unityVersion)
+    internal static string ForTarget(string? projectPath)
     {
+        var target = BridgeTarget.Normalize(projectPath);
+        if (PlayerSelector.TryParse(target, out _))
+            return """
+                   Player searches inspect loaded objects only.
+                   Use eid:12345 for an exact object ID, /Root/Child for a hierarchy path,
+                   t:Camera for a loaded type, or a case-insensitive object/type name fragment.
+                   """;
+
+        var unityVersion = target.Length == 0 ? null : UnityProjectMetadata.TryReadEditorVersion(
+            Path.Combine(ProjectPathNormalizer.ToPlatformPath(target), "ProjectSettings", "ProjectVersion.txt"));
         var usesEntityIds = UsesEntityIds(unityVersion);
         string eid = usesEntityIds ? "eid" : "id";
         string entity = usesEntityIds ? "entity" : "instance";
@@ -123,6 +133,5 @@ static class HelpTool
             return true;
 
         return (major, minor) is (> 6000, _) or (6000, >= 2);
-        // return major > 6000 || major == 6000 && minor >= 2;
     }
 }

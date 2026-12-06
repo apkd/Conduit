@@ -13,7 +13,6 @@ namespace Conduit.Runtime
             => command.command_type switch
             {
                 BridgeCommandTypes.Status => BridgeCommandResult.Success(RuntimeCommandHandlers.BuildStatus()),
-                BridgeCommandTypes.Help => BridgeCommandResult.Success(RuntimeCommandHandlers.BuildHelp()),
                 BridgeCommandTypes.Search => BridgeCommandResult.Success(
                     RuntimeInspectionCommands.Search(command.target)
                 ),

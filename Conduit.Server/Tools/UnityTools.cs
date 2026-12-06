@@ -126,16 +126,14 @@ public sealed class UnityTools
     [McpServerTool(Name = "help", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         $"""
-         Returns usage guidance for object search, execute_code helpers, detour, and project_settings.
+         Returns usage guidance for the editor or a Development player, even when Unity is offline.
          Run this command once to see query and tool examples.
          """
     )]
-    public static Task<CallToolResult> Help(
-        UnityProjectOperations operations,
+    public static CallToolResult Help(
         [Description("Optional project path or player selector")]
-        string? projectPath = null,
-        CancellationToken ct = default)
-        => ToToolResponseAsync(operations.HelpAsync(projectPath, ct));
+        string? projectPath = null)
+        => ToolResponseFormatter.Text(HelpTool.ForTarget(projectPath));
 
     [McpServerTool(Name = CMD.GetDependencies, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(

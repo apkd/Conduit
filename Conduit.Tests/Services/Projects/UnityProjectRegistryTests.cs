@@ -106,23 +106,6 @@ public sealed class UnityProjectRegistryTests : IDisposable
             .IsEqualTo(editorLogPath);
     }
 
-    [Test]
-    public async Task HelpUsesTheRequestedProjectsLastReportedVersion()
-    {
-        var clock = TimeProvider.System;
-        var options = new ConduitOptions { StateDirectoryPath = tempDirectory };
-        var registry = new UnityProjectRegistry(new(options, clock), new(), options, clock, NullLogger<UnityProjectRegistry>.Instance);
-        var legacy = Path.Combine(tempDirectory, "legacy");
-        var current = Path.Combine(tempDirectory, "current");
-        await registry.UpdateFromHandshakeAsync(new() { ProjectPath = legacy, UnityVersion = "2022.3.0f1" }, default);
-        await registry.UpdateFromHandshakeAsync(new() { ProjectPath = current, UnityVersion = "6000.4.0f1" }, default);
-        registry.MarkReachable(legacy, false);
-
-        await Assert.That(HelpTool.GetHelpString(registry.GetUnityVersion(legacy))).Contains("`id:12345`");
-        await Assert.That(HelpTool.GetHelpString(registry.GetUnityVersion(current))).Contains("`eid:12345`");
-        await Assert.That(registry.GetUnityVersion(Path.Combine(tempDirectory, "unknown"))).IsNull();
-    }
-
     public void Dispose()
     {
         if (Directory.Exists(tempDirectory))
