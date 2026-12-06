@@ -231,7 +231,8 @@ namespace Conduit
                 _ = RunWriteLoopAsync(session);
                 RegisterConnection(session);
                 await ConduitToolRunner.OnConnectedAsync();
-                await ReadLoopAsync(session, cancellationToken);
+                // A synchronous snippet may be polling its token on the editor thread.
+                await Task.Run(() => ReadLoopAsync(session, cancellationToken)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (IOException exception) when (!cancellationToken.IsCancellationRequested && !IsShuttingDown())

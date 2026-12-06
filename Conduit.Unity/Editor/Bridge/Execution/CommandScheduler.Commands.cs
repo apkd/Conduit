@@ -31,7 +31,7 @@ namespace Conduit
 
             result.background_logs = backgroundLogs;
             ConduitToolUsage.CompleteCall(BridgeCommandTypes.Status, usageStartedUtcTicks);
-            return ConduitConnection.TrySendResultAsync(
+            return sendResult(
                 clientId,
                 requestId,
                 result,
@@ -102,9 +102,6 @@ namespace Conduit
 
         Task ExecuteDiscardScenesAsync(PendingOperationState operation)
             => ExecuteCommandAsync(() => ConduitSceneCommandUtility.DiscardScenes(operation.Target));
-
-        async Task ExecuteCodeAsync(PendingOperationState operation)
-            => await CompleteCurrentAsync(await ExecuteCodeTool.ExecuteAsync(operation));
 
         Task ExecuteDetourAsync(PendingOperationState operation)
             => CompleteCurrentAsync(DetourTool.Execute(operation));

@@ -9,7 +9,7 @@ namespace Conduit
     static class OperationPersistence
     {
         const string ActiveOperationStateKey = "Conduit.ActiveOperation";
-        const string PendingResultStateKey = "Conduit.PendingResult";
+        const string PendingResultStateKey = "Conduit.PendingResults";
         // test completion can precede the idle window in which the result is safe to send
         const string PendingTestCompletionStateKey = "Conduit.PendingTestCompletion";
 
@@ -96,10 +96,8 @@ namespace Conduit
         internal static bool IsStaleRestoredOperation(
             PendingOperationState? operation,
             BridgeCommandKind commandKind,
-            bool hasPendingResult,
             bool isAnyTestRunActive)
             => operation is { IsRestored: true }
-               && !hasPendingResult
                && commandKind switch
                {
                    _ when BridgeCommandKinds.IsEditorMode(commandKind)  => false,
@@ -111,8 +109,21 @@ namespace Conduit
                    _                                                    => true,
                };
 
-        internal static PersistedPendingResultState? RestorePendingResult()
-            => RestoreResult(PendingResultStateKey);
+        internal static EditorResultCache TakePendingResults()
+        {
+            var payload = SessionState.GetString(PendingResultStateKey, string.Empty);
+            SessionState.EraseString(PendingResultStateKey);
+            if (string.IsNullOrEmpty(payload))
+                return new();
+            try
+            {
+                return JsonUtility.FromJson<EditorResultCache>(payload) is { results: not null } restored ? restored : new();
+            }
+            catch (ArgumentException)
+            {
+                return new();
+            }
+        }
 
         internal static PersistedPendingResultState? RestorePendingTestCompletion()
             => RestoreResult(PendingTestCompletionStateKey);
@@ -142,17 +153,14 @@ namespace Conduit
             return pendingResult;
         }
 
-        internal static void SavePendingResult(PersistedPendingResultState pendingResult)
-            => SessionState.SetString(PendingResultStateKey, JsonUtility.ToJson(pendingResult));
+        internal static void SavePendingResults(EditorResultCache results)
+            => SessionState.SetString(PendingResultStateKey, JsonUtility.ToJson(results));
 
         internal static void SavePendingTestCompletion(PersistedPendingResultState pendingResult)
             => SessionState.SetString(PendingTestCompletionStateKey, JsonUtility.ToJson(pendingResult));
 
         internal static void ClearActiveOperation()
             => SessionState.EraseString(ActiveOperationStateKey);
-
-        internal static void ClearPendingResult()
-            => SessionState.EraseString(PendingResultStateKey);
 
         internal static void ClearPendingTestCompletion()
             => SessionState.EraseString(PendingTestCompletionStateKey);

@@ -24,7 +24,7 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 if (op != null)
                     Remove(key, op);
                 var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-                op = new(Task.Run(() => start(lifetime.Token)), lifetime, describe);
+                op = new(StartAsync(lifetime.Token), lifetime, describe);
                 operations.Add(key, op);
             }
             if (op.Expires == null)
@@ -55,7 +55,7 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                     return result;
                 lock (gate)
                     if (op.Work == work)
-                        op.Work = Task.Run(() => start(op.Lifetime.Token));
+                        op.Work = StartAsync(op.Lifetime.Token);
                 retry = null;
             }
         }
@@ -83,6 +83,8 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 }
             }
         }
+        // Reserve queue order before another tool can arrive; capture synchronous factory failures as tasks.
+        async Task<ToolExecutionResult> StartAsync(CancellationToken token) => await start(token);
     }
 
     async Task ExpireAsync(OperationKey key, Operation op, DateTimeOffset expires)

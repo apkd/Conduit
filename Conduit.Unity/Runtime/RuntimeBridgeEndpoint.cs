@@ -17,6 +17,7 @@ namespace Conduit.Runtime
         static readonly UTF8Encoding utf8NoBom = new(false);
         static readonly TimeSpan leaseInterval = TimeSpan.FromSeconds(2);
         readonly CancellationTokenSource cancellation = new();
+        readonly RuntimeBridgeDispatcher dispatcher = new(RuntimeToolDispatcher.ExecuteAsync);
         readonly ConcurrentDictionary<int, RuntimeBridgeSession> sessions = new();
         readonly BridgeEndpointDescriptor descriptor;
         readonly BridgeProjectHandshake handshake;
@@ -113,6 +114,8 @@ namespace Conduit.Runtime
         }
 
         internal string SessionInstanceId => descriptor.session_instance_id;
+
+        internal void Pump() => dispatcher.Pump();
 
         public void Dispose()
         {

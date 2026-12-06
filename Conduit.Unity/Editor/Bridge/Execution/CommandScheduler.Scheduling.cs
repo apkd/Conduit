@@ -1,12 +1,8 @@
 #nullable enable
 
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEditor.TestTools.TestRunner.Api;
-using UnityEngine;
 
 namespace Conduit
 {
@@ -32,20 +28,8 @@ namespace Conduit
 
         void RestoreSession(PendingOperationState? savedOperation = null)
         {
-            pendingResult ??= OperationPersistence.RestorePendingResult();
-            if (activeOperation != null)
-            {
-                UpdateSnapshot();
+            if (schedule.ActiveCommandType != null)
                 return;
-            }
-
-            if (pendingResult != null)
-            {
-                OperationPersistence.ClearActiveOperation();
-                OperationPersistence.ClearPendingTestCompletion();
-                UpdateSnapshot();
-                return;
-            }
 
             if ((savedOperation ?? OperationPersistence.RestoreActiveOperation()) is not { } restoredOperation)
             {
@@ -54,7 +38,7 @@ namespace Conduit
                 return;
             }
 
-            activeOperation = restoredOperation;
+            schedule.RestoreExclusive(restoredOperation);
             UpdateSnapshot();
             ResumeRestoredOperation();
         }
@@ -67,6 +51,17 @@ namespace Conduit
             if (message.message_type == BridgeMessageTypes.CancelCommand)
             {
                 HandleCommandCancellation(clientId, requestId);
+                return;
+            }
+
+            if (message.message_type == BridgeMessageTypes.ResumeCommand)
+            {
+                if (!TryReattach(clientId, requestId, BridgeCommandTypes.ExecuteCode))
+                    _ = sendResult(
+                        clientId, requestId,
+                        BridgeCommandResult.Error("Snippet request is no longer available; side effects may have occurred. The command was not re-executed."),
+                        BridgeCommandTypes.ExecuteCode
+                    );
                 return;
             }
 
@@ -91,111 +86,101 @@ namespace Conduit
 
             ClearStaleRestoredOperation();
 
-            if (TryReplayPendingResult(clientId, message.request_id, commandType))
+            if (TryReattach(clientId, requestId, commandType))
                 return;
 
-            var pendingOperation = FindOrCreateOperation(clientId, message, incomingCommandKind);
+            if (!BridgeCommandKinds.CanRunAlongsideSnippets(incomingCommandKind))
+                pendingResults.ForgetPreviousExclusive();
+            var pendingOperation = CreateOperation(clientId, message, incomingCommandKind);
             _ = AcknowledgeQueuedCommandAsync(pendingOperation);
             UpdateSnapshot();
         }
 
         void HandleCommandCancellation(int clientId, string requestId)
         {
-            if (activeOperation is { } active
-                && active.RequestID == requestId
-                && BridgeCommandKinds.SupportsCancellation(active.Kind))
+            var operation = schedule.Find(requestId);
+            if (operation == null || operation.ClientID != clientId || !BridgeCommandKinds.SupportsCancellation(operation.Kind))
+                return;
+
+            if (operation == activeOperation)
             {
-                active.ClientID = clientId;
-                var cancelled = active.Kind == BridgeCommandKind.Record
+                var cancelled = operation.Kind == BridgeCommandKind.Record
                     ? RecordTool.CancelWait()
                     : testRunMonitor.Cancel();
                 if (!cancelled)
                     ConduitDiagnostics.Warn($"Could not cancel Unity request '{requestId}'.");
 
-                UpdateSnapshot();
                 return;
             }
 
-            var queuedOperation = queuedOperations.Find(
-                operation => operation.RequestID == requestId
-                             && BridgeCommandKinds.SupportsCancellation(operation.Kind)
-            );
-            if (queuedOperation == null)
+            if (operation.SnippetLogs != null)
                 return;
 
-            queuedOperations.Remove(queuedOperation);
-            ConduitToolUsage.CompleteCall(
-                queuedOperation.CommandType,
-                queuedOperation.ToolUsageStartedUtcTicks
-            );
-            UpdateSnapshot();
-            _ = ConduitConnection.TrySendResultAsync(
-                clientId,
-                requestId,
-                queuedOperation.Kind == BridgeCommandKind.Record
-                    ? new()
+            var result = operation.Kind switch
+            {
+                BridgeCommandKind.ExecuteCode => BridgeCommandResult.RequestCancelled(),
+                BridgeCommandKind.Record => new BridgeCommandResult
                     {
                         outcome = ToolOutcome.Cancelled,
                         diagnostic = "The recording wait was cancelled; any active recording continues in the background.",
-                    }
-                    : RunTestsTool.CreateRequestCancelledResult(),
-                queuedOperation.CommandType
-            );
-            PumpQueuedCommands();
+                    },
+                _ => RunTestsTool.CreateRequestCancelledResult(),
+            };
+            FinishOperation(operation, result);
+            _ = PublishResultAsync(operation, result);
         }
 
         void ClearStaleRestoredOperation()
         {
-            if (!OperationPersistence.IsStaleRestoredOperation(
-                    activeOperation,
-                    activeOperation?.Kind ?? BridgeCommandKind.Unknown,
-                    pendingResult != null,
+            if (activeOperation is not { IsRestored: true } restored ||
+                !OperationPersistence.IsStaleRestoredOperation(
+                    restored, restored.Kind,
                     testRunMonitor.IsAnyTestRunActive()
                 ))
                 return;
 
-            activeOperation = null;
+            schedule.Remove(restored);
             StopOperationHooks();
             OperationPersistence.ClearActiveOperation();
             UpdateSnapshot();
         }
 
-        bool TryReplayPendingResult(int clientId, string requestId, string commandType)
+        bool TryReattach(int clientId, string requestId, string commandType)
         {
-            var replayablePendingResult = pendingResult;
-            if (replayablePendingResult == null)
-                return false;
-
-            // completed side effects stay replayable until the client asks for a different request
-            if (replayablePendingResult.RequestID == requestId
-                && replayablePendingResult.CommandType == commandType)
+            if (pendingResults.Find(requestId) is { } result)
             {
-                _ = ReplayPendingResultAsync(clientId, replayablePendingResult);
+                ReleaseSnippetCancellation(requestId);
+                if (result.CommandType == commandType)
+                    _ = SendResultAsync(clientId, result);
+                else
+                    RejectConflictingCommand();
                 return true;
             }
 
-            ClearPendingResult();
-            return false;
+            if (schedule.Find(requestId) is not { } operation)
+                return false;
+            if (operation.CommandType != commandType)
+            {
+                if (operation.Cancellation == null)
+                    ReleaseSnippetCancellation(requestId);
+                RejectConflictingCommand();
+                return true;
+            }
+
+            if (operation.Cancellation != null && !operation.Cancellation.IsOwnedBy(clientId))
+                return true; // An already accepted reconnect superseded this inbound frame.
+            operation.ClientID = clientId;
+            _ = AcknowledgeQueuedCommandAsync(operation);
+            UpdateSnapshot();
+            return true;
+
+            void RejectConflictingCommand() => _ = sendResult(clientId, requestId,
+                BridgeCommandResult.Error("Request ID is already assigned to a different tool."), commandType);
         }
 
-        PendingOperationState FindOrCreateOperation(int clientId, BridgeMessage message, BridgeCommandKind commandKind)
+        PendingOperationState CreateOperation(int clientId, BridgeMessage message, BridgeCommandKind commandKind)
         {
             var command = message.command!;
-            // reconnects reclaim queued or active work by sending the same request id
-            if (activeOperation is { } active
-                && active.RequestID == message.request_id
-                && active.CommandType == command.command_type)
-            {
-                active.ClientID = clientId;
-                return active;
-            }
-
-            if (TryFindQueuedOperation(message.request_id!, command.command_type, out var queuedOperation))
-            {
-                queuedOperation!.ClientID = clientId;
-                return queuedOperation;
-            }
-
             // queueing is Unity-side latency, so timing starts when the editor accepts the request.
             long usageStartedUtcTicks = command.track_usage
                 ? ConduitToolUsage.BeginCall(command.command_type)
@@ -205,6 +190,9 @@ namespace Conduit
                 RequestID = message.request_id!,
                 CommandType = command.command_type,
                 Kind = commandKind,
+                Cancellation = commandKind == BridgeCommandKind.ExecuteCode
+                    ? snippetCancellations.GetOrAdd(message.request_id!, _ => new(clientId))
+                    : null,
                 ClientID = clientId,
                 Target = command.target,
                 Snippet = command.snippet,
@@ -218,7 +206,7 @@ namespace Conduit
                 Args = command.args ?? Array.Empty<string>(),
                 Artifacts = command.artifacts ?? Array.Empty<BridgeArtifact>(),
             };
-            queuedOperations.Add(operation);
+            schedule.Enqueue(operation);
             return operation;
         }
 
@@ -229,7 +217,7 @@ namespace Conduit
             bool includeBackgroundLogs
         )
         {
-            if (!await ConduitConnection.TrySendCommandStartedAsync(clientId, requestId, BridgeCommandTypes.Status))
+            if (!await sendStarted(clientId, requestId, BridgeCommandTypes.Status))
                 return;
 
             EnqueueMainThreadAction(
@@ -242,7 +230,7 @@ namespace Conduit
             if (operation.IsAcknowledged)
             {
                 if (operation.ClientID > 0)
-                    await ConduitConnection.TrySendCommandStartedAsync(operation.ClientID, operation.RequestID, operation.CommandType);
+                    await sendStarted(operation.ClientID, operation.RequestID, operation.CommandType);
 
                 return;
             }
@@ -250,13 +238,14 @@ namespace Conduit
             if (operation.ClientID <= 0)
                 return;
 
-            var acknowledged = await ConduitConnection.TrySendCommandStartedAsync(
-                operation.ClientID,
+            var clientId = operation.ClientID;
+            var acknowledged = await sendStarted(
+                clientId,
                 operation.RequestID,
                 operation.CommandType
             );
             EnqueueMainThreadAction(
-                () => CompleteAcknowledgement(operation, acknowledged)
+                () => CompleteAcknowledgement(operation, clientId, acknowledged)
             );
         }
 
@@ -266,35 +255,33 @@ namespace Conduit
             Volatile.Write(ref pumpRequested, 1);
         }
 
-        void CompleteAcknowledgement(PendingOperationState operation, bool acknowledged)
+        void CompleteAcknowledgement(PendingOperationState operation, int clientId, bool acknowledged)
         {
-            if (!acknowledged)
-            {
-                RemoveQueuedOperation(operation);
+            if (schedule.Find(operation.RequestID) != operation || operation.IsAcknowledged)
                 return;
-            }
 
-            // the send crosses async boundaries; the operation may have completed or been dropped
-            if (ReferenceEquals(activeOperation, operation) || queuedOperations.Contains(operation))
+            if (acknowledged)
                 operation.IsAcknowledged = true;
+            else if (operation.ClientID == clientId || operation.ClientID == 0)
+            {
+                FinishOperation(operation, BridgeCommandResult.Error("Command was not acknowledged."));
+            }
         }
 
         void PumpQueuedCommands()
         {
-            if (activeOperation != null || queuedOperations.Count == 0)
-                return;
-
-            var operation = queuedOperations[0];
-            if (!operation.IsAcknowledged)
-                return;
-
-            queuedOperations.RemoveAt(0);
-            activeOperation = operation;
-            operation.Kind = BridgeCommandKinds.Parse(operation.CommandType);
-            // persist before side effects so domain reloads can resume editor-owned work
-            OperationPersistence.SaveActiveOperation(operation, operation.Kind);
-            UpdateSnapshot();
-            _ = ExecuteAcceptedCommandAsync(operation, operation.Kind);
+            while (schedule.StartNext() is { } operation)
+            {
+                UpdateSnapshot();
+                if (BridgeCommandKinds.CanRunAlongsideSnippets(operation.Kind))
+                    _ = ExecuteSharedAsync(operation);
+                else
+                {
+                    // Persist before side effects that can reload the domain.
+                    OperationPersistence.SaveActiveOperation(operation, operation.Kind);
+                    _ = ExecuteAcceptedCommandAsync(operation, operation.Kind);
+                }
+            }
         }
 
     }

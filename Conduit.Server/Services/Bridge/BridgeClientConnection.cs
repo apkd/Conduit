@@ -58,20 +58,23 @@ sealed class BridgeClientConnection : IAsyncDisposable
 
     internal void RemoveRequest(string requestId, PendingRequest pending)
     {
-        if (pendingRequests.TryGetValue(requestId, out var current)
-            && ReferenceEquals(current, pending))
-            pendingRequests.TryRemove(requestId, out _);
+        pendingRequests.TryRemove(new KeyValuePair<string, PendingRequest>(requestId, pending));
     }
 
     internal async Task<BridgeClientResult?> SendCommandAsync(
         string requestId,
         BridgeCommand command,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool resumeOnly = false,
+        CancellationToken cancelBeforeSend = default)
     {
         try
         {
-            await WriteMessageAsync(BridgeMessage.CreateCommand(requestId, command), ct);
-            return null;
+            var sent = await WriteMessageAsync(resumeOnly
+                ? BridgeMessage.CreateResumeCommand(requestId)
+                : BridgeMessage.CreateCommand(requestId, command), ct, cancelBeforeSend);
+            return sent ? null : BridgeClientResult.Success(handshake,
+                ToolExecutionResult.Cancelled("The request was cancelled before it was sent to Unity."), commandSent: false);
         }
         catch (IOException exception)
         {
@@ -108,15 +111,19 @@ sealed class BridgeClientConnection : IAsyncDisposable
         }
     }
 
-    async Task WriteMessageAsync(BridgeMessage message, CancellationToken ct)
+    async Task<bool> WriteMessageAsync(BridgeMessage message, CancellationToken ct, CancellationToken cancelBeforeSend = default)
     {
         await writeGate.WaitAsync(ct);
         try
         {
+            // Once writing begins, only a transport deadline may interrupt the frame.
+            if (cancelBeforeSend.IsCancellationRequested)
+                return false;
             if (!IsConnected)
                 throw new IOException("The Unity bridge connection is closed.");
 
             await transport.WritePayloadAsync(BridgeProtocol.Serialize(message), ct);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException)
         {

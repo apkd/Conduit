@@ -8,15 +8,6 @@ namespace Conduit
 {
     sealed partial class ToolLogCapture
     {
-        void EnsureHooked()
-        {
-            if (hooked)
-                return;
-
-            hooked = true;
-            BridgeLogs.StartCapture(OnLogMessageReceived);
-        }
-
         void OnLogMessageReceived(string condition, string stackTrace, LogType logType)
         {
             lock (gate)

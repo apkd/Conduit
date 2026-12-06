@@ -122,10 +122,10 @@ public sealed partial class UnityBridgeClientTests
             int handshakeProtocolVersion = BridgeProtocol.Version,
             string endpointKind = BridgeEndpointKinds.Editor)
         {
-            var endpointDirectory = ConduitIpcPaths.GetEndpointDirectory(
-                ConduitIpcPaths.GetDiscoveryRoots()[0],
-                "editor-" + BridgeIdentifiers.GetPipeName(projectPath)
-            );
+            var player = endpointKind == BridgeEndpointKinds.Player;
+            var endpointDirectory = player
+                ? Path.Combine(projectPath, "endpoints", "player")
+                : ConduitIpcPaths.GetEndpointDirectory(ConduitIpcPaths.GetDiscoveryRoots()[0], "editor-" + BridgeIdentifiers.GetPipeName(projectPath));
             try
             {
                 Directory.Delete(endpointDirectory, recursive: true);
@@ -133,6 +133,13 @@ public sealed partial class UnityBridgeClientTests
             catch { }
 
             Directory.CreateDirectory(Path.Combine(endpointDirectory, "clients"));
+            if (player)
+                File.WriteAllText(Path.Combine(endpointDirectory, "endpoint.json"), JsonSerializer.Serialize(
+                    new BridgeEndpointDescriptor
+                    {
+                        EndpointKind = endpointKind, Transport = BridgeTransportKinds.Fifo, ProcessId = editorProcessId,
+                        SessionInstanceId = "fake-bridge", LastSeenUtc = DateTimeOffset.UtcNow.ToString("O"),
+                    }, ConduitJsonContext.Default.BridgeEndpointDescriptor));
             return Task.FromResult(
                 new FakeFifoBridge(
                     projectPath,
@@ -154,6 +161,7 @@ public sealed partial class UnityBridgeClientTests
 
         async Task RunAsync()
         {
+            List<Task> clients = [];
             try
             {
                 while (!cts.IsCancellationRequested)
@@ -179,7 +187,7 @@ public sealed partial class UnityBridgeClientTests
                             continue;
                         }
 
-                        await HandleClientAsync(clientDirectory);
+                        clients.Add(HandleClientAsync(clientDirectory));
                     }
 
                     await Task.Delay(10, cts.Token);
@@ -188,6 +196,11 @@ public sealed partial class UnityBridgeClientTests
             catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
             catch (Exception exception) when (cts.IsCancellationRequested
                 && exception is IOException or ObjectDisposedException) { }
+            finally
+            {
+                try { await Task.WhenAll(clients); }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+            }
         }
 
         async Task HandleClientAsync(string clientDirectory)
@@ -326,7 +339,7 @@ public sealed partial class UnityBridgeClientTests
                     {
                         await WritePayloadAsync(output, commandStarted, cts.Token);
                         this.commandStarted.TrySetResult();
-                        if (holdCommand)
+                        if (holdCommand && currentCommand == 1)
                             await releaseFirstCommand.Task.WaitAsync(cts.Token);
                         await WritePayloadAsync(output, commandResult, cts.Token);
                     }
@@ -380,7 +393,7 @@ public sealed partial class UnityBridgeClientTests
             }
             finally
             {
-                Directory.Delete(endpointDirectory, recursive: true);
+                Directory.Delete(endpointKind == BridgeEndpointKinds.Player ? projectPath : endpointDirectory, recursive: true);
                 cts.Dispose();
             }
         }

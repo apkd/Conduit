@@ -40,6 +40,9 @@ namespace Conduit
         static readonly string sessionInstanceId = Guid.NewGuid().ToString("N");
 
         internal static bool HasIncomingMessages => Volatile.Read(ref inboundMessageCount) > 0;
+        internal static bool IsClientConnected(int clientId) => clientSessions.ContainsKey(clientId);
+
+        internal static bool HasConnectedClients => !clientSessions.IsEmpty;
 
         internal static void EnsureStarted()
         {

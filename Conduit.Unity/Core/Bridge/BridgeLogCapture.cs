@@ -14,13 +14,13 @@ namespace Conduit
         string? lastStack;
         LogType lastType;
         int lastIndex = -1;
-        bool hooked = true;
+        readonly IDisposable capture;
 
-        public BridgeLogCapture() => BridgeLogs.StartCapture(Record);
+        public BridgeLogCapture(bool scoped = false) => capture = BridgeLogs.StartCapture(Record, scoped);
 
         public string Drain()
         {
-            Stop();
+            capture.Dispose();
             lock (gate)
             {
                 if (entries == null)
@@ -40,17 +40,9 @@ namespace Conduit
 
         public void Dispose()
         {
-            Stop();
+            capture.Dispose();
             lock (gate)
                 Release();
-        }
-
-        void Stop()
-        {
-            if (!hooked)
-                return;
-            BridgeLogs.StopCapture(Record);
-            hooked = false;
         }
 
         void Record(string message, string stack, LogType type)

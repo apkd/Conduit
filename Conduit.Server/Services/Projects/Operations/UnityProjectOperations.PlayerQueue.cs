@@ -1,111 +1,28 @@
 using System;
-using Microsoft.Extensions.Logging;
 using CT = System.Threading.CancellationToken;
 
 namespace Conduit;
 
 public sealed partial class UnityProjectOperations
 {
-    ProjectCommandQueue GetOrCreatePlayerQueue(string playerTarget)
-    {
-        if (queues.TryGetValue(playerTarget, out var queue))
-            return queue;
-
-        lock (queueCreationGate)
-        {
-            if (queues.TryGetValue(playerTarget, out queue))
-                return queue;
-
-            queue = new(
-                loggerFactory.CreateLogger<ProjectCommandQueue>(),
-                ExecuteQueuedPlayerCommandAsync,
-                applicationLifetime.ApplicationStopping
-            );
-            queues[playerTarget] = queue;
-            return queue;
-        }
-    }
-
-    async Task<ToolExecutionResult> EnqueuePlayerAsync(
-        string playerTarget,
+    async Task<ToolExecutionResult> ExecutePlayerCommandAsync(
+        QueuedProjectCommand queuedCommand,
+        string requestId,
         BridgeCommand command,
         CT ct)
     {
-        var selector = PlayerSelector.TryParse(playerTarget, out var parsedSelector)
-            ? parsedSelector
-            : throw new InvalidOperationException($"Player target '{playerTarget}' is invalid.");
-        command.IncludeBackgroundLogs = true;
-        var resolution = await playerDiscovery.ResolveAsync(selector, ct);
-        if (resolution.Endpoint is null)
-            return new()
-            {
-                Outcome = ToolOutcome.NotConnected,
-                Diagnostic = resolution.Diagnostic,
-            };
-
-        var session = playerSessions.GetOrAdd(playerTarget, static target => new(target));
-        var queue = GetOrCreatePlayerQueue(playerTarget);
-        var commandTimeout = UnityToolTimeouts.ForCommand(
-            BridgeCommandKinds.Parse(command.CommandType)
+        var kind = BridgeCommandKinds.Parse(command.CommandType);
+        var timeout = UnityToolTimeouts.ForCommand(kind);
+        var execution = await bridgeClient.ExecuteCommandAsync(
+            queuedCommand.Session.ProjectPath, requestId, command, timeout, processIdHint: null, ct,
+            queuedCommand.RequestCancellation,
+            admitted: queuedCommand.Started
         );
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(commandTimeout);
-        var result = await queue.EnqueueAsync(
-            new(session, command, timeoutCts.Token),
-            timeoutCts.Token
-        );
-        return !ct.IsCancellationRequested
-               && timeoutCts.IsCancellationRequested
-               && result.Outcome == ToolOutcome.Cancelled
-            ? ToolExecutionResult.Timeout(
-                commandTimeout,
-                $"Unity did not start or finish '{command.CommandType}' within {commandTimeout}."
-            )
-            : result;
-    }
-
-    async Task<ToolExecutionResult> ExecuteQueuedPlayerCommandAsync(
-        QueuedProjectCommand queuedCommand,
-        CT ct)
-    {
-        var context = queuedCommand.Session.StartCommand(queuedCommand.Command);
-        var timeout = UnityToolTimeouts.ForCommand(
-            BridgeCommandKinds.Parse(queuedCommand.Command.CommandType)
-        );
-        var reachable = false;
-        try
-        {
-            var execution = await bridgeClient.ExecuteCommandAsync(
-                queuedCommand.Session.ProjectPath,
-                context.RequestId,
-                queuedCommand.Command,
-                timeout,
-                processIdHint: null,
-                ct,
-                queuedCommand.RequestCancellation
-            );
-            reachable = execution.Handshake is { IsPlayer: true }
-                        && execution.FailureKind != BridgeRuntimeFailureKind.ProcessExited;
-            var result = execution.Result
-                         ?? ToToolExecutionResult(
-                             queuedCommand.Session.ProjectPath,
-                             queuedCommand.Command.CommandType,
-                             execution,
-                             timeout
-                         );
-            result = MaterializePlayerArtifacts(
-                queuedCommand.Command.CommandType,
-                result,
-                execution.Artifacts
-            );
-            return queuedCommand.Command.CommandType == BridgeCommandTypes.Restart
-                ? await CompletePlayerRestartAsync(result, ct)
-                : result;
-        }
-        finally
-        {
-            queuedCommand.Session.FinishCommand(context.RequestId, reachable);
-        }
+        queuedCommand.Session.MarkReachable(execution.Handshake is { IsPlayer: true }
+                                            && execution.FailureKind != BridgeRuntimeFailureKind.ProcessExited);
+        var result = execution.Result ?? ToToolExecutionResult(queuedCommand.Session.ProjectPath, command.CommandType, execution, timeout);
+        result = MaterializePlayerArtifacts(command.CommandType, result, execution.Artifacts);
+        return command.CommandType == BridgeCommandTypes.Restart ? await CompletePlayerRestartAsync(result, ct) : result;
     }
 
     static ToolExecutionResult MaterializePlayerArtifacts(

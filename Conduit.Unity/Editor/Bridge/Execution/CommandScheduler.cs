@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,19 +12,37 @@ namespace Conduit
         // connection callbacks may arrive outside editor update; mutable scheduler state stays pump-owned
         readonly ConcurrentQueue<SchedulerEvent> pendingEvents = new();
         readonly ConcurrentQueue<Action> pendingMainThreadActions = new();
-        readonly List<PendingOperationState> queuedOperations = new();
+        readonly EditorCommandSchedule schedule = new();
+        readonly ConcurrentDictionary<string, SnippetCancellation> snippetCancellations = new();
+        readonly Func<int, string, string?, Task<bool>> sendStarted;
+        readonly Func<int, string, BridgeCommandResult, string?, Task<bool>> sendResult;
+        readonly Func<PendingOperationState, CancellationToken, Task<BridgeCommandResult>> executeSnippet;
+        readonly Func<int, bool> isClientConnected;
         readonly ToolLogCapture logCapture = new();
         readonly EditorModeTransition editorModeTransition;
         readonly AssetImportMonitor assetImportMonitor;
         readonly UnityTestRunMonitor testRunMonitor;
         // connection liveness checks need lock-free reads without touching mutable operation objects
         ClientWorkSnapshot snapshot = ClientWorkSnapshot.Empty;
-        PendingOperationState? activeOperation;
-        PersistedPendingResultState? pendingResult;
+        PendingOperationState? activeOperation => schedule.Exclusive;
+        EditorResultCache pendingResults = new();
         int pumpRequested;
+        bool reloading;
 
         internal CommandScheduler()
+            : this(ConduitConnection.TrySendCommandStartedAsync, ConduitConnection.TrySendResultAsync,
+                ExecuteCodeTool.ExecuteAsync, ConduitConnection.IsClientConnected) { }
+
+        internal CommandScheduler(
+            Func<int, string, string?, Task<bool>> sendStarted,
+            Func<int, string, BridgeCommandResult, string?, Task<bool>> sendResult,
+            Func<PendingOperationState, CancellationToken, Task<BridgeCommandResult>> executeSnippet,
+            Func<int, bool> isClientConnected)
         {
+            this.sendStarted = sendStarted;
+            this.sendResult = sendResult;
+            this.executeSnippet = executeSnippet;
+            this.isClientConnected = isClientConnected;
             editorModeTransition = new(CompleteCurrentAsync);
             assetImportMonitor = new(CompleteCurrentAsync);
             testRunMonitor = new(logCapture, CompleteCurrentAsync, CheckpointTestCompletion);
@@ -38,10 +55,17 @@ namespace Conduit
 
         internal void Initialize()
         {
+            RestorePendingResults();
             testRunMonitor.EnsureCallbacksRegistered();
             // Unity can finish a test run after domain reload before the client reconnects
             if (OperationPersistence.RestoreActiveOperation() is { TestRunGuid: { Length: > 0 } } testRun)
                 RestoreSession(testRun);
+        }
+
+        internal void RestorePendingResults()
+        {
+            pendingResults = OperationPersistence.TakePendingResults();
+            UpdateSnapshot();
         }
 
         internal bool IsTestRunnerActive() => testRunMonitor.IsAnyTestRunActive();
@@ -66,6 +90,26 @@ namespace Conduit
             Volatile.Write(ref pumpRequested, 1);
         }
 
+        internal bool AcceptIncomingSnippet(int clientId, BridgeMessage message)
+        {
+            var id = message.request_id!;
+            var cancellation = message.command?.command_type == BridgeCommandTypes.ExecuteCode
+                ? snippetCancellations.GetOrAdd(id, _ => new(clientId))
+                : snippetCancellations.TryGetValue(id, out var existing) ? existing : null;
+            if (cancellation == null)
+                return true;
+
+            if (message.message_type == BridgeMessageTypes.CancelCommand)
+                return cancellation.Request(clientId);
+            if (message.command != null && message.command.command_type != BridgeCommandTypes.ExecuteCode
+                || !cancellation.TryAttach(clientId, isClientConnected))
+            {
+                _ = sendResult(clientId, id, BridgeCommandResult.Error("Snippet request belongs to another live connection."), BridgeCommandTypes.ExecuteCode);
+                return false;
+            }
+            return true;
+        }
+
         internal void EnqueueClientDisconnected(int clientId)
         {
             pendingEvents.Enqueue(SchedulerEvent.Disconnected(clientId));
@@ -74,7 +118,7 @@ namespace Conduit
 
         internal void Pump()
         {
-            if (Volatile.Read(ref pumpRequested) == 0)
+            if (reloading || Volatile.Read(ref pumpRequested) == 0)
                 return;
             if (Interlocked.Exchange(ref pumpRequested, 0) == 0)
                 return;
@@ -88,43 +132,32 @@ namespace Conduit
             PumpQueuedCommands();
         }
 
-        internal async Task CompleteCurrentAsync(BridgeCommandResult result)
+        Task CompleteCurrentAsync(BridgeCommandResult result)
         {
             var operation = activeOperation;
             if (operation == null)
-                return;
+                return Task.CompletedTask;
 
             FinishOperation(operation, result);
-            // persist before yielding to IPC so a reload cannot erase a completed result
-            PersistPendingResult(operation.RequestID, operation.CommandType, result);
-            if (await ConduitConnection.TrySendResultAsync(
-                    operation.ClientID,
-                    operation.RequestID,
-                    result,
-                    operation.CommandType
-                ))
-                EnqueueMainThreadAction(
-                    () => ClearPendingResult(operation.RequestID, operation.CommandType)
-                );
+            return PublishResultAsync(operation, result);
         }
 
         internal void PrepareForAssemblyReload()
         {
-            var operation = activeOperation;
-            if (operation == null || OperationPersistence.CanRestore(operation.Kind))
-                return;
-
-            var diagnostic = ConduitToolRunner.BuildAssemblyReloadInterruptionDiagnostic(
-                operation.CommandType
-            );
-            var result = new BridgeCommandResult
+            reloading = true;
+            for (var index = schedule.Operations.Count - 1; index >= 0; index--)
             {
-                outcome = ToolOutcome.Exception,
-                diagnostic = diagnostic,
-            };
-            FinishOperation(operation, result);
-            PersistPendingResult(operation.RequestID, operation.CommandType, result);
-            ConduitDiagnostics.Warn(diagnostic);
+                var operation = schedule.Operations[index];
+                if (operation == activeOperation && OperationPersistence.CanRestore(operation.Kind))
+                    continue;
+
+                var diagnostic = ConduitToolRunner.BuildAssemblyReloadInterruptionDiagnostic(operation.CommandType);
+                var result = BridgeCommandResult.Error(diagnostic);
+                FinishOperation(operation, result);
+                RememberResult(operation, result);
+                ConduitDiagnostics.Warn(diagnostic);
+            }
+            OperationPersistence.SavePendingResults(pendingResults);
         }
 
         readonly struct SchedulerEvent

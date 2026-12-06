@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Text.Json;
-using System.Threading;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using CT = System.Threading.CancellationToken;
@@ -40,13 +38,7 @@ public sealed partial class UnityProjectOperations(
 
     readonly ILogger<UnityProjectOperations> logger = loggerFactory.CreateLogger<UnityProjectOperations>();
 
-    readonly ConcurrentDictionary<string, ProjectCommandQueue> queues
-        = new(StringComparer.OrdinalIgnoreCase);
-
-    readonly Lock queueCreationGate = new();
-
-    readonly ConcurrentDictionary<string, ProjectSession> playerSessions
-        = new(StringComparer.Ordinal);
+    readonly ProjectCommandQueues queues = new();
 
     readonly ProjectSingleFlight<ToolExecutionResult> restartOperations = new();
     readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout
@@ -83,7 +75,7 @@ public sealed partial class UnityProjectOperations(
             input = JsonSerializer.Serialize(editorArguments?.ToArray() ?? [], ConduitJsonContext.Default.StringArray)
                   + JsonSerializer.Serialize(variables ?? [], ConduitJsonContext.Default.StringArray);
         }
-        return clientWaits.RunAsync(new(target, BridgeCommandTypes.Restart, input), Start,
+        return clientWaits.RunAsync(new(target, BridgeCommandTypes.Restart, input), token => Task.Run(() => Start(token)),
             () => processController.DescribeRestart(target, includeTail: true)
                   ?? EditorLogProgress.Report(target, "Restarting", environmentInspector.GetRestartLogPath(target)),
             ct, retry: result => result.Outcome == ToolOutcome.Timeout);

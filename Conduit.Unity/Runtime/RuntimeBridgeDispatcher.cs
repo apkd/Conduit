@@ -1,56 +1,91 @@
 #nullable enable
 
 using System;
-using System.Collections.Concurrent;
-using System.IO;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Conduit.Runtime
 {
-    static class RuntimeBridgeDispatcher
+    // Readers admit and cancel requests; only the Unity pump starts their code.
+    sealed class RuntimeBridgeDispatcher
     {
-        static readonly ConcurrentQueue<RuntimeRequest> requests = new();
-        static bool executing;
-        static int requestCount;
+        readonly LinkedList<Request> queued = new();
+        readonly LinkedList<Request> probes = new();
+        readonly Func<BridgeCommand, CancellationToken, Task<BridgeCommandResult>> execute;
+        int running;
+        bool exclusive;
 
-        internal static void Enqueue(
-            RuntimeBridgeSession session,
-            string requestId,
-            BridgeCommand command)
+        internal RuntimeBridgeDispatcher(Func<BridgeCommand, CancellationToken, Task<BridgeCommandResult>> execute)
+            => this.execute = execute;
+
+        internal void Enqueue(Request request)
         {
-            requests.Enqueue(new(session, requestId, command));
-            Interlocked.Increment(ref requestCount);
+            lock (queued)
+                (request.Kind == BridgeCommandKind.Status ? probes : queued).AddLast(request.Node);
         }
 
-        internal static void Pump()
+        internal void Cancel(Request request)
         {
-            if (Volatile.Read(ref executing)
-                || Volatile.Read(ref requestCount) == 0
-                || !requests.TryDequeue(out var request))
-                return;
-
-            Interlocked.Decrement(ref requestCount);
-            Volatile.Write(ref executing, true);
-            ExecuteAsync(request);
+            LinkedList<Request>? queue;
+            lock (queued)
+            {
+                queue = request.Node.List;
+                queue?.Remove(request.Node);
+            }
+            if (queue != null)
+                _ = request.Session.CompleteAsync(request, BridgeCommandResult.RequestCancelled());
+            else
+                request.Cancellation.Request();
         }
 
-        static async void ExecuteAsync(RuntimeRequest request)
+        internal void Pump()
         {
-            var ct = request.Session.Begin(request.RequestId);
+            while (TakeNext() is { } request)
+                _ = ExecuteAsync(request);
+        }
+
+        Request? TakeNext()
+        {
+            lock (queued)
+            {
+                for (var probe = probes.First; probe != null; probe = probe.Next)
+                {
+                    if (!probe.Value.Acknowledged)
+                        continue;
+                    probes.Remove(probe);
+                    return probe.Value;
+                }
+
+                if (exclusive || queued.First is not { Value: var request } || !request.Acknowledged)
+                    return null;
+                var shared = BridgeCommandKinds.CanRunAlongsideSnippets(request.Kind);
+                if (!shared && running != 0)
+                    return null;
+
+                queued.RemoveFirst();
+                running++;
+                exclusive = !shared;
+                return request;
+            }
+        }
+
+        async Task ExecuteAsync(Request request)
+        {
             var backgroundLogs = request.Command.include_background_logs ? BridgeLogs.TakeBackground() : null;
+            using var logs = new BridgeLogCapture(
+                scoped: request.Kind == BridgeCommandKind.Status || BridgeCommandKinds.CanRunAlongsideSnippets(request.Kind)
+            );
             BridgeCommandResult result;
             try
             {
-                result = await RuntimeToolDispatcher.ExecuteAsync(request.Command, ct);
+                result = request.Cancellation.IsRequested
+                    ? BridgeCommandResult.RequestCancelled()
+                    : await execute(request.Command, request.Cancellation.Token);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (request.Cancellation.IsRequested)
             {
-                result = new()
-                {
-                    outcome = ToolOutcome.Cancelled,
-                    diagnostic = "The request was cancelled.",
-                };
+                result = BridgeCommandResult.RequestCancelled();
             }
             catch (Exception exception)
             {
@@ -59,33 +94,35 @@ namespace Conduit.Runtime
                 );
             }
 
-            result.background_logs = backgroundLogs;
-            request.Session.Complete(request.RequestId);
-            Volatile.Write(ref executing, false); // a closing one-command FIFO must not hold the player command queue
-            try
+            // A closing one-command FIFO must not hold the next command behind its final write.
+            if (request.Kind != BridgeCommandKind.Status)
             {
-                await request.Session.SendAsync(
-                    BridgeMessage.CreateCommandResult(request.RequestId, result)
-                );
+                running--;
+                exclusive = false;
             }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
+            result.background_logs = backgroundLogs;
+            result.logs = logs.Drain();
+            await request.Session.CompleteAsync(request, result);
         }
 
-        readonly struct RuntimeRequest
+        internal sealed class Request
         {
-            internal RuntimeRequest(
-                RuntimeBridgeSession session,
-                string requestId,
-                BridgeCommand command)
-            {
-                Session = session;
-                RequestId = requestId;
-                Command = command;
-            }
+            internal readonly RequestCancellation Cancellation = new();
+            internal readonly LinkedListNode<Request> Node;
+            internal readonly RuntimeBridgeSession Session;
+            internal readonly string Id;
+            internal readonly BridgeCommand Command;
+            internal readonly BridgeCommandKind Kind;
+            internal volatile bool Acknowledged;
 
-            internal RuntimeBridgeSession Session { get; }
-            internal string RequestId { get; }
-            internal BridgeCommand Command { get; }
+            internal Request(RuntimeBridgeSession session, string id, BridgeCommand command)
+            {
+                Node = new(this);
+                Session = session;
+                Id = id;
+                Command = command;
+                Kind = BridgeCommandKinds.Parse(command.command_type);
+            }
         }
     }
 }

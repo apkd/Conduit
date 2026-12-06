@@ -22,6 +22,8 @@ namespace Conduit
         internal string? BackgroundLogs;
         internal int ClientID;
         internal bool IsAcknowledged;
+        internal SnippetCancellation? Cancellation;
+        internal ToolLogCapture? SnippetLogs;
         // build-target and define changes reload the domain; retain the original value for the final confirmation.
         internal string? ProjectSettingPrevious;
         // session state preserves this timestamp across play-mode and compilation domain reloads.

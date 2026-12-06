@@ -20,18 +20,42 @@ public sealed partial class UnityBridgeClientTests
         await using var bridge = await FakeFifoBridge.StartAsync(
             path, int.MaxValue, endpointKind: player ? BridgeEndpointKinds.Player : BridgeEndpointKinds.Editor
         );
-        var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+        var client = new UnityBridgeClient(new(TimeProvider.System, () => [path]), NullLogger<UnityBridgeClient>.Instance);
+        var target = player ? PlayerSelector.Format(int.MaxValue) : path;
         var first = await client.ExecuteCommandAsync(
-            path, BridgeIdentifiers.CreateRequestId(), new() { CommandType = command }, TestTimeout, null, ct
+            target, BridgeIdentifiers.CreateRequestId(), new() { CommandType = command }, TestTimeout, null, ct
         );
         await Assert.That(first.Result?.Outcome).IsEqualTo(ToolOutcome.Success);
-        await Assert.That(client.TryGetLiveHandshake(path, out _)).IsEqualTo(!isolated);
+        await Assert.That(client.TryGetLiveHandshake(target, out _)).IsEqualTo(!isolated);
 
         var second = await client.ExecuteCommandAsync(
-            path, BridgeIdentifiers.CreateRequestId(), new() { CommandType = BridgeCommandTypes.Status }, TestTimeout, null, ct
+            target, BridgeIdentifiers.CreateRequestId(), new() { CommandType = BridgeCommandTypes.Status }, TestTimeout, null, ct
         );
         await Assert.That(second.Result?.Outcome).IsEqualTo(ToolOutcome.Success);
         await Assert.That(bridge.ConnectionCount).IsEqualTo(isolated ? 2 : 1);
+    }
+
+    [Test]
+    public async Task PlayerCompilerTrafficDoesNotInterruptAnActiveSnippet(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var root = $"/tmp/conduit-player-concurrency-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(root, int.MaxValue, holdCommand: true, endpointKind: BridgeEndpointKinds.Player);
+        var target = PlayerSelector.Format(int.MaxValue);
+        var client = new UnityBridgeClient(new(TimeProvider.System, () => [root]), NullLogger<UnityBridgeClient>.Instance);
+        var active = RunAsync(BridgeCommandTypes.ExecuteCode);
+        await bridge.CommandStarted.WaitAsync(ct);
+        var references = await RunAsync(BridgeCommandTypes.CompilationReferences);
+        await Assert.That(references.Result?.Outcome).IsEqualTo(ToolOutcome.Success);
+        await Assert.That(active.IsCompleted).IsFalse();
+        await Assert.That(client.TryGetLiveHandshake(target, out _)).IsTrue();
+        bridge.ReleaseFirstCommand();
+        await Assert.That((await active).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
+
+        Task<BridgeClientResult> RunAsync(string kind) => client.ExecuteCommandAsync(target, BridgeIdentifiers.CreateRequestId(),
+            new() { CommandType = kind }, TestTimeout, null, ct);
     }
 
     [Test]

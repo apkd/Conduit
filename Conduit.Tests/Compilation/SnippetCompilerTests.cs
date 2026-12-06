@@ -166,7 +166,7 @@ public sealed class SnippetCompilerTests
         var execute = System.Reflection.Assembly.Load(output.AssemblyBytes!)
             .GetType(SnippetSourceBuilder.Namespace + ".TestHost")!
             .GetMethod("Execute")!;
-        var getDisposed = (Func<int>)execute.Invoke(null, null)!;
+        var getDisposed = (Func<int>)execute.Invoke(null, [CancellationToken.None])!;
         await Assert.That(getDisposed()).IsEqualTo(expectedDisposals);
     }
 
@@ -194,7 +194,7 @@ public sealed class SnippetCompilerTests
         var execute = System.Reflection.Assembly.Load(output.AssemblyBytes!)
             .GetType(SnippetSourceBuilder.Namespace + ".TestHost")!
             .GetMethod("Execute")!;
-        await Assert.That(execute.Invoke(null, null)).IsEqualTo(1);
+        await Assert.That(execute.Invoke(null, [CancellationToken.None])).IsEqualTo(1);
     }
 
     [Test]

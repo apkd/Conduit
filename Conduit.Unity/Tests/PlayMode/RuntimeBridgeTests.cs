@@ -400,6 +400,50 @@ public sealed class RuntimeBridgeTests
     }
 
     [Test]
+    public async Task OverlappingLogCapturesFollowAwaitsButDoNotClaimAmbientOrDetachedLogs()
+    {
+        var resume = new TaskCompletionSource<bool>();
+        var releaseDetached = new TaskCompletionSource<bool>();
+        var first = CaptureAsync("first snippet");
+        var second = CaptureAsync("second snippet");
+        Debug.Log("ambient during overlap");
+        resume.SetResult(true);
+        var captures = await Task.WhenAll(first, second);
+
+        using var later = new BridgeLogCapture();
+        releaseDetached.SetResult(true);
+        foreach (var (_, detached) in captures)
+            await detached;
+        var laterLogs = later.Drain();
+        for (var index = 0; index < captures.Length; index++)
+        {
+            var mine = index == 0 ? "first snippet" : "second snippet";
+            var other = index == 0 ? "second snippet" : "first snippet";
+            var (logs, _) = captures[index];
+            Assert.That(logs, Does.Contain(mine + " begins").And.Contain(mine + " worker").And.Contain(mine + " ends"));
+            Assert.That(logs, Does.Not.Contain(other).And.Not.Contain("ambient during overlap"));
+        }
+        Assert.That(laterLogs, Does.Not.Contain("detached snippet"));
+
+        async Task<(string Logs, Task Detached)> CaptureAsync(string name)
+        {
+            using var capture = new BridgeLogCapture(scoped: true);
+            Debug.Log(name + " begins");
+            var detached = DetachedAsync();
+            await resume.Task;
+            await Task.Run(() => Debug.Log(name + " worker"));
+            Debug.Log(name + " ends");
+            return (capture.Drain(), detached);
+        }
+
+        async Task DetachedAsync()
+        {
+            await releaseDetached.Task;
+            Debug.Log("detached snippet");
+        }
+    }
+
+    [Test]
     public void SharedReflectionReportPreservesPlayerFunctionPointerSignatures()
     {
         var result = ReflectionTool.Reflect(

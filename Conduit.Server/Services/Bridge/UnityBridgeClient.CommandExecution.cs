@@ -47,15 +47,20 @@ public sealed partial class UnityBridgeClient
         BridgeCommand command,
         CancellationToken commandCancellation,
         CancellationToken ct,
-        bool waitForCompletion
+        bool waitForCompletion,
+        TaskCompletionSource? admitted,
+        bool resumeOnly
     )
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
+        // A caller can stop waiting, but an admitted run owns its barrier until the peer settles it.
+        using var lifetime = admitted is not null || waitForCompletion
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
         using var cancellationMonitorCts = commandCancellation.CanBeCanceled
             ? new CancellationTokenSource()
             : null;
-        var effectiveToken = timeoutCts.Token;
+        var resultToken = lifetime?.Token ?? timeoutCts.Token;
         var commandSent = false;
         var cancellationTask = Task.CompletedTask;
         Task<BridgeClientResult?>? processExitTask = null;
@@ -63,8 +68,9 @@ public sealed partial class UnityBridgeClient
 
         try
         {
-            if (await connection.SendCommandAsync(requestId, command, effectiveToken) is { } sendFailure)
-                return sendFailure;
+            if (await connection.SendCommandAsync(requestId, command, timeoutCts.Token, resumeOnly,
+                    cancelBeforeSend: !resumeOnly && admitted is not null ? commandCancellation : default) is { } notSent)
+                return notSent;
 
             commandSent = true;
             pending.MarkSent();
@@ -80,10 +86,10 @@ public sealed partial class UnityBridgeClient
                 handshake,
                 commandType,
                 commandSent,
-                effectiveToken
+                resultToken
             );
 
-            var startWaitTask = connection.WaitForCommandStartedAsync(pending, effectiveToken, ct);
+            var startWaitTask = connection.WaitForCommandStartedAsync(pending, admitted is null ? timeoutCts.Token : resultToken, ct);
             if (processExitTask is not null)
             {
                 var completedStartTask = await Task.WhenAny(startWaitTask, processExitTask);
@@ -95,12 +101,11 @@ public sealed partial class UnityBridgeClient
             if (startOutcome.Failure is { } startFailure)
                 return await PreferProcessExitAsync(startFailure, processExitTask);
 
+            admitted?.TrySetResult();
             if (startOutcome.FinalResult is { } earlyResult)
                 return earlyResult;
 
-            if (waitForCompletion)
-                timeoutCts.CancelAfter(Timeout.InfiniteTimeSpan); // Unity acknowledged the run; await its result, disconnect or exit
-            var waitForResultTask = connection.WaitForResultAsync(pending, timeout, effectiveToken, ct);
+            var waitForResultTask = connection.WaitForResultAsync(pending, timeout, resultToken, ct);
             if (processExitTask is not null)
             {
                 var completedTask = await Task.WhenAny((Task)waitForResultTask, processExitTask);
@@ -130,6 +135,7 @@ public sealed partial class UnityBridgeClient
         {
             connection.RemoveRequest(requestId, pending);
             timeoutCts.Cancel();
+            lifetime?.Cancel();
             if (cancellationMonitorCts is not null
                 && !commandCancellation.IsCancellationRequested)
                 cancellationMonitorCts.Cancel();

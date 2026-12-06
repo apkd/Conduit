@@ -15,8 +15,8 @@ namespace Conduit
             {
                 BridgeMessageTypes.Hello          => JsonUtility.ToJson(new BridgeHelloEnvelope(message)),
                 BridgeMessageTypes.Command        => JsonUtility.ToJson(new BridgeCommandEnvelope(message)),
-                BridgeMessageTypes.CancelCommand  => JsonUtility.ToJson(new BridgeCommandStartedEnvelope(message)),
-                BridgeMessageTypes.CommandStarted => JsonUtility.ToJson(new BridgeCommandStartedEnvelope(message)),
+                BridgeMessageTypes.ResumeCommand or BridgeMessageTypes.CancelCommand or BridgeMessageTypes.CommandStarted
+                    => JsonUtility.ToJson(new RequestIdEnvelope(message)),
                 BridgeMessageTypes.CommandResult  => JsonUtility.ToJson(new BridgeCommandResultEnvelope(message)),
                 _                                 => JsonUtility.ToJson(message),
             };
@@ -43,6 +43,7 @@ namespace Conduit
                         message.project = null;
                         message.result = null;
                         return message;
+                    case BridgeMessageTypes.ResumeCommand:
                     case BridgeMessageTypes.CancelCommand:
                     case BridgeMessageTypes.CommandStarted:
                         message.project = null;
@@ -96,13 +97,13 @@ namespace Conduit
         }
 
         [Serializable]
-        sealed class BridgeCommandStartedEnvelope
+        sealed class RequestIdEnvelope
         {
             public int protocol_version = BridgeContract.Version;
             public string message_type = string.Empty;
             public string request_id = string.Empty;
 
-            public BridgeCommandStartedEnvelope(BridgeMessage message)
+            public RequestIdEnvelope(BridgeMessage message)
             {
                 protocol_version = message.protocol_version;
                 message_type = message.message_type;

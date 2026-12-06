@@ -9,6 +9,35 @@ namespace Conduit;
 public sealed partial class UnityBridgeClientTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AStatusTimeoutDoesNotDisconnectAnUnrelatedSnippet(bool statusStarted, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = $"/tmp/conduit-request-timeout-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue, holdCommand: true);
+        var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+        await client.ProbeAsync(project, null, TestTimeout, ct);
+        var first = statusStarted ? Status() : Snippet();
+        await bridge.CommandStarted.WaitAsync(ct);
+        var second = statusStarted ? Snippet() : Status();
+        var snippet = statusStarted ? second : first;
+        var status = await (statusStarted ? first : second);
+        await Assert.That(status.FailureKind).IsEqualTo(statusStarted ? BridgeRuntimeFailureKind.ResultTimedOut : BridgeRuntimeFailureKind.StartAckTimedOut);
+        await Assert.That(snippet.IsCompleted).IsFalse();
+        bridge.ReleaseFirstCommand();
+        await Assert.That((await snippet).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
+        await Assert.That(bridge.ConnectionCount).IsEqualTo(1);
+
+        Task<BridgeClientResult> Status() => client.ExecuteCommandAsync(project, "status", new() { CommandType = BridgeCommandTypes.Status },
+            TimeSpan.FromSeconds(2), null, ct);
+        Task<BridgeClientResult> Snippet() => client.ExecuteCommandAsync(project, "snippet", new() { CommandType = BridgeCommandTypes.ExecuteCode },
+            TestTimeout, null, ct);
+    }
+
+    [Test]
     public async Task BridgeCommandSerializesToolUsageIntent(CancellationToken ct)
     {
         var payload = BridgeProtocol.Serialize(

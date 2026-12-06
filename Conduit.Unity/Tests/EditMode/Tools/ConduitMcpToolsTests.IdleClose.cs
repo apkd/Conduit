@@ -252,9 +252,13 @@ public sealed partial class ConduitMcpToolsTests
     public void IdleClose_OutstandingWorkIncludesQueuedAndDisconnectedCommands()
     {
         Assert.That(ClientWorkSnapshot.Empty.HasOutstandingWork, Is.False);
-        Assert.That(ClientWorkSnapshot.Create(new() { ClientID = 0 }, new(), false).HasOutstandingWork, Is.True);
-        Assert.That(ClientWorkSnapshot.Create(null, new() { new() { ClientID = 1 } }, false).HasOutstandingWork, Is.True);
-        Assert.That(ClientWorkSnapshot.Create(null, new(), true).HasOutstandingWork, Is.True);
+        var schedule = new EditorCommandSchedule();
+        Assert.That(new ClientWorkSnapshot(schedule, DateTime.MaxValue.Ticks).HasOutstandingWork, Is.True);
+        var operation = new PendingOperationState { ClientID = 1 };
+        schedule.Enqueue(operation);
+        Assert.That(new ClientWorkSnapshot(schedule, 0).HasOutstandingWork, Is.True);
+        operation.ClientID = 0;
+        Assert.That(new ClientWorkSnapshot(schedule, 0).HasOutstandingWork, Is.True);
     }
 }
 

@@ -44,7 +44,7 @@ static class SnippetSourceBuilder
             builder.Append(returnsValue ? "object" : "void");
         if (async && returnsValue)
             builder.Append("<object>");
-        builder.AppendLine(" Execute()");
+        builder.AppendLine(" Execute(global::System.Threading.CancellationToken ct)");
         builder.AppendLine("{");
         AppendChunk(builder, parsed.Body, sourceFileName);
         if (returnsValue)

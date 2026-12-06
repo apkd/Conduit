@@ -61,6 +61,11 @@ namespace Conduit
                 or BridgeCommandKind.ProfilerBrowse;
 
         public static bool SupportsCancellation(BridgeCommandKind commandKind)
-            => IsTest(commandKind) || commandKind == BridgeCommandKind.Record;
+            => IsTest(commandKind) || commandKind is BridgeCommandKind.Record or BridgeCommandKind.ExecuteCode;
+
+        // Even a cached snippet asks its target for compiler metadata before admission.
+        public static bool CanRunAlongsideSnippets(BridgeCommandKind commandKind)
+            => commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.CompilationReferences
+                or BridgeCommandKind.AssemblyBlob;
     }
 }

@@ -30,7 +30,7 @@ namespace Conduit.Runtime
         {
             marker.Begin();
             marker.End();
-            RuntimeBridgeDispatcher.Pump();
+            endpoint?.Pump();
             if (quitAt > 0 && Time.realtimeSinceStartup >= quitAt)
                 Application.Quit();
         }

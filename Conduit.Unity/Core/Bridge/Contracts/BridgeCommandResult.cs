@@ -28,6 +28,9 @@ namespace Conduit
         public static BridgeCommandResult Success(string? value = null)
             => new() { return_value = value };
 
+        public static BridgeCommandResult RequestCancelled()
+            => new() { outcome = ToolOutcome.Cancelled, diagnostic = "The request was cancelled." };
+
         public static BridgeCommandResult Error(string diagnostic)
             => new()
             {

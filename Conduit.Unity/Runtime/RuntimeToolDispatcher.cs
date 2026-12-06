@@ -10,9 +10,7 @@ namespace Conduit.Runtime
         internal static async Task<BridgeCommandResult> ExecuteAsync(
             BridgeCommand command,
             CancellationToken ct)
-        {
-            using var logs = new BridgeLogCapture();
-            var result = command.command_type switch
+            => command.command_type switch
             {
                 BridgeCommandTypes.Status => BridgeCommandResult.Success(RuntimeCommandHandlers.BuildStatus()),
                 BridgeCommandTypes.Help => BridgeCommandResult.Success(RuntimeCommandHandlers.BuildHelp()),
@@ -37,9 +35,5 @@ namespace Conduit.Runtime
                 BridgeCommandTypes.QuitPlayer => RuntimeCommandHandlers.QuitPlayer(),
                 _ => BridgeCommandResult.EditorOnly(command.command_type),
             };
-
-            result.logs = logs.Drain();
-            return result;
-        }
     }
 }

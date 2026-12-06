@@ -6,88 +6,37 @@ namespace Conduit;
 
 public sealed partial class UnityProjectOperations
 {
-    ProjectCommandQueue GetOrCreateEditorQueue(string projectPath)
-    {
-        if (queues.TryGetValue(projectPath, out var queue))
-            return queue;
-
-        lock (queueCreationGate)
-        {
-            if (queues.TryGetValue(projectPath, out queue))
-                return queue;
-
-            queue = new(
-                loggerFactory.CreateLogger<ProjectCommandQueue>(),
-                ExecuteQueuedCommandAsync,
-                applicationLifetime.ApplicationStopping
-            );
-            queues[projectPath] = queue;
-            return queue;
-        }
-    }
-
     async Task<ToolExecutionResult> EnqueueAsync(string projectPath, BridgeCommand command, CT ct)
     {
-        command.TrackUsage = true;
-        command.IncludeBackgroundLogs = true;
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
-        if (PlayerSelector.TryParse(normalizedProjectPath, out _))
-        {
-            if (BridgeCommandKinds.IsProfiler(
-                    BridgeCommandKinds.Parse(command.CommandType)
-                ))
-                return await ExecutePlayerProfilerAsync(
-                    normalizedProjectPath,
-                    command,
-                    ct
-                );
-
-            return await EnqueuePlayerAsync(normalizedProjectPath, command, ct);
-        }
-
-        var session = projectRegistry.GetOrAddProject(normalizedProjectPath);
+        var player = PlayerSelector.TryParse(normalizedProjectPath, out _);
+        var editor = player ? null : projectRegistry.GetOrAddProject(normalizedProjectPath);
         var kind = BridgeCommandKinds.Parse(command.CommandType);
-        bool resumable = clientWaits != null && (BridgeCommandKinds.IsAssetImport(kind)
+        bool resumable = !player && clientWaits != null && (BridgeCommandKinds.IsAssetImport(kind)
             || BridgeCommandKinds.IsTest(kind) && command.Async != true);
         if (!resumable)
-            return await EnqueueEditorAsync(session, command, ct, false);
+        {
+            var timeout = UnityToolTimeouts.ForCommand(kind);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(timeout);
+            var result = await Submit(timeoutCts.Token);
+            return !ct.IsCancellationRequested && timeoutCts.IsCancellationRequested && result.Outcome == ToolOutcome.Cancelled
+                ? ToolExecutionResult.Timeout(timeout, $"Unity did not start or finish '{command.CommandType}' within {timeout}.")
+                : result;
+        }
 
         return await clientWaits!.RunAsync(
-            new(session.ProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
-            token => EnqueueEditorAsync(session, command, token, true), Describe, ct, cancelWork: true);
+            new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
+            Submit, Describe, ct, cancelWork: true);
+
+        Task<ToolExecutionResult> Submit(CT token) => queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
+            () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping));
 
         string Describe()
         {
-            var (running, path) = session.InspectWait(command);
-            return EditorLogProgress.Report(session.ProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
+            var (running, path) = editor!.InspectWait(command);
+            return EditorLogProgress.Report(normalizedProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
         }
-    }
-
-    async Task<ToolExecutionResult> EnqueueEditorAsync(ProjectSession session, BridgeCommand command, CT ct, bool resumable)
-    {
-        var blockedResult = await TryPrepareProjectAsync(session.ProjectPath, session, command.CommandType, ct);
-        if (blockedResult is { } preparationResult)
-            return preparationResult;
-
-        var queue = GetOrCreateEditorQueue(session.ProjectPath);
-        if (resumable)
-            return await queue.EnqueueAsync(new(session, command, ct), ct);
-
-        var commandTimeout = UnityToolTimeouts.ForCommand(BridgeCommandKinds.Parse(command.CommandType));
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(commandTimeout);
-
-        var result = await queue.EnqueueAsync(new(session, command, timeoutCts.Token), timeoutCts.Token);
-        if (!ct.IsCancellationRequested
-            && timeoutCts.IsCancellationRequested
-            && result.Outcome == ToolOutcome.Cancelled)
-            return ToolExecutionResult.Timeout(
-                commandTimeout,
-                $"Unity did not start or finish '{command.CommandType}' within {commandTimeout}."
-            );
-
-        return result;
     }
 
     /*
@@ -125,117 +74,107 @@ public sealed partial class UnityProjectOperations
 
     async Task<ToolExecutionResult> ExecuteQueuedCommandAsync(QueuedProjectCommand queuedCommand, CT ct)
     {
-        var context = queuedCommand.Session.StartCommand(queuedCommand.Command);
-        var commandKind = BridgeCommandKinds.Parse(queuedCommand.Command.CommandType);
-        var commandTimeout = UnityToolTimeouts.ForCommand(commandKind);
-        // only commands with an editor-side cancellation contract receive request cancellation.
-        var commandCancellation = BridgeCommandKinds.SupportsCancellation(commandKind)
-            ? queuedCommand.RequestCancellation
-            : default;
-        var reachable = false;
-        int? monitoredProcessId = null;
-
+        var session = queuedCommand.Session;
+        var target = session.ProjectPath;
+        var command = queuedCommand.Command;
+        var requestId = session.StartCommand(command);
         try
         {
-            if (BridgeCommandKinds.IsAssetImport(commandKind))
+            var player = PlayerSelector.TryParse(target, out var selector);
+            string? warning = null;
+            using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation))
             {
-                monitoredProcessId = environmentInspector
-                    .Inspect(queuedCommand.Session.ProjectPath)
-                    .MatchedProcess
-                    ?.ProcessId;
+                var token = preparation.Token;
+                if (!player && await TryPrepareProjectAsync(target, session, command.CommandType, token) is { } blocked)
+                    return blocked;
+                if (player && BridgeCommandKinds.IsProfiler(BridgeCommandKinds.Parse(command.CommandType)))
+                    return await ExecutePlayerProfilerAsync(target, command, ct);
 
-                var recovery = await refreshAssetDatabaseRecoveryCoordinator.ExecuteAsync(
-                    queuedCommand.Session.ProjectPath,
-                    context.RequestId,
-                    queuedCommand.Command,
-                    monitoredProcessId,
-                    UnityToolTimeouts.RefreshAssetDatabaseActivation,
-                    UnityToolTimeouts.StatusCommand,
-                    commandTimeout,
-                    UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval,
-                    ct,
-                    followProgress: clientWaits != null
-                );
+                if (command.CommandType is BridgeCommandTypes.ExecuteCode or BridgeCommandTypes.Detour)
+                {
+                    var prepared = await CompileCommandAsync(target, command, token);
+                    if (prepared.Failure is { } failure)
+                        return ResolveCompilationFailure(target, failure);
+                    command = prepared.Command!;
+                    warning = prepared.Warning;
+                }
 
-                monitoredProcessId = recovery.MonitoredProcessId;
-                reachable = recovery.Reachable;
-                return recovery.Result;
+                if (player)
+                {
+                    var resolution = await playerDiscovery.ResolveAsync(selector, token);
+                    if (resolution.Endpoint is not { } endpoint)
+                        return ToolExecutionResult.NotConnected(target, resolution.Diagnostic);
+                    if (command.Artifacts.Length > 0)
+                        command.Artifacts = PlayerArtifactStore.Materialize(endpoint, command.Artifacts);
+                }
+                token.ThrowIfCancellationRequested();
             }
 
-            var execution = await ExecuteReplayableCommandAsync(commandTimeout);
-            var result = execution.Result
-                         ?? ToToolExecutionResult(
-                             queuedCommand.Session.ProjectPath,
-                             queuedCommand.Command.CommandType,
-                             execution,
-                             commandTimeout,
-                             environmentInspector
-                         );
-            // the editor confirmed a compile block; only consult that editor's current compilation batch
-            if (BridgeCommandKinds.IsTest(commandKind) && result.Outcome == ToolOutcome.CompileError
-                && environmentInspector.ReadLatestCompilationDiagnostics(execution.Handshake?.EditorLogPath).ErrorText is { Length: > 0 } errors)
-                result.Diagnostic = $"Tests blocked: {new StringReader(errors).ReadLine()}";
-
-            if (commandKind == BridgeCommandKind.RunTestsPlayer)
-                await ShutdownTestPlayersAsync(queuedCommand.Session.ProjectPath, result);
+            command.TrackUsage = true;
+            command.IncludeBackgroundLogs = true;
+            var result = player
+                ? await ExecutePlayerCommandAsync(queuedCommand, requestId, command, ct)
+                : await ExecuteEditorCommandAsync(queuedCommand, requestId, command, ct);
+            if (!string.IsNullOrWhiteSpace(warning) && result.Outcome == ToolOutcome.Success)
+                result.Diagnostic = warning;
             return result;
         }
         finally
         {
-            queuedCommand.Session.FinishCommand(context.RequestId, reachable);
+            session.FinishCommand(requestId);
+        }
+    }
+
+    async Task<ToolExecutionResult> ExecuteEditorCommandAsync(QueuedProjectCommand queuedCommand, string requestId, BridgeCommand command, CT ct)
+    {
+        var session = queuedCommand.Session;
+        var path = session.ProjectPath;
+        var kind = BridgeCommandKinds.Parse(command.CommandType);
+        var timeout = UnityToolTimeouts.ForCommand(kind);
+        int? monitoredProcessId = null;
+        if (BridgeCommandKinds.IsAssetImport(kind))
+        {
+            var recovery = await refreshAssetDatabaseRecoveryCoordinator.ExecuteAsync(
+                path, requestId, command, environmentInspector.Inspect(path).MatchedProcess?.ProcessId,
+                UnityToolTimeouts.RefreshAssetDatabaseActivation, UnityToolTimeouts.StatusCommand, timeout,
+                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, ct, followProgress: clientWaits != null
+            );
+            session.MarkReachable(recovery.Reachable);
+            return recovery.Result;
         }
 
-        async Task<BridgeClientResult> ExecuteReplayableCommandAsync(TimeSpan timeout)
+        var execution = await SendAsync(resumeOnly: false);
+        if (ShouldReplayRequest(execution))
         {
-            bool waitForCompletion = clientWaits != null && BridgeCommandKinds.IsTest(commandKind) && queuedCommand.Command.Async != true;
-            var execution = await bridgeClient.ExecuteCommandAsync(
-                queuedCommand.Session.ProjectPath,
-                context.RequestId,
-                queuedCommand.Command,
-                timeout,
-                monitoredProcessId,
-                ct,
-                commandCancellation,
-                waitForCompletion
-            );
-
-            await ApplyHandshakeAsync(execution);
-            if (!ShouldReplayRequest(execution))
-                return execution;
-
-            // recover the common case where unity accepted the command but is blocked in a native reload prompt.
-            await sceneReloadPromptRecovery.TryDismissAsync(
-                queuedCommand.Session.ProjectPath,
-                monitoredProcessId ?? execution.Handshake?.EditorProcessId,
-                ct
-            );
-
-            var retriedExecution = await bridgeClient.ExecuteCommandAsync(
-                queuedCommand.Session.ProjectPath,
-                context.RequestId,
-                queuedCommand.Command,
-                timeout,
-                monitoredProcessId,
-                ct,
-                commandCancellation,
-                waitForCompletion
-            );
-
-            await ApplyHandshakeAsync(retriedExecution);
-            return SelectReplayResult(execution, retriedExecution);
+            await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
+            // A lost ACK is not evidence that user code never started.
+            execution = SelectReplayResult(execution, await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode));
         }
 
-        async Task ApplyHandshakeAsync(BridgeClientResult execution)
+        var result = execution.Result ?? ToToolExecutionResult(path, command.CommandType, execution, timeout, environmentInspector);
+        if (BridgeCommandKinds.IsTest(kind) && result.Outcome == ToolOutcome.CompileError
+            && environmentInspector.ReadLatestCompilationDiagnostics(execution.Handshake?.EditorLogPath).ErrorText is { Length: > 0 } errors)
+            result.Diagnostic = $"Tests blocked: {new StringReader(errors).ReadLine()}";
+        if (kind == BridgeCommandKind.RunTestsPlayer)
+            await ShutdownTestPlayersAsync(path, result);
+        return result;
+
+        async Task<BridgeClientResult> SendAsync(bool resumeOnly)
         {
-            if (execution.Handshake is not { } handshake)
+            var response = await bridgeClient.ExecuteCommandAsync(
+                path, requestId, command, timeout, monitoredProcessId, ct,
+                BridgeCommandKinds.SupportsCancellation(kind) ? queuedCommand.RequestCancellation : default,
+                waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind) && command.Async != true,
+                admitted: queuedCommand.Started, resumeOnly: resumeOnly
+            );
+            if (response.Handshake is { } handshake)
             {
-                reachable = false;
-                return;
+                monitoredProcessId = handshake.EditorProcessId > 0 ? handshake.EditorProcessId : monitoredProcessId;
+                await projectRegistry.UpdateFromHandshakeAsync(handshake, ct);
             }
-
-            reachable = execution.FailureKind != BridgeRuntimeFailureKind.ProcessExited;
-            monitoredProcessId = handshake.EditorProcessId > 0 ? handshake.EditorProcessId : monitoredProcessId;
-            await projectRegistry.UpdateFromHandshakeAsync(handshake, ct);
+            if (response.Handshake is null || response.FailureKind == BridgeRuntimeFailureKind.ProcessExited)
+                session.MarkReachable(false);
+            return response;
         }
     }
 

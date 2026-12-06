@@ -3,7 +3,7 @@ namespace Conduit;
 sealed class ProjectSession
 {
     readonly Lock gate = new();
-    ActiveCommandState? activeCommand;
+    readonly Dictionary<string, BridgeCommand> activeCommands = [];
     bool isReachable;
     int lastEditorPid;
     int queuedCount;
@@ -38,7 +38,7 @@ sealed class ProjectSession
     internal (bool Running, string LogPath) InspectWait(BridgeCommand command)
     {
         lock (gate)
-            return (ReferenceEquals(activeCommand?.Command, command), editorLogPath);
+            return (activeCommands.ContainsValue(command), editorLogPath);
     }
 
     internal bool SawPreviousEditor(UnityEditorProcessRuntimeInfo? editor)
@@ -105,17 +105,14 @@ sealed class ProjectSession
         }
     }
 
-    public ActiveCommandContext StartCommand(BridgeCommand command)
+    public string StartCommand(BridgeCommand command)
     {
         lock (gate)
         {
-            if (activeCommand is not null)
-                throw new InvalidOperationException($"Project '{ProjectPath}' already has an active command.");
-
-            activeCommand = new(command);
-            isReachable = true;
+            var id = BridgeIdentifiers.CreateRequestId();
+            activeCommands.Add(id, command);
             UpdateStatusUnderLock();
-            return new(activeCommand.RequestId);
+            return id;
         }
     }
 
@@ -127,14 +124,11 @@ sealed class ProjectSession
                    && now - LastSeenUtc <= maxAge;
     }
 
-    public void FinishCommand(string requestId, bool reachable)
+    public void FinishCommand(string requestId)
     {
         lock (gate)
         {
-            if (activeCommand?.RequestId == requestId)
-                activeCommand = null;
-
-            isReachable = reachable;
+            activeCommands.Remove(requestId);
             UpdateStatusUnderLock();
         }
     }
@@ -142,7 +136,7 @@ sealed class ProjectSession
     public bool CanExpire(DateTimeOffset cutoff)
     {
         lock (gate)
-            return !isReachable && activeCommand is null && queuedCount == 0 && LastSeenUtc < cutoff;
+            return !isReachable && activeCommands.Count == 0 && queuedCount == 0 && LastSeenUtc < cutoff;
     }
 
     public ProjectListItem ToListItem(DateTimeOffset now)
@@ -214,16 +208,10 @@ sealed class ProjectSession
 
     void UpdateStatusUnderLock()
     {
-        currentStatus = activeCommand is not null || queuedCount > 0
+        currentStatus = activeCommands.Count > 0 || queuedCount > 0
             ? ProjectStatus.ConnectedBusy
             : isReachable
                 ? ProjectStatus.ConnectedIdle
                 : ProjectStatus.Offline;
-    }
-
-    sealed class ActiveCommandState(BridgeCommand command)
-    {
-        internal BridgeCommand Command { get; } = command;
-        internal string RequestId { get; } = BridgeIdentifiers.CreateRequestId();
     }
 }

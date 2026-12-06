@@ -17,49 +17,29 @@ public sealed partial class UnityProjectOperations
             );
         }
 
-        return ExecuteCompiledCodeAsync(BridgeTarget.Normalize(projectPath), snippet, ct);
-    }
-
-    async Task<ToolExecutionResult> ExecuteCompiledCodeAsync(
-        string target,
-        string snippet,
-        CT ct)
-    {
-        var prepared = await snippetCompiler.CompileAsync(target, snippet, ct);
-        if (prepared.Failure is { } failure)
-            return ResolveCompilationFailure(target, failure);
-
-        var compilation = prepared.Compilation!;
-        return await DispatchCompiledCommandAsync(
-            target,
-            compilation.ToCommand(),
-            compilation.Warning,
-            "The MCP server could not stage the compiled player snippet.",
-            ct
-        );
+        return EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.ExecuteCode, Snippet = snippet }, ct);
     }
 
     internal static bool CallsAssetDatabaseRefresh(string? snippet) =>
         !string.IsNullOrEmpty(snippet) && assetDatabaseRefreshCallPattern.IsMatch(snippet);
 
-    public async Task<ToolExecutionResult> DetourAsync(
+    public Task<ToolExecutionResult> DetourAsync(
         string projectPath,
         string methodName,
         string replacementBody,
-        CT ct)
-    {
-        var target = BridgeTarget.Normalize(projectPath);
-        var prepared = await detourCompiler.PrepareAsync(target, methodName, replacementBody, ct);
-        if (prepared.Failure is { } failure)
-            return ResolveCompilationFailure(target, failure);
+        CT ct) => EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.Detour, Target = methodName, Snippet = replacementBody }, ct);
 
-        return await DispatchCompiledCommandAsync(
-            target,
-            prepared.Command!,
-            prepared.Warning,
-            "The MCP server could not stage the compiled detour.",
-            ct
-        );
+    async Task<(BridgeCommand? Command, string? Warning, ToolExecutionResult? Failure)> CompileCommandAsync(
+        string target, BridgeCommand input, CT ct)
+    {
+        if (input.CommandType == BridgeCommandTypes.Detour)
+        {
+            var detour = await detourCompiler.PrepareAsync(target, input.Target!, input.Snippet!, ct);
+            return (detour.Command, detour.Warning, detour.Failure);
+        }
+
+        var snippet = await snippetCompiler.CompileAsync(target, input.Snippet!, ct);
+        return (snippet.Compilation?.ToCommand(), snippet.Compilation?.Warning, snippet.Failure);
     }
 
     ToolExecutionResult ResolveCompilationFailure(string target, ToolExecutionResult failure)
@@ -67,58 +47,6 @@ public sealed partial class UnityProjectOperations
            && GetIdleCloseDiagnostic(target) is { } diagnostic
             ? ToolExecutionResult.NotConnected(target, diagnostic)
             : failure;
-
-    async Task<ToolExecutionResult> DispatchCompiledCommandAsync(
-        string target,
-        BridgeCommand command,
-        string? warning,
-        string stagingFailureDiagnostic,
-        CT ct)
-    {
-        ToolExecutionResult result;
-        if (!PlayerSelector.TryParse(target, out var selector))
-            result = await EnqueueAsync(target, command, ct);
-        else
-        {
-            var resolution = await playerDiscovery.ResolveAsync(selector, ct);
-            if (resolution.Endpoint is not { } endpoint)
-                return new()
-                {
-                    Outcome = ToolOutcome.NotConnected,
-                    Diagnostic = resolution.Diagnostic,
-                };
-
-            try
-            {
-                // editor artifacts are shared project files; remote players need endpoint-local files.
-                command.Artifacts = PlayerArtifactStore.Materialize(endpoint, command.Artifacts);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return ToolExecutionResult.FromException(
-                    exception,
-                    string.Empty,
-                    stagingFailureDiagnostic
-                );
-            }
-
-            result = await EnqueuePlayerAsync(target, command, ct);
-        }
-
-        if (string.IsNullOrWhiteSpace(warning) || result.Outcome != ToolOutcome.Success)
-            return result;
-
-        return new()
-        {
-            Outcome = result.Outcome,
-            DisplayName = result.DisplayName,
-            Logs = result.Logs,
-            BackgroundLogs = result.BackgroundLogs,
-            ReturnValue = result.ReturnValue,
-            Exception = result.Exception,
-            Diagnostic = warning,
-        };
-    }
 
     public Task<ToolExecutionResult> ViewBurstAsmAsync(string projectPath, string target, string cpu, CT ct)
         => EnqueueAsync(

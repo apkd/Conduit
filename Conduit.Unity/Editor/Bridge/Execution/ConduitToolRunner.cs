@@ -57,6 +57,9 @@ namespace Conduit
             scheduler.EnqueueIncomingCommand(clientId, message);
         }
 
+        internal static bool AcceptIncomingSnippet(int clientId, BridgeMessage message)
+            => scheduler.AcceptIncomingSnippet(clientId, message);
+
         internal static void HandleClientDisconnected(int clientId)
             => scheduler.EnqueueClientDisconnected(clientId);
 

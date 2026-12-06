@@ -35,11 +35,12 @@ public sealed partial class ConduitMcpToolsTests
             ClientID = 23,
         };
 
-        var snapshot = ClientWorkSnapshot.Create(
-            activeOperation,
-            new() { queuedOperation },
-            hasPendingResult: false
-        );
+        var schedule = new EditorCommandSchedule();
+        activeOperation.IsAcknowledged = true;
+        schedule.Enqueue(activeOperation);
+        schedule.StartNext();
+        schedule.Enqueue(queuedOperation);
+        var snapshot = new ClientWorkSnapshot(schedule, 0);
 
         Assert.That(snapshot.ActiveCommandType, Is.EqualTo(BridgeCommandTypes.ExecuteCode));
         Assert.That(snapshot.HasOutstandingClientWork(17), Is.True);
@@ -51,33 +52,13 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void ClientWorkSnapshot_TracksReconnectableDisconnectedOperationsAndPendingResults()
     {
-        var disconnectedActiveOperation = new PendingOperationState
-        {
-            CommandType = BridgeCommandTypes.RefreshAssetDatabase,
-            ClientID = 0,
-        };
-        var disconnectedQueuedOperation = new PendingOperationState
-        {
-            CommandType = BridgeCommandTypes.Show,
-            ClientID = 0,
-        };
-
-        Assert.That(
-            ClientWorkSnapshot.Create(disconnectedActiveOperation, new(), false).HasReconnectableWorkForAnyClient(),
-            Is.True
-        );
-        Assert.That(
-            ClientWorkSnapshot.Create(null, new() { disconnectedQueuedOperation }, false).HasReconnectableWorkForAnyClient(),
-            Is.True
-        );
-        Assert.That(
-            ClientWorkSnapshot.Create(null, new(), true).HasReconnectableWorkForAnyClient(),
-            Is.True
-        );
-        Assert.That(
-            ClientWorkSnapshot.Create(null, new(), false).HasReconnectableWorkForAnyClient(),
-            Is.False
-        );
+        var schedule = new EditorCommandSchedule();
+        Assert.That(new ClientWorkSnapshot(schedule, DateTime.MaxValue.Ticks).HasReconnectableWorkForAnyClient(), Is.True);
+        Assert.That(new ClientWorkSnapshot(schedule, DateTime.UtcNow.AddSeconds(-1).Ticks).HasReconnectableWorkForAnyClient(), Is.False);
+        schedule.Enqueue(new() { ClientID = 0, IsAcknowledged = true });
+        Assert.That(new ClientWorkSnapshot(schedule, 0).HasReconnectableWorkForAnyClient(), Is.True);
+        schedule.StartNext();
+        Assert.That(new ClientWorkSnapshot(schedule, 0).HasReconnectableWorkForAnyClient(), Is.True);
     }
 
     [Test]
@@ -340,33 +321,6 @@ public sealed partial class ConduitMcpToolsTests
         finally
         {
             OperationPersistence.ClearActiveOperation();
-        }
-    }
-
-    [Test]
-    public void PendingResultPersistence_RestoresCompletedResult()
-    {
-        var pendingResult = new PersistedPendingResultState
-        {
-            RequestID = "refresh-restore-test",
-            CommandType = BridgeCommandTypes.RefreshAssetDatabase,
-            Result = new() { outcome = ToolOutcome.Success },
-        };
-
-        try
-        {
-            OperationPersistence.ClearPendingResult();
-            OperationPersistence.SavePendingResult(pendingResult);
-
-            var restoredResult = OperationPersistence.RestorePendingResult();
-            Assert.That(restoredResult, Is.Not.Null);
-            Assert.That(restoredResult!.RequestID, Is.EqualTo("refresh-restore-test"));
-            Assert.That(restoredResult.CommandType, Is.EqualTo(BridgeCommandTypes.RefreshAssetDatabase));
-            Assert.That(restoredResult.Result.outcome, Is.EqualTo(ToolOutcome.Success));
-        }
-        finally
-        {
-            OperationPersistence.ClearPendingResult();
         }
     }
 

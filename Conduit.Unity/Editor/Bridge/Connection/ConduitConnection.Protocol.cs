@@ -60,9 +60,11 @@ namespace Conduit
 
                 var message = BridgeProtocol.Deserialize(payload);
                 if (message?.request_id is { Length: > 0 }
-                    && (message.message_type == BridgeMessageTypes.CancelCommand
+                    && (message.message_type is BridgeMessageTypes.CancelCommand or BridgeMessageTypes.ResumeCommand
                         || message.message_type == BridgeMessageTypes.Command && message.command != null))
                 {
+                    if (!ConduitToolRunner.AcceptIncomingSnippet(session.ID, message))
+                        continue;
                     inboundMessages.Enqueue(new(session.ID, message));
                     Interlocked.Increment(ref inboundMessageCount);
                     continue;

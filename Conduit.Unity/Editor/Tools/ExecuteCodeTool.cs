@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 
@@ -8,14 +9,15 @@ namespace Conduit
 {
     static class ExecuteCodeTool
     {
-        internal static async Task<BridgeCommandResult> ExecuteAsync(PendingOperationState operation)
+        internal static async Task<BridgeCommandResult> ExecuteAsync(PendingOperationState operation, CancellationToken ct)
         {
             bool usingOldDomain = EditorUtility.scriptCompilationFailed;
             var result = await CompiledSnippetRunner.ExecuteAsync(
                 operation.Artifacts,
                 operation.Target,
                 operation.DisplayName,
-                static artifact => artifact.Decode()
+                static artifact => artifact.Decode(),
+                ct
             );
             if (usingOldDomain)
             {

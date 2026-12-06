@@ -1,15 +1,19 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 
 namespace Conduit
 {
-    // one subscription routes command logs to their existing captures and idle logs to a lossy summary
+    // Unity supplies no request ID. ExecutionContext carries snippet ownership across awaits.
     static class BridgeLogs
     {
         static readonly object gate = new();
-        static Action<string, string, LogType>? captures;
+        static readonly AsyncLocal<Capture?> owner = new();
+        static readonly List<Capture> exclusive = new();
+        static int captureCount;
         static BackgroundLogSummary? background;
         static bool backgroundEnabled;
         static bool hooked;
@@ -25,21 +29,18 @@ namespace Conduit
             }
         }
 
-        internal static void StartCapture(Action<string, string, LogType> capture)
+        internal static IDisposable StartCapture(Action<string, string, LogType> record, bool scoped = false)
         {
             lock (gate)
             {
-                captures += capture;
+                var capture = new Capture(record, scoped, owner.Value);
+                if (scoped)
+                    owner.Value = capture;
+                else
+                    exclusive.Add(capture);
+                captureCount++;
                 UpdateSubscription();
-            }
-        }
-
-        internal static void StopCapture(Action<string, string, LogType> capture)
-        {
-            lock (gate)
-            {
-                captures -= capture;
-                UpdateSubscription();
+                return capture;
             }
         }
 
@@ -57,7 +58,7 @@ namespace Conduit
 
         static void UpdateSubscription()
         {
-            var needed = backgroundEnabled || captures != null;
+            var needed = backgroundEnabled || captureCount > 0;
             if (needed == hooked)
                 return;
 
@@ -72,10 +73,43 @@ namespace Conduit
         {
             lock (gate)
             {
-                if (captures != null)
-                    captures(message, stackTrace, type);
+                var capture = owner.Value ?? (exclusive.Count > 0 ? exclusive[^1] : null);
+                if (capture?.Record is { } record)
+                    record(message, stackTrace, type);
                 else if (backgroundEnabled)
                     (background ??= new()).Record(message, stackTrace, type);
+            }
+        }
+
+        sealed class Capture : IDisposable
+        {
+            readonly bool scoped;
+            Capture? previous;
+            internal Action<string, string, LogType>? Record { get; private set; }
+
+            internal Capture(Action<string, string, LogType> record, bool scoped, Capture? previous)
+            {
+                Record = record;
+                this.scoped = scoped;
+                this.previous = previous;
+            }
+
+            public void Dispose()
+            {
+                lock (gate)
+                {
+                    if (Record == null)
+                        return;
+                    // Detached tasks may retain this scope, but never its target or a later capture.
+                    Record = null;
+                    if (scoped && owner.Value == this)
+                        owner.Value = previous;
+                    else if (!scoped)
+                        exclusive.Remove(this);
+                    previous = null;
+                    captureCount--;
+                    UpdateSubscription();
+                }
             }
         }
     }

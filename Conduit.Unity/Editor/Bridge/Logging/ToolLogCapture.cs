@@ -25,7 +25,7 @@ namespace Conduit
         LogType lastRawLogType;
         bool hasLastRawEntry;
         BridgeCommandKind activeCommandKind;
-        bool hooked;
+        IDisposable? subscription;
         bool discardOnCompletion;
 
         internal void Start(BridgeCommandKind commandKind)
@@ -36,16 +36,13 @@ namespace Conduit
                 activeCommandKind = commandKind;
             }
 
-            EnsureHooked();
+            subscription ??= BridgeLogs.StartCapture(OnLogMessageReceived, scoped: commandKind == BridgeCommandKind.ExecuteCode);
         }
 
         internal string Drain(BridgeCommandKind commandKind, string outcome, string? diagnostic, out bool discardLogs)
         {
-            if (hooked)
-            {
-                BridgeLogs.StopCapture(OnLogMessageReceived);
-                hooked = false;
-            }
+            subscription?.Dispose();
+            subscription = null;
 
             lock (gate)
             {
@@ -67,11 +64,8 @@ namespace Conduit
 
         internal void Stop()
         {
-            if (hooked)
-            {
-                BridgeLogs.StopCapture(OnLogMessageReceived);
-                hooked = false;
-            }
+            subscription?.Dispose();
+            subscription = null;
             lock (gate)
                 ResetStateUnderLock();
         }
@@ -110,6 +104,9 @@ namespace Conduit
 
         void ResetStateUnderLock()
         {
+            if (BridgeCommandKinds.IsTest(activeCommandKind))
+                RunTestsTool.ResetState();
+
             activeCommandKind = BridgeCommandKind.Unknown;
             commandLogTarget.Reset();
             testRunLogTarget.Reset();
@@ -122,7 +119,6 @@ namespace Conduit
             lastRawEntryIndex = 0;
             hasLastRawEntry = false;
             discardOnCompletion = false;
-            RunTestsTool.ResetState();
         }
 
         void RemoveActiveTestScope(string label)

@@ -49,47 +49,14 @@ namespace Conduit.Runtime
                 session = new(
                     Interlocked.Increment(ref nextSessionId),
                     connection,
+                    dispatcher,
                     endpointDirectory,
                     endpointToken
                 );
                 sessions[session.Id] = session;
-                while (!endpointToken.IsCancellationRequested && connection.IsConnected)
-                {
-                    payload = await connection.Reader.ReadLineAsync();
-                    if (payload == null)
-                        break;
-
-                    var message = BridgeProtocol.Deserialize(payload);
-                    if (message?.request_id is not { Length: > 0 })
-                        continue;
-
-                    if (message.message_type == BridgeMessageTypes.CancelCommand)
-                    {
-                        session.Cancel(message.request_id);
-                        continue;
-                    }
-
-                    if (message.message_type != BridgeMessageTypes.Command || message.command == null)
-                        continue;
-
-                    await session.SendAsync(BridgeMessage.CreateCommandStarted(message.request_id));
-                    try
-                    {
-                        session.ResolveArtifacts(message.command.artifacts);
-                    }
-                    catch (Exception exception)
-                    {
-                        await session.SendAsync(
-                            BridgeMessage.CreateCommandResult(
-                                message.request_id,
-                                BridgeCommandResult.FromException(exception)
-                            )
-                        );
-                        continue;
-                    }
-
-                    RuntimeBridgeDispatcher.Enqueue(session, message.request_id, message.command);
-                }
+                // A snippet can occupy Unity's thread while polling its token. Its reader must
+                // still receive cancellation and disconnects without another player update.
+                await Task.Run(session.ReadCommandsAsync).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!endpointToken.IsCancellationRequested) { }
             catch (OperationCanceledException) when (endpointToken.IsCancellationRequested) { }

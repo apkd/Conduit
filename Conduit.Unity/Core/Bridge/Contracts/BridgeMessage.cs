@@ -30,6 +30,10 @@ namespace Conduit
         public static BridgeMessage CreateCommandStarted(string requestId)
             => new() { message_type = BridgeMessageTypes.CommandStarted, request_id = requestId };
 
+        // A reconnect can reclaim an invocation, but carries no code to execute a second time.
+        public static BridgeMessage CreateResumeCommand(string requestId)
+            => new() { message_type = BridgeMessageTypes.ResumeCommand, request_id = requestId };
+
         public static BridgeMessage CreateCancelCommand(string requestId)
             => new() { message_type = BridgeMessageTypes.CancelCommand, request_id = requestId };
 

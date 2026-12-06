@@ -1,11 +1,8 @@
 #nullable enable
 
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
 
 namespace Conduit
 {
@@ -62,17 +59,8 @@ namespace Conduit
                     case BridgeCommandKind.ReimportAssets:
                         assetImportMonitor.Start(operation, commandKind);
                         break;
-                    case BridgeCommandKind.ExecuteCode:
-                        await ExecuteCodeAsync(operation);
-                        break;
                     case BridgeCommandKind.Detour:
                         await ExecuteDetourAsync(operation);
-                        break;
-                    case BridgeCommandKind.CompilationReferences:
-                        await CompleteCurrentAsync(CompilationReferencesTool.GetManifest());
-                        break;
-                    case BridgeCommandKind.AssemblyBlob:
-                        await CompleteCurrentAsync(CompilationReferencesTool.GetAssemblyBlobs(operation.Args));
                         break;
                     case BridgeCommandKind.ViewBurstAsm:
                         await ExecuteViewBurstAsmAsync(operation);
@@ -116,6 +104,41 @@ namespace Conduit
                 ConduitDiagnostics.Error($"Unhandled exception while executing '{operation.CommandType}'.", exception);
                 await CompleteUnhandledCommandExceptionAsync(operation, exception);
             }
+        }
+
+        async Task ExecuteSharedAsync(PendingOperationState operation)
+        {
+            BridgeCommandResult result;
+            try
+            {
+                operation.BackgroundLogs = operation.IncludeBackgroundLogs ? BridgeLogs.TakeBackground() : null;
+                if (operation.Kind == BridgeCommandKind.ExecuteCode)
+                {
+                    var cancellation = operation.Cancellation!;
+                    operation.SnippetLogs = new();
+                    operation.SnippetLogs.Start(operation.Kind);
+                    result = cancellation.IsRequested
+                        ? BridgeCommandResult.RequestCancelled()
+                        : await executeSnippet(operation, cancellation.Token);
+                }
+                else
+                    result = operation.Kind == BridgeCommandKind.CompilationReferences
+                        ? CompilationReferencesTool.GetManifest()
+                        : CompilationReferencesTool.GetAssemblyBlobs(operation.Args);
+            }
+            catch (OperationCanceledException) when (operation.Cancellation?.IsRequested == true)
+            {
+                result = BridgeCommandResult.RequestCancelled();
+            }
+            catch (Exception exception)
+            {
+                result = CreateExceptionResult(exception);
+            }
+
+            if (reloading)
+                return;
+            FinishOperation(operation, result);
+            await PublishResultAsync(operation, result);
         }
 
         void ResumeRestoredOperation()
@@ -164,16 +187,6 @@ namespace Conduit
             return null;
         }
 
-        void RemoveQueuedOperation(PendingOperationState operation)
-        {
-            var queuedOperationIndex = queuedOperations.IndexOf(operation);
-            if (queuedOperationIndex >= 0)
-                queuedOperations.RemoveAt(queuedOperationIndex);
-
-            UpdateSnapshot();
-            PumpQueuedCommands();
-        }
-
         async Task CompleteUnhandledCommandExceptionAsync(PendingOperationState operation, Exception exception)
         {
             try
@@ -196,38 +209,10 @@ namespace Conduit
 
         void HandleClientDisconnected(int clientId)
         {
-            var disconnectedActiveOperation = false;
-            var operation = activeOperation;
-            // zero marks reconnectable work without retaining a stale connection id
-            if (operation?.ClientID == clientId)
-            {
-                operation.ClientID = 0;
-                disconnectedActiveOperation = true;
-            }
-
-            foreach (var queuedOperation in queuedOperations)
-                if (queuedOperation.ClientID == clientId)
-                    queuedOperation.ClientID = 0;
-
+            foreach (var operation in schedule.Operations)
+                if (operation.ClientID == clientId)
+                    operation.ClientID = 0;
             UpdateSnapshot();
-
-            if (disconnectedActiveOperation && operation != null)
-                ConduitDiagnostics.Warn($"MCP client disconnected while '{operation.CommandType}' was still active. Waiting for the same request id to reconnect.");
-        }
-
-        bool TryFindQueuedOperation(string requestId, string commandType, out PendingOperationState? operation)
-        {
-            foreach (var queuedOperation in queuedOperations)
-            {
-                if (queuedOperation.RequestID != requestId || queuedOperation.CommandType != commandType)
-                    continue;
-
-                operation = queuedOperation;
-                return true;
-            }
-
-            operation = null;
-            return false;
         }
 
         void AbandonActiveOperation(PendingOperationState operation)
@@ -235,7 +220,7 @@ namespace Conduit
             if (!ReferenceEquals(activeOperation, operation))
                 return;
 
-            activeOperation = null;
+            schedule.Remove(operation);
             logCapture.Stop();
             StopOperationHooks();
             OperationPersistence.ClearActiveOperation();
@@ -245,25 +230,34 @@ namespace Conduit
 
         void FinishOperation(PendingOperationState operation, BridgeCommandResult result)
         {
-            activeOperation = null;
-            UpdateSnapshot();
-            if (queuedOperations.Count > 0)
-                Volatile.Write(ref pumpRequested, 1);
+            var exclusive = activeOperation == operation;
+            var capture = exclusive ? logCapture : operation.SnippetLogs;
+            schedule.Remove(operation);
+            if (operation.Cancellation != null)
+                ReleaseSnippetCancellation(operation.RequestID);
 
             result.diagnostic = BridgeExceptionFormatter.NormalizeDiagnostic(result.diagnostic, result.exception?.message);
             bool diagnosticOnly = result.outcome is ToolOutcome.ImportError or ToolOutcome.NoTestsMatched;
-            if (diagnosticOnly)
-                logCapture.DiscardOnCompletion();
-            var logs = logCapture.Drain(operation.Kind, result.outcome, result.diagnostic, out var discardLogs);
-            result.logs = discardLogs ? string.Empty : logs;
+            if (capture != null)
+            {
+                if (diagnosticOnly)
+                    capture.DiscardOnCompletion();
+                var logs = capture.Drain(operation.Kind, result.outcome, result.diagnostic, out var discardLogs);
+                result.logs = discardLogs ? string.Empty : logs;
+            }
             result.background_logs = diagnosticOnly ? null : operation.BackgroundLogs;
 
-            StopOperationHooks();
-            OperationPersistence.ClearActiveOperation();
+            if (exclusive && OperationPersistence.CanRestore(operation.Kind))
+            {
+                StopOperationHooks();
+                OperationPersistence.ClearActiveOperation();
+            }
             ConduitToolUsage.CompleteCall(
                 operation.CommandType,
                 operation.ToolUsageStartedUtcTicks
             );
+            UpdateSnapshot();
+            Volatile.Write(ref pumpRequested, 1);
         }
 
         void StopOperationHooks()
@@ -309,43 +303,47 @@ namespace Conduit
             }
         }
 
-        void PersistPendingResult(string requestId, string commandType, BridgeCommandResult result)
+        PersistedPendingResultState RememberResult(PendingOperationState operation, BridgeCommandResult result)
         {
-            pendingResult = new()
+            var entry = new PersistedPendingResultState
             {
-                RequestID = requestId,
-                CommandType = commandType,
+                RequestID = operation.RequestID,
+                CommandType = operation.CommandType,
                 Result = result,
             };
-            OperationPersistence.SavePendingResult(pendingResult);
+            pendingResults.Add(entry);
             UpdateSnapshot();
+            return entry;
         }
 
-        void ClearPendingResult()
+        Task PublishResultAsync(PendingOperationState operation, BridgeCommandResult result)
+            => SendResultAsync(operation.ClientID, RememberResult(operation, result));
+
+        async Task SendResultAsync(int clientId, PersistedPendingResultState entry)
         {
-            pendingResult = null;
-            OperationPersistence.ClearPendingResult();
-            UpdateSnapshot();
+            try
+            {
+                if (await sendResult(clientId, entry.RequestID, entry.Result, entry.CommandType))
+                    EnqueueMainThreadAction(() =>
+                    {
+                        pendingResults.MarkDelivered(entry);
+                        UpdateSnapshot();
+                    });
+            }
+            catch (Exception exception)
+            {
+                // Delivery cannot change a finished result or complete a different active operation.
+                ConduitDiagnostics.Error($"Failed to deliver result for '{entry.RequestID}'.", exception);
+            }
         }
 
-        void ClearPendingResult(string requestId, string commandType)
+        void ReleaseSnippetCancellation(string requestId)
         {
-            if (pendingResult?.RequestID != requestId || pendingResult.CommandType != commandType)
-                return;
-
-            ClearPendingResult();
+            if (snippetCancellations.TryRemove(requestId, out var cancellation))
+                cancellation.Dispose();
         }
-
-        // the protocol has no result-consumed ack; reconnects may need this payload again
-        static Task ReplayPendingResultAsync(int clientId, PersistedPendingResultState pendingResult)
-            => ConduitConnection.TrySendResultAsync(
-                clientId,
-                pendingResult.RequestID,
-                pendingResult.Result,
-                pendingResult.CommandType
-            );
 
         void UpdateSnapshot()
-            => Volatile.Write(ref snapshot, ClientWorkSnapshot.Create(activeOperation, queuedOperations, pendingResult != null));
+            => Volatile.Write(ref snapshot, new(schedule, pendingResults.PendingResultExpiry));
     }
 }

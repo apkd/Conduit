@@ -77,12 +77,15 @@ public sealed partial class UnityBridgeClientTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var active = connection.SendCommandAsync("active", new(), ct);
         var queued = connection.SendCommandAsync("queued", new(), cancellation.Token);
+        var snippet = connection.SendCommandAsync("snippet", new() { CommandType = BridgeCommandTypes.ExecuteCode },
+            ct, cancelBeforeSend: cancellation.Token);
 
         cancellation.Cancel();
         await Assert.That(async () => await queued).Throws<OperationCanceledException>();
         release.SetResult();
 
         await Assert.That(await active).IsNull();
+        await Assert.That((await snippet)?.Result?.Outcome).IsEqualTo(ToolOutcome.Cancelled);
         await Assert.That(connection.IsConnected).IsTrue();
         await Assert.That(writes).IsEqualTo(1);
     }
@@ -156,7 +159,9 @@ public sealed partial class UnityBridgeClientTests
         );
 
     [Test]
-    public async Task CancellingATestRequestSendsCancellationAndWaitsForUnityToFinish(CancellationToken ct)
+    [Arguments(BridgeCommandTypes.RunTestsEditMode)]
+    [Arguments(BridgeCommandTypes.ExecuteCode)]
+    public async Task CancellingARequestSendsCancellationAndWaitsForUnityToFinish(string commandType, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
             return;
@@ -173,7 +178,7 @@ public sealed partial class UnityBridgeClientTests
         var execution = client.ExecuteCommandAsync(
             projectPath,
             "cancel-test-request",
-            new() { CommandType = BridgeCommandTypes.RunTestsEditMode },
+            new() { CommandType = commandType },
             TestTimeout,
             processIdHint: null,
             ct,

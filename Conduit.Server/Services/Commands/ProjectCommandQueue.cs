@@ -39,6 +39,7 @@ sealed class ProjectCommandQueue
 
     // shutdown settles requests without waiting for uncooperative executor work to finish.
     internal Task Completion { get; }
+    internal void Close() => channel.Writer.TryComplete();
 
     public async Task<ToolExecutionResult> EnqueueAsync(QueuedProjectCommand command, CancellationToken ct)
     {
@@ -55,7 +56,7 @@ sealed class ProjectCommandQueue
                     ? "The request was cancelled before it entered the Unity queue."
                     : shutdownDiagnostic
             );
-            command.TrySetResult(result);
+            command.SetResult(result);
             return result;
         }
 
@@ -71,9 +72,12 @@ sealed class ProjectCommandQueue
             var commandKind = BridgeCommandKinds.Parse(command.Command.CommandType);
             if (BridgeCommandKinds.SupportsCancellation(commandKind))
             {
-                var diagnostic = commandKind == BridgeCommandKind.Record
-                    ? "The request was cancelled. Any active recording continues in the background."
-                    : "The request was cancelled. Unity is stopping the test run.";
+                var diagnostic = commandKind switch
+                {
+                    BridgeCommandKind.Record => "The request was cancelled. Any active recording continues in the background.",
+                    BridgeCommandKind.ExecuteCode => "The request was cancelled. A running snippet may continue until it observes cancellation.",
+                    _ => "The request was cancelled. Unity is stopping the test run.",
+                };
                 logger.ZLogWarning(
                     $"Queued cancellable Unity command '{command.Command.CommandType}' for project {command.Session.ProjectPath} was cancelled by the caller."
                 );
@@ -90,35 +94,46 @@ sealed class ProjectCommandQueue
 
     async Task ProcessAsync()
     {
+        List<Task> snippets = [];
         try
         {
             await foreach (var command in channel.Reader.ReadAllAsync(shutdownToken))
             {
-                DecrementQueuedCount(command);
-
+                if (command.Started is null && snippets.Count > 0)
+                {
+                    try
+                    {
+                        foreach (var snippet in snippets)
+                            await snippet.WaitAsync(command.RequestCancellation);
+                        snippets.Clear();
+                    }
+                    catch (OperationCanceledException) when (command.RequestCancellation.IsCancellationRequested) { }
+                }
                 if (shutdownToken.IsCancellationRequested)
                 {
-                    command.TrySetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
+                    DecrementQueuedCount(command);
+                    command.SetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
                     break;
                 }
 
                 if (command.RequestCancellation.IsCancellationRequested)
                 {
-                    command.TrySetResult(ToolExecutionResult.Cancelled("The request was cancelled before Unity work started."));
+                    DecrementQueuedCount(command);
+                    command.SetResult(ToolExecutionResult.Cancelled("The request was cancelled before Unity work started."));
                     continue;
                 }
 
-                try
+                var execution = RunAsync(command);
+                DecrementQueuedCount(command);
+                if (command.Started is { } admission)
                 {
-                    // only shutdown may release the queue before the executor finishes.
-                    var result = await ExecuteAsync(command).WaitAsync(shutdownToken);
-                    command.TrySetResult(result);
+                    snippets.RemoveAll(static task => task.IsCompleted);
+                    snippets.Add(execution);
+                    // Connection setup and compilation can suspend before Unity actually admits the snippet.
+                    await Task.WhenAny(admission.Task, execution);
                 }
-                catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
-                {
-                    command.TrySetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
-                    break;
-                }
+                else
+                    await execution;
             }
         }
         catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested) { }
@@ -129,7 +144,20 @@ sealed class ProjectCommandQueue
             while (channel.Reader.TryRead(out var command))
             {
                 DecrementQueuedCount(command);
-                command.TrySetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
+                command.SetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
+            }
+            await Task.WhenAll(snippets);
+        }
+
+        async Task RunAsync(QueuedProjectCommand command)
+        {
+            try
+            {
+                command.SetResult(await ExecuteAsync(command).WaitAsync(shutdownToken));
+            }
+            catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
+            {
+                command.SetResult(ToolExecutionResult.Cancelled(shutdownDiagnostic));
             }
         }
 
@@ -143,6 +171,10 @@ sealed class ProjectCommandQueue
             catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
             {
                 return ToolExecutionResult.Cancelled(shutdownDiagnostic);
+            }
+            catch (OperationCanceledException) when (command.RequestCancellation.IsCancellationRequested)
+            {
+                return ToolExecutionResult.Cancelled("The request was cancelled before Unity work started.");
             }
             catch (Exception exception)
             {

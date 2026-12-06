@@ -41,7 +41,7 @@ namespace Conduit.Runtime
 
         internal async Task WriteAsync(string payload, CancellationToken ct)
         {
-            await writeGate.WaitAsync(ct);
+            await writeGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 var byteCount = utf8NoBom.GetByteCount(payload);
@@ -53,8 +53,8 @@ namespace Conduit.Runtime
                 {
                     var written = utf8NoBom.GetBytes(payload.AsSpan(), buffer.AsSpan());
                     buffer[written++] = (byte)'\n';
-                    await output.WriteAsync(buffer, 0, written, ct);
-                    await output.FlushAsync(ct);
+                    await output.WriteAsync(buffer, 0, written, ct).ConfigureAwait(false);
+                    await output.FlushAsync(ct).ConfigureAwait(false);
                 }
                 finally
                 {

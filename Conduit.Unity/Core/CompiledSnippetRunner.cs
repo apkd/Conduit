@@ -56,7 +56,7 @@ namespace Conduit
 
                 displayName = snippet.DisplayName;
                 ct.ThrowIfCancellationRequested();
-                var value = snippet.Method.Invoke(null, null);
+                var value = snippet.Method.Invoke(null, new object[] { ct });
                 if (value is Task<object> resultTask)
                     value = await resultTask;
                 else if (value is Task task)
@@ -73,15 +73,11 @@ namespace Conduit
                     return_value = BridgeValueFormatter.Format(value),
                 };
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
             catch (Exception exception)
             {
-                exception = exception is TargetInvocationException { InnerException: { } inner }
-                    ? inner
-                    : exception;
+                exception = BridgeExceptionFormatter.UnwrapTargetInvocationException(exception);
+                if (exception is OperationCanceledException)
+                    ct.ThrowIfCancellationRequested();
                 var result = BridgeCommandResult.FromException(exception);
                 result.display_name = displayName;
                 return result;

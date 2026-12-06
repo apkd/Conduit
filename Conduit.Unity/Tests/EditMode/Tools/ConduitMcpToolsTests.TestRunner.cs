@@ -99,7 +99,7 @@ public sealed partial class ConduitMcpToolsTests
             OperationPersistence.SaveActiveOperation(operation, operation.Kind);
             var restored = OperationPersistence.RestoreActiveOperation()!;
             Assert.That(restored.IsAsync, Is.EqualTo(runAsync));
-            Assert.That(OperationPersistence.IsStaleRestoredOperation(restored, restored.Kind, false, false), Is.False);
+            Assert.That(OperationPersistence.IsStaleRestoredOperation(restored, restored.Kind, false), Is.False);
             monitor.Observe(restored);
             var finished = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5)));
             Assert.That(finished, Is.SameAs(completion.Task));

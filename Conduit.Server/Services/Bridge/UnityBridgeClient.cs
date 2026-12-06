@@ -81,10 +81,22 @@ public sealed partial class UnityBridgeClient
         int? processIdHint,
         CancellationToken ct,
         CancellationToken commandCancellation = default,
-        bool waitForCompletion = false
+        bool waitForCompletion = false,
+        TaskCompletionSource? admitted = null,
+        bool resumeOnly = false
     )
     {
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
+        if (PlayerSelector.TryParse(normalizedProjectPath, out _)
+            && command.CommandType is BridgeCommandTypes.CompilationReferences or BridgeCommandTypes.AssemblyBlob)
+        {
+            var fresh = await ConnectAsync();
+            if (fresh.Connection is not { } isolated || fresh.Result.Handshake is not { } player)
+                return fresh.Result;
+            await using (isolated)
+                return await ExecuteAsync(isolated, player);
+        }
+
         var cacheEntry = connectionCache.GetOrAdd(normalizedProjectPath, static _ => new());
         BridgeClientConnection connection;
         BridgeProjectHandshake handshake;
@@ -97,16 +109,7 @@ public sealed partial class UnityBridgeClient
                 if (cacheEntry.Connection is not null || cacheEntry.Handshake is not null)
                     await cacheEntry.DisposeConnectionAsync();
 
-                var effectiveInitialWindow = timeout < initialConnectWindow ? timeout : initialConnectWindow;
-                using var initialWindowCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                initialWindowCts.CancelAfter(effectiveInitialWindow);
-
-                var connectResult = await TryConnectUntilReadyAsync(
-                    normalizedProjectPath,
-                    DateTimeOffset.UtcNow + effectiveInitialWindow,
-                    initialWindowCts.Token,
-                    ct
-                );
+                var connectResult = await ConnectAsync();
 
                 if (connectResult.Connection is not { } newConnection || connectResult.Result.Handshake is not { } newHandshake)
                     return connectResult.Result;
@@ -124,29 +127,10 @@ public sealed partial class UnityBridgeClient
             cacheEntry.Gate.Release();
         }
 
-        var result = await WaitForCommandResultAsync(
-            connection,
-            handshake,
-            requestId,
-            command.CommandType,
-            timeout,
-            command,
-            commandCancellation,
-            ct,
-            waitForCompletion
-        );
+        var result = await ExecuteAsync(connection, handshake);
 
-        // keep the player isolation workaround; healthy editor connections remain reusable.
-        if (!connection.IsConnected
-            || (handshake.IsPlayer && command.CommandType is BridgeCommandTypes.CompilationReferences
-                or BridgeCommandTypes.AssemblyBlob)
-            || result.FailureKind is BridgeRuntimeFailureKind.ProcessExited
-                or BridgeRuntimeFailureKind.SendFailed
-                or BridgeRuntimeFailureKind.SendTimedOut
-                or BridgeRuntimeFailureKind.StartAckDisconnected
-                or BridgeRuntimeFailureKind.StartAckTimedOut
-                or BridgeRuntimeFailureKind.ResultDisconnected
-                or BridgeRuntimeFailureKind.ResultTimedOut)
+        // A request deadline says nothing about other requests on the multiplexed connection.
+        if (!connection.IsConnected || result.FailureKind == BridgeRuntimeFailureKind.ProcessExited)
         {
             await cacheEntry.Gate.WaitAsync(CancellationToken.None);
             try
@@ -160,6 +144,18 @@ public sealed partial class UnityBridgeClient
         }
 
         return result;
+
+        Task<BridgeClientResult> ExecuteAsync(BridgeClientConnection peer, BridgeProjectHandshake identity)
+            => WaitForCommandResultAsync(peer, identity, requestId, command.CommandType, timeout, command,
+                commandCancellation, ct, waitForCompletion, admitted, resumeOnly);
+
+        async Task<(BridgeClientConnection? Connection, BridgeClientResult Result)> ConnectAsync()
+        {
+            var window = timeout < initialConnectWindow ? timeout : initialConnectWindow;
+            using var initial = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            initial.CancelAfter(window);
+            return await TryConnectUntilReadyAsync(normalizedProjectPath, DateTimeOffset.UtcNow + window, initial.Token, ct);
+        }
     }
 
     internal bool TryGetLiveHandshake(string projectPath, out BridgeProjectHandshake? handshake)

@@ -1,86 +1,46 @@
 #nullable enable
 
-using System.Collections.Generic;
+using System;
 
 namespace Conduit
 {
     sealed class ClientWorkSnapshot
     {
-        internal static readonly ClientWorkSnapshot Empty = new(null, -1, -1, null, false);
-        readonly int activeClientId;
-        readonly int firstQueuedClientId;
-        readonly int[]? additionalQueuedClientIds;
-        readonly bool hasReconnectableWork;
+        internal static readonly ClientWorkSnapshot Empty = new(new(), 0);
+        readonly int firstClient = -1;
+        readonly int[]? otherClients;
+        readonly bool hasDisconnectedWork;
+        readonly long pendingResultExpiry;
 
-        ClientWorkSnapshot(
-            string? activeCommandType,
-            int activeClientId,
-            int firstQueuedClientId,
-            int[]? additionalQueuedClientIds,
-            bool hasReconnectableWork)
+        internal ClientWorkSnapshot(EditorCommandSchedule schedule, long pendingResultExpiry)
         {
-            ActiveCommandType = activeCommandType;
-            this.activeClientId = activeClientId;
-            this.firstQueuedClientId = firstQueuedClientId;
-            this.additionalQueuedClientIds = additionalQueuedClientIds;
-            this.hasReconnectableWork = hasReconnectableWork;
+            this.pendingResultExpiry = pendingResultExpiry;
+            ActiveCommandType = schedule.ActiveCommandType;
+            var operations = schedule.Operations;
+            if (operations.Count == 0)
+                return;
+
+            firstClient = operations[0].ClientID;
+            hasDisconnectedWork = firstClient == 0;
+            if (operations.Count == 1)
+                return;
+
+            otherClients = new int[operations.Count - 1];
+            for (var index = 1; index < operations.Count; index++)
+            {
+                var clientId = operations[index].ClientID;
+                otherClients[index - 1] = clientId;
+                hasDisconnectedWork |= clientId == 0;
+            }
         }
 
         internal string? ActiveCommandType { get; }
-
-        internal bool HasOutstandingWork => activeClientId >= 0 || firstQueuedClientId >= 0 || hasReconnectableWork;
-
-        internal static ClientWorkSnapshot Create(
-            PendingOperationState? activeOperation,
-            List<PendingOperationState> queuedOperations,
-            bool hasPendingResult)
-        {
-            var firstQueuedClientId = queuedOperations.Count == 0
-                ? -1
-                : queuedOperations[0].ClientID;
-            var additionalQueuedClientIds = queuedOperations.Count <= 1
-                ? null
-                : new int[queuedOperations.Count - 1];
-            var hasReconnectableWork = hasPendingResult
-                                       || activeOperation?.ClientID == 0
-                                       || firstQueuedClientId == 0;
-            for (var index = 1; index < queuedOperations.Count; index++)
-            {
-                var clientId = queuedOperations[index].ClientID;
-                additionalQueuedClientIds![index - 1] = clientId;
-                hasReconnectableWork |= clientId == 0;
-            }
-
-            return new(
-                activeOperation?.CommandType,
-                activeOperation?.ClientID ?? -1,
-                firstQueuedClientId,
-                additionalQueuedClientIds,
-                hasReconnectableWork
-            );
-        }
+        internal bool HasOutstandingWork => firstClient >= 0 || HasReconnectableWorkForAnyClient();
 
         internal bool HasOutstandingClientWork(int clientId)
-        {
-            if (clientId <= 0)
-                return false;
+            => clientId > 0 && (firstClient == clientId || otherClients != null && Array.IndexOf(otherClients, clientId) >= 0);
 
-            if (activeClientId == clientId)
-                return true;
-
-            if (firstQueuedClientId == clientId)
-                return true;
-
-            if (additionalQueuedClientIds == null)
-                return false;
-
-            foreach (var queuedClientId in additionalQueuedClientIds)
-                if (queuedClientId == clientId)
-                    return true;
-
-            return false;
-        }
-
-        internal bool HasReconnectableWorkForAnyClient() => hasReconnectableWork;
+        internal bool HasReconnectableWorkForAnyClient()
+            => hasDisconnectedWork || pendingResultExpiry != 0 && DateTime.UtcNow.Ticks < pendingResultExpiry;
     }
 }

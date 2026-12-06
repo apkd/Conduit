@@ -57,6 +57,7 @@ public sealed partial class ConduitMcpToolsTests
                 new() { command_type = BridgeCommandTypes.Status }
             ),
             BridgeMessage.CreateCancelCommand("cancel"),
+            BridgeMessage.CreateResumeCommand("resume"),
             BridgeMessage.CreateCommandStarted("started"),
             BridgeMessage.CreateCommandResult(
                 "result",

@@ -302,6 +302,8 @@ public sealed class UnityTools
         """
         Immediately compiles and runs a one-off C# snippet inside the selected Unity Editor or Development player.
         Pass a snippet filename returned by an earlier invocation, such as `7.cs`, to run it again without recompiling.
+        Snippets start on Unity's main thread. While one awaits an incomplete Task, another can run on the same target.
+        Use the invocation's CancellationToken `ct` (e.g. `await Task.Delay(60_000, ct);`) to respond to cancellation of this MCP request.
         Supports top-level statements, local functions, leading using directives, leading type declarations, and leading static fields.
         You can optionally return a result value to print it in the response.
         The generated snippet already imports System, System.Collections.Generic, System.IO, Linq, Tasks, and UnityEngine; Editor snippets also import UnityEditor.

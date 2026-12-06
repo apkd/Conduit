@@ -7,6 +7,168 @@ namespace Conduit;
 public sealed class ProjectCommandQueueTests
 {
     [Test]
+    public async Task IdleTargetsRetireButDetachedWorkStillOwnsItsQueue(CancellationToken ct)
+    {
+        var queues = new ProjectCommandQueues();
+        var readers = new List<ProjectCommandQueue>();
+        var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var caller = new CancellationTokenSource();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            var active = Submit("player:1", "hold", caller.Token);
+            await began.Task.WaitAsync(ct);
+            caller.Cancel();
+            await Assert.That((await active).Outcome).IsEqualTo(ToolOutcome.Cancelled);
+
+            var next = Submit("player:1", "next", ct);
+            await Assert.That(readers.Count).IsEqualTo(1);
+            foreach (var target in new[] { "player:2", "/tmp/conduit-missing-target" })
+            {
+                var result = await Submit(target, "absent", ct);
+                await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
+                await readers[^1].Completion.WaitAsync(ct);
+            }
+            await Assert.That(next.IsCompleted).IsFalse();
+            release.SetResult();
+            await Assert.That((await next).Outcome).IsEqualTo(ToolOutcome.Success);
+            await readers[0].Completion.WaitAsync(ct);
+
+            var fresh = await Submit("player:1", "fresh", ct);
+            await Assert.That(fresh.Outcome).IsEqualTo(ToolOutcome.Success);
+            await readers[^1].Completion.WaitAsync(ct);
+        }
+        finally
+        {
+            stop.Cancel();
+            await Task.WhenAll(readers.Select(q => q.Completion));
+        }
+
+        Task<ToolExecutionResult> Submit(string target, string action, CancellationToken token) =>
+            queues.EnqueueAsync(target, null, new() { CommandType = BridgeCommandTypes.Help, Target = action }, token, () =>
+            {
+                var queue = new ProjectCommandQueue(NullLogger<ProjectCommandQueue>.Instance, async (work, lifetime) =>
+                {
+                    if (work.Command.Target == "absent")
+                        return ToolExecutionResult.NotConnected(work.Session.ProjectPath);
+                    if (work.Command.Target == "hold")
+                    {
+                        began.SetResult();
+                        await release.Task.WaitAsync(lifetime);
+                    }
+                    return ToolExecutionResult.Success("");
+                }, stop.Token);
+                readers.Add(queue);
+                return queue;
+            });
+    }
+
+    [Test]
+    public async Task SnippetsEnterInOrderFinishIndependentlyAndCannotOvertakeAnExclusiveCommand(CancellationToken ct)
+    {
+        var session = new ProjectSession("/tmp/conduit-overlap");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var caller = new CancellationTokenSource();
+        var commands = new[] { Snippet(caller.Token), Snippet(ct),
+            new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.PlayMode }, ct), Snippet(ct) };
+        var entered = commands.Select(_ => Signal()).ToArray();
+        var release = commands.Select(_ => Signal()).ToArray();
+        var queue = new ProjectCommandQueue(NullLogger<ProjectCommandQueue>.Instance, async (command, lifetime) =>
+        {
+            int i = Array.IndexOf(commands, command);
+            entered[i].SetResult();
+            await release[i].Task.WaitAsync(lifetime);
+            return ToolExecutionResult.Success("", i.ToString());
+        }, stop.Token);
+        try
+        {
+            var calls = commands.Select(command => queue.EnqueueAsync(command, command.RequestCancellation)).ToArray();
+            await entered[0].Task.WaitAsync(ct);
+            await Assert.That(entered[1].Task.IsCompleted).IsFalse();
+            commands[0].Started!.SetResult();
+            await entered[1].Task.WaitAsync(ct);
+            commands[1].Started!.SetResult();
+            release[1].SetResult();
+            await Assert.That((await calls[1]).ReturnValue).IsEqualTo("1");
+            caller.Cancel();
+            await Assert.That((await calls[0]).Outcome).IsEqualTo(ToolOutcome.Cancelled);
+            await Assert.That(entered[2].Task.IsCompleted).IsFalse();
+            release[0].SetResult();
+            await entered[2].Task.WaitAsync(ct);
+            await Assert.That(entered[3].Task.IsCompleted).IsFalse();
+            release[2].SetResult();
+            await entered[3].Task.WaitAsync(ct);
+            release[3].SetResult(); // a result without an ACK still releases admission
+            await Assert.That((await calls[3]).ReturnValue).IsEqualTo("3");
+        }
+        finally
+        {
+            stop.Cancel();
+            await queue.Completion;
+        }
+
+        QueuedProjectCommand Snippet(CancellationToken token) => new(session, new() { CommandType = BridgeCommandTypes.ExecuteCode }, token);
+        static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    [Test]
+    public async Task CancellingAWaitingExclusiveCommandLetsTheNextSnippetSignalItsPredecessor(CancellationToken ct)
+    {
+        var session = new ProjectSession("/tmp/conduit-cancelled-barrier");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var cancel = new CancellationTokenSource();
+        var first = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.ExecuteCode }, ct);
+        var second = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.ExecuteCode }, ct);
+        var barrier = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.PlayMode }, cancel.Token);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = new ProjectCommandQueue(NullLogger<ProjectCommandQueue>.Instance, async (command, lifetime) =>
+        {
+            if (command == barrier)
+                throw new InvalidOperationException("The cancelled barrier ran.");
+            command.Started!.SetResult();
+            if (command == second)
+                release.SetResult();
+            await release.Task.WaitAsync(lifetime);
+            return ToolExecutionResult.Success("");
+        }, stop.Token);
+        try
+        {
+            var a = queue.EnqueueAsync(first, ct);
+            await first.Started!.Task.WaitAsync(ct);
+            var exclusive = queue.EnqueueAsync(barrier, cancel.Token);
+            var b = queue.EnqueueAsync(second, ct);
+            cancel.Cancel();
+            await Assert.That((await exclusive).Outcome).IsEqualTo(ToolOutcome.Cancelled);
+            await Assert.That((await b.WaitAsync(ct)).Outcome).IsEqualTo(ToolOutcome.Success);
+            await Assert.That((await a).Outcome).IsEqualTo(ToolOutcome.Success);
+            await Assert.That((await barrier.Completion.Task).Outcome).IsEqualTo(ToolOutcome.Cancelled);
+        }
+        finally
+        {
+            stop.Cancel();
+            await queue.Completion;
+        }
+    }
+
+    [Test]
+    public async Task FinishingOneRequestDoesNotHideAnotherRunningRequest(CancellationToken ct)
+    {
+        var session = new ProjectSession("/tmp/conduit-session-ownership");
+        var first = new BridgeCommand { CommandType = BridgeCommandTypes.ExecuteCode };
+        var second = new BridgeCommand { CommandType = BridgeCommandTypes.ExecuteCode };
+        var a = session.StartCommand(first);
+        var b = session.StartCommand(second);
+        session.FinishCommand(b);
+        await Assert.That(session.InspectWait(first).Running).IsTrue();
+        await Assert.That(session.InspectWait(second).Running).IsFalse();
+        await Assert.That(session.CanExpire(DateTimeOffset.UtcNow)).IsFalse();
+        await Assert.That(session.ToListItem(DateTimeOffset.UtcNow).Status).IsEqualTo(ProjectStatus.ConnectedBusy);
+        session.FinishCommand(a);
+        await Assert.That(session.CanExpire(DateTimeOffset.UtcNow)).IsTrue();
+    }
+
+    [Test]
     public async Task RecordCallerCancellationReportsThatBackgroundCaptureContinues(CancellationToken ct)
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,7 +337,7 @@ public sealed class ProjectCommandQueueTests
             async (command, _) =>
             {
                 Interlocked.Increment(ref invocationCount);
-                var context = command.Session.StartCommand(command.Command);
+                var requestId = command.Session.StartCommand(command.Command);
                 try
                 {
                     started.TrySetResult(true);
@@ -186,7 +348,7 @@ public sealed class ProjectCommandQueueTests
                 }
                 finally
                 {
-                    command.Session.FinishCommand(context.RequestId, reachable: true);
+                    command.Session.FinishCommand(requestId);
                     finished.TrySetResult(true);
                 }
             },
@@ -281,7 +443,9 @@ public sealed class ProjectCommandQueueTests
     }
 
     [Test]
-    public async Task CallerCancellationBeforeAdmissionOrExecutionDoesNotRunCommands(CancellationToken ct)
+    [Arguments(BridgeCommandTypes.Help)]
+    [Arguments(BridgeCommandTypes.ExecuteCode)]
+    public async Task CallerCancellationBeforeAdmissionOrExecutionDoesNotRunCommands(string kind, CancellationToken ct)
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -309,14 +473,14 @@ public sealed class ProjectCommandQueueTests
         try
         {
             await started.Task.WaitAsync(ct);
-            var pending = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.Help }, callerCancellation.Token);
+            var pending = new QueuedProjectCommand(session, new() { CommandType = kind }, callerCancellation.Token);
             var pendingTask = queue.EnqueueAsync(pending, callerCancellation.Token);
             callerCancellation.Cancel();
             var callerResult = await pendingTask.WaitAsync(ct);
             await Assert.That(callerResult.Outcome).IsEqualTo(ToolOutcome.Cancelled);
             await Assert.That(pending.Completion.Task.IsCompleted).IsFalse();
 
-            var rejected = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.Help }, callerCancellation.Token);
+            var rejected = new QueuedProjectCommand(session, new() { CommandType = kind }, callerCancellation.Token);
             var rejectedResult = await queue.EnqueueAsync(rejected, callerCancellation.Token).WaitAsync(ct);
             await Assert.That(rejectedResult.Outcome).IsEqualTo(ToolOutcome.Cancelled);
             await Assert.That(rejected.Completion.Task.IsCompletedSuccessfully).IsTrue();

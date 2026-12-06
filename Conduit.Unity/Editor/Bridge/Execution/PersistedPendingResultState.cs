@@ -10,5 +10,7 @@ namespace Conduit
         public string RequestID = string.Empty;
         public string CommandType = string.Empty;
         public BridgeCommandResult Result = new();
+        public long ExpiresUtcTicks;
+        public bool Delivered;
     }
 }
