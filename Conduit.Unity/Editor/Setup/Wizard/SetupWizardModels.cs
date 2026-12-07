@@ -65,6 +65,7 @@ namespace Conduit
         internal SetupActionState State { get; set; }
         internal string Label { get; set; }
         internal string Hint { get; set; }
+        internal string? LastError { get; set; }
         internal bool IsOutdated { get; set; }
     }
 

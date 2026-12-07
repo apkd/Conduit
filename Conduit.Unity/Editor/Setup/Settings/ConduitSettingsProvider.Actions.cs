@@ -67,6 +67,9 @@ namespace Conduit
                 GUI.backgroundColor = previousColor;
             }
 
+            if (model.LastError is { } error)
+                EditorGUILayout.HelpBox(error, MessageType.Error);
+
             if (model.Hint.Length > 0)
             {
                 hintStyle ??= new(EditorStyles.wordWrappedMiniLabel) { richText = true };
@@ -98,7 +101,7 @@ namespace Conduit
             catch (OperationCanceledException) { }
             catch (Exception exception)
             {
-                actionErrors[actionKind] = true;
+                actionErrors[actionKind] = exception.Message;
                 Debug.LogException(exception);
             }
             finally
@@ -120,7 +123,7 @@ namespace Conduit
         }
 
         bool HasError(SetupActionKind actionKind)
-            => actionErrors.TryGetValue(actionKind, out var hasError) && hasError;
+            => actionErrors.ContainsKey(actionKind);
 
         void RefreshInstalledEditors(EditorClientSpec[] specs)
         {

@@ -66,7 +66,7 @@ namespace Conduit
             "travel with the project, and makes Conduit available to other projects using that profile."
         );
 
-        readonly Dictionary<SetupActionKind, bool> actionErrors = new();
+        readonly Dictionary<SetupActionKind, string> actionErrors = new();
         readonly HashSet<string> installedEditorIds = new(StringComparer.Ordinal);
         readonly Dictionary<string, string> editorLabels = new(StringComparer.Ordinal);
         readonly GUIContent selectedEditorContent = new();
@@ -184,12 +184,12 @@ namespace Conduit
             bool isNixOsManaged = ServerInstallation.IsNixOsManagedExecutablePath(
                 effectiveExecutablePath
             );
+            actionErrors.TryGetValue(SetupActionKind.DownloadServer, out var downloadError);
             var downloadModel = SetupActionEvaluator.EvaluateDownloadButton(
                 location,
-                settings.ServerExecutablePath,
-                configuredExecutablePath,
+                effectiveExecutablePath,
                 runningAction == SetupActionKind.DownloadServer,
-                HasError(SetupActionKind.DownloadServer)
+                downloadError
             );
 
             bool clientOutdated = packageUpdateStatus.State is ConduitPackageUpdateState.Outdated;
