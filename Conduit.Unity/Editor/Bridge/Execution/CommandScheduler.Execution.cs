@@ -20,7 +20,7 @@ namespace Conduit
                 {
                     case BridgeCommandKind.PlayMode:
                     case BridgeCommandKind.EditMode:
-                        editorModeTransition.Start(commandKind, operation.IsRestored);
+                        editorModeTransition.Start(operation);
                         break;
                     case BridgeCommandKind.Screenshot:
                         await ExecuteScreenshotAsync(operation);
@@ -155,7 +155,7 @@ namespace Conduit
                 case BridgeCommandKind.PlayMode:
                 case BridgeCommandKind.EditMode:
                     logCapture.Start(operation.Kind);
-                    editorModeTransition.Start(operation.Kind, restoredOperation: true);
+                    editorModeTransition.Start(operation);
                     break;
                 case BridgeCommandKind.RefreshAssetDatabase:
                 case BridgeCommandKind.ReimportAssets:
@@ -208,10 +208,25 @@ namespace Conduit
 
         void HandleClientDisconnected(int clientId)
         {
-            foreach (var operation in schedule.Operations)
-                if (operation.ClientID == clientId)
+            for (var index = schedule.Operations.Count - 1; index >= 0; index--)
+            {
+                var operation = schedule.Operations[index];
+                if (operation.ClientID != clientId)
+                    continue;
+
+                if (operation.Kind == BridgeCommandKind.DiscardScenes && operation != activeOperation)
+                    WithdrawQueuedDiscard(operation);
+                else
                     operation.ClientID = 0;
+            }
             UpdateSnapshot();
+        }
+
+        PersistedPendingResultState WithdrawQueuedDiscard(PendingOperationState operation)
+        {
+            var result = BridgeCommandResult.RequestCancelled();
+            FinishOperation(operation, result);
+            return RememberResult(operation, result); // a v10 server may retry this ID after losing the connection
         }
 
         void AbandonActiveOperation(PendingOperationState operation)

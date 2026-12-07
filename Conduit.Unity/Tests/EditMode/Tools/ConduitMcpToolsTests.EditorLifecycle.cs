@@ -297,30 +297,54 @@ public sealed partial class ConduitMcpToolsTests
         }
     }
 
-    [Test]
-    public void PlayModePersistedOperation_RestoresCommand()
+    [UnityTest]
+    public IEnumerator RestoredPlayMode_ObservesAVetoOfAnExistingTransition()
     {
-        var pendingOperation = new PendingOperationState
+        var previous = OperationPersistence.RestoreActiveOperation();
+        var operation = new PendingOperationState
         {
-            RequestID = "play-restore-test",
+            RequestID = Guid.NewGuid().ToString("N"),
+            Kind = BridgeCommandKind.PlayMode,
             CommandType = BridgeCommandTypes.PlayMode,
-            ToolUsageStartedUtcTicks = 123456789L,
+            ToolUsageStartedUtcTicks = DateTime.UtcNow.Ticks,
         };
+        BridgeCommandResult? result = null;
+        var transition = new EditorModeTransition(value => { result = value; return Task.CompletedTask; });
+        int attempts = 0;
 
         try
         {
             OperationPersistence.ClearActiveOperation();
-            OperationPersistence.SaveActiveOperation(pendingOperation, BridgeCommandKind.PlayMode);
+            EditorApplication.playModeStateChanged += VetoEntry;
+            EditorApplication.isPlaying = true;
+            yield return null;
 
-            var restoredOperation = OperationPersistence.RestoreActiveOperation();
-            Assert.That(restoredOperation, Is.Not.Null);
-            Assert.That(restoredOperation!.CommandType, Is.EqualTo(BridgeCommandTypes.PlayMode));
-            Assert.That(restoredOperation.IsRestored, Is.EqualTo(true));
-            Assert.That(restoredOperation.ToolUsageStartedUtcTicks, Is.EqualTo(123456789L));
+            var restored = OperationPersistence.RestoreActiveOperation();
+            Assert.That(restored?.ToolUsageStartedUtcTicks, Is.EqualTo(operation.ToolUsageStartedUtcTicks));
+            transition.Start(restored!);
+            Assert.That(result?.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+            Assert.That(attempts, Is.EqualTo(1));
         }
         finally
         {
-            OperationPersistence.ClearActiveOperation();
+            EditorApplication.playModeStateChanged -= VetoEntry;
+            transition.Stop();
+            if (previous != null)
+                OperationPersistence.SaveActiveOperation(previous, previous.Kind);
+            else
+                OperationPersistence.ClearActiveOperation();
+        }
+
+        void VetoEntry(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.ExitingEditMode)
+                return;
+            if (++attempts == 1)
+            {
+                transition.Start(operation); // a client joins a change initiated by the editor
+                transition.Stop(); // only the checkpoint survives a domain reload
+            }
+            EditorApplication.isPlaying = false;
         }
     }
 

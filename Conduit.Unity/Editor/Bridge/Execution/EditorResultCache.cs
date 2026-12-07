@@ -5,8 +5,7 @@ using System.Collections.Generic;
 
 namespace Conduit
 {
-    // A successful write isn't a receipt. Snippet reconnects may replay a recent terminal
-    // result, but never start the snippet again if its result has expired.
+    // a successful write isn't a receipt. reconnecting clients can still need a recent result.
     [Serializable]
     sealed class EditorResultCache
     {
@@ -33,22 +32,48 @@ namespace Conduit
             => exclusive?.RequestID == requestId ? exclusive :
                 results.Find(entry => entry.RequestID == requestId && entry.ExpiresUtcTicks > DateTime.UtcNow.Ticks);
 
-        internal void ForgetPreviousExclusive() => exclusive = null;
+        internal void ReleaseExclusive()
+        {
+            // protocol 10 clients can repeat these commands by ID after a lost response.
+            if (exclusive is { CommandType: BridgeCommandTypes.PlayMode or BridgeCommandTypes.EditMode or BridgeCommandTypes.DiscardScenes } entry)
+                AddRecent(entry);
+            exclusive = null;
+        }
 
         internal void Add(PersistedPendingResultState entry)
         {
-            if (entry.CommandType != BridgeCommandTypes.ExecuteCode)
+            var kind = BridgeCommandKinds.Parse(entry.CommandType);
+            if (kind == BridgeCommandKind.ExecuteCode || kind == BridgeCommandKind.DiscardScenes && entry.Result.outcome == ToolOutcome.Cancelled)
+                AddRecent(entry);
+            else if (!BridgeCommandKinds.CanRunAlongsideSnippets(kind))
             {
-                // Exclusive side effects retain their last undelivered result without a size or time limit.
-                if (!BridgeCommandKinds.CanRunAlongsideSnippets(BridgeCommandKinds.Parse(entry.CommandType)))
-                    exclusive = entry;
-                return;
+                ReleaseExclusive();
+                exclusive = entry;
             }
+        }
+
+        void AddRecent(PersistedPendingResultState entry)
+        {
             var now = DateTime.UtcNow.Ticks;
-            entry.ExpiresUtcTicks = now + lifetime;
             var bytes = RetainedBytes(entry.Result);
             if (bytes > MaxBytes)
-                return;
+            {
+                if (entry.CommandType == BridgeCommandTypes.ExecuteCode)
+                    return; // a snippet resume cannot execute missing work
+
+                // remember the ID without retaining oversized logs or changing an in-flight response.
+                entry = new()
+                {
+                    CommandType = entry.CommandType, RequestID = entry.RequestID, Delivered = true,
+                    Result = new()
+                    {
+                        outcome = entry.Result.outcome,
+                        diagnostic = $"Original request: {entry.Result.outcome}. The full response was too large to retain.",
+                    },
+                };
+                bytes = RetainedBytes(entry.Result);
+            }
+            entry.ExpiresUtcTicks = now + lifetime;
 
             var index = results.Count;
             while (index > 0 && results.Count - index < Capacity - 1)
@@ -64,10 +89,9 @@ namespace Conduit
 
         internal void MarkDelivered(PersistedPendingResultState entry)
         {
-            if (entry.CommandType == BridgeCommandTypes.ExecuteCode)
-                entry.Delivered = true;
-            else if (exclusive == entry)
-                exclusive = null;
+            entry.Delivered = true;
+            if (exclusive == entry)
+                ReleaseExclusive();
         }
 
         static long RetainedBytes(BridgeCommandResult result)

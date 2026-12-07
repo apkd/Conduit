@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -314,6 +316,47 @@ public sealed partial class UnityBridgeClientTests
         await Task.Delay(deadline + TimeSpan.FromMilliseconds(100), ct);
         bridge.ReleaseFirstCommand();
         await Assert.That((await run).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
+    }
+
+    [Test]
+    [Arguments(BridgeCommandTypes.PlayMode)]
+    [Arguments(BridgeCommandTypes.EditMode)]
+    public async Task ModeChangeRecoversItsCompletedResultFromAV10Editor(string tool, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-v10-mode-");
+        try
+        {
+            var settings = project.CreateSubdirectory("ProjectSettings");
+            File.WriteAllText(Path.Combine(settings.FullName, "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+            await using var client = await McpClient.CreateAsync(new StdioClientTransport(new()
+            {
+                Command = "dotnet",
+                Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log")],
+                EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project.FullName },
+            }), cancellationToken: ct);
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0, handshakeProtocolVersion: 10);
+            var completed = new Dictionary<string, BridgeCommandResult>();
+            bridge.ReplyAfterAck = request =>
+            {
+                // In v10 only snippets have a resume frame; modes reattach by command type and original ID.
+                if ((string?)request["message_type"] != "command" || (string?)request["command"]?["command_type"] != tool)
+                    return BridgeCommandResult.Error("Not a matching mode command.");
+                var id = (string)request["request_id"]!;
+                if (completed.TryGetValue(id, out var cached))
+                    return cached;
+                completed.Add(id, BridgeCommandResult.Success(Guid.NewGuid().ToString("N")));
+                return null;
+            };
+            var result = await client.CallToolAsync(tool, new Dictionary<string, object?> { ["projectPath"] = project.FullName }, cancellationToken: ct);
+
+            await Assert.That(result.IsError == true).IsFalse();
+            await Assert.That(completed.Count).IsEqualTo(1);
+            await Assert.That(((TextContentBlock)result.Content.Single()).Text).Contains(completed.Values.Single().ReturnValue!);
+        }
+        finally { project.Delete(recursive: true); }
     }
 
     [Test]

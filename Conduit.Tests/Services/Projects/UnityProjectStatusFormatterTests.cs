@@ -73,6 +73,17 @@ public sealed class UnityProjectStatusFormatterTests
     }
 
     [Test]
+    public async Task PingReportShowsTheActiveCommandWhileTheEditorIsStillInEditMode()
+    {
+        var snapshot = new UnityPingSnapshot { EditorMode = "edit mode", ActiveCommandType = BridgeCommandTypes.PlayMode };
+
+        var report = UnityProjectStatusFormatter.FormatPingReport(snapshot);
+
+        await Assert.That(report).Contains(snapshot.EditorMode);
+        await Assert.That(report).Contains(snapshot.ActiveCommandType);
+    }
+
+    [Test]
     public async Task PingReportShowsActiveTestRun()
     {
         var report = UnityProjectStatusFormatter.FormatPingReport(

@@ -11,45 +11,35 @@ namespace Conduit
         // play mode flags can lag for a frame or two; a short grace period avoids false busy failures
         static readonly TimeSpan enterPlayModeBusyWaitTimeout = TimeSpan.FromSeconds(1);
         readonly Func<BridgeCommandResult, Task> complete;
-        BridgeCommandKind commandKind;
-        bool hooksInstalled;
-        bool restoredOperation;
-        bool enterPlayModeRequested;
-        bool exitPlayModeRequested;
+        PendingOperationState? operation;
         double enterPlayModeBusyWaitDeadline;
 
         internal EditorModeTransition(Func<BridgeCommandResult, Task> complete)
             => this.complete = complete;
 
-        internal void Start(BridgeCommandKind commandKind, bool restoredOperation)
+        internal void Start(PendingOperationState operation)
         {
-            this.commandKind = commandKind;
-            this.restoredOperation = restoredOperation;
-            InstallHooks();
-            ResetState();
+            this.operation = operation;
+            EditorApplication.update += TryAdvance;
             TryAdvance();
         }
 
         internal void Stop()
         {
-            if (hooksInstalled)
-            {
-                hooksInstalled = false;
-                EditorApplication.update -= OnUpdate;
-            }
-
-            commandKind = BridgeCommandKind.Unknown;
-            restoredOperation = false;
-            ResetState();
+            if (operation == null)
+                return;
+            EditorApplication.update -= TryAdvance;
+            operation = null;
+            enterPlayModeBusyWaitDeadline = 0;
         }
 
-        internal static bool ShouldWaitToEnterPlayMode(bool isCompiling, bool isUpdating, bool isPlayingOrWillChangePlaymode)
-            => isCompiling || isUpdating || isPlayingOrWillChangePlaymode;
+        internal static bool ShouldWaitToEnterPlayMode(bool isCompiling, bool isUpdating, bool changingMode)
+            => isCompiling || isUpdating || changingMode;
 
         internal static bool ShouldFailEnterPlayForCompileErrors(bool scriptCompilationFailed)
             => scriptCompilationFailed;
 
-        internal static string BuildEnterPlayBusyDiagnostic(bool isCompiling, bool isUpdating, bool isPlayingOrWillChangePlaymode)
+        internal static string BuildEnterPlayBusyDiagnostic(bool isCompiling, bool isUpdating, bool changingMode)
         {
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             builder.Append("Cannot enter play mode while Unity is busy:");
@@ -57,7 +47,7 @@ namespace Conduit
             var appendedReason = false;
             AppendReason("compiling scripts", isCompiling);
             AppendReason("updating assets", isUpdating);
-            AppendReason("changing play mode", isPlayingOrWillChangePlaymode);
+            AppendReason("changing play mode", changingMode);
             builder.Append('.');
             return builder.ToString();
 
@@ -84,108 +74,57 @@ namespace Conduit
                 (false, false) => "Already in edit mode.",
             }) + DetourEditorLifecycle.BuildCompletionSuffix(targetPlayMode);
 
-        void InstallHooks()
-        {
-            if (hooksInstalled)
-                return;
-
-            hooksInstalled = true;
-            EditorApplication.update += OnUpdate;
-        }
-
-        void OnUpdate() => TryAdvance();
-
         void TryAdvance()
         {
-            if (!BridgeCommandKinds.IsEditorMode(commandKind))
+            if (operation is not { } current)
                 return;
 
-            var enterPlayMode = commandKind == BridgeCommandKind.PlayMode;
-            if (!enterPlayMode)
+            bool targetPlayMode = current.Kind == BridgeCommandKind.PlayMode;
+            bool playing = EditorApplication.isPlaying;
+            bool willPlay = EditorApplication.isPlayingOrWillChangePlaymode;
+            if (playing == targetPlayMode && willPlay == targetPlayMode)
             {
-                TryAdvanceExitPlayMode();
+                _ = complete(BridgeCommandResult.Success(
+                    BuildCompletionDiagnostic(targetPlayMode, current.ModeChangeRequested, EditorApplication.isPaused)));
                 return;
             }
 
-            TryAdvanceEnterPlayMode();
+            if (current.ModeChangeRequested)
+            {
+                // a project callback can veto the change before the next editor update.
+                if (willPlay != targetPlayMode)
+                    _ = complete(new()
+                    {
+                        outcome = ToolOutcome.Cancelled,
+                        diagnostic = $"Unity cancelled the transition to {(targetPlayMode ? "Play" : "Edit")} Mode. Check the Editor Console for the reason.",
+                    });
+                return;
+            }
+
+            bool needsRequest = willPlay != targetPlayMode;
+            if (needsRequest && targetPlayMode && !PrepareToEnterPlayMode(playing != willPlay))
+                return;
+
+            // adopt a transition already headed to the target, or checkpoint before the setter can reload the domain.
+            current.ModeChangeRequested = true;
+            OperationPersistence.SaveActiveOperation(current, current.Kind);
+            if (needsRequest)
+                EditorApplication.isPlaying = targetPlayMode;
         }
 
-        void TryAdvanceExitPlayMode()
+        bool PrepareToEnterPlayMode(bool changingMode)
         {
-            if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
+            bool compiling = EditorApplication.isCompiling, updating = EditorApplication.isUpdating;
+            if (ShouldWaitToEnterPlayMode(compiling, updating, changingMode))
             {
-                var changedMode = exitPlayModeRequested;
-                ResetState();
-                _ = complete(
-                    new()
-                    {
-                        outcome = ToolOutcome.Success,
-                        return_value = BuildCompletionDiagnostic(false, changedMode, false),
-                    }
-                );
-                return;
+                var now = EditorApplication.timeSinceStartup;
+                if (enterPlayModeBusyWaitDeadline == 0)
+                    enterPlayModeBusyWaitDeadline = now + enterPlayModeBusyWaitTimeout.TotalSeconds;
+                else if (now >= enterPlayModeBusyWaitDeadline)
+                    _ = complete(BridgeCommandResult.Error(BuildEnterPlayBusyDiagnostic(compiling, updating, changingMode)));
+                return false;
             }
 
-            exitPlayModeRequested = true;
-            EditorApplication.isPlaying = false;
-        }
-
-        void TryAdvanceEnterPlayMode()
-        {
-            if (EditorApplication.isPlaying)
-            {
-                var changedMode = enterPlayModeRequested;
-                ResetState();
-                _ = complete(
-                    new()
-                    {
-                        outcome = ToolOutcome.Success,
-                        return_value = BuildCompletionDiagnostic(true, changedMode, EditorApplication.isPaused),
-                    }
-                );
-                return;
-            }
-
-            if (enterPlayModeRequested)
-            {
-                if (!EditorApplication.isPlayingOrWillChangePlaymode)
-                    enterPlayModeRequested = false; // unity can reject the request after scripts finish compiling
-                else
-                    return;
-            }
-
-            if (restoredOperation && EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                // after reload, Unity may already be carrying out the persisted request
-                enterPlayModeRequested = true;
-                return;
-            }
-
-            if (ShouldWaitToEnterPlayMode(
-                    EditorApplication.isCompiling,
-                    EditorApplication.isUpdating,
-                    EditorApplication.isPlayingOrWillChangePlaymode
-                ))
-            {
-                EnsureBusyWaitDeadline();
-                if (EditorApplication.timeSinceStartup < enterPlayModeBusyWaitDeadline)
-                    return;
-
-                _ = complete(
-                    new()
-                    {
-                        outcome = ToolOutcome.Exception,
-                        diagnostic = BuildEnterPlayBusyDiagnostic(
-                            EditorApplication.isCompiling,
-                            EditorApplication.isUpdating,
-                            EditorApplication.isPlayingOrWillChangePlaymode
-                        ),
-                    }
-                );
-                return;
-            }
-
-            ResetBusyWaitDeadline();
             if (ShouldFailEnterPlayForCompileErrors(EditorUtility.scriptCompilationFailed))
             {
                 _ = complete(
@@ -195,30 +134,11 @@ namespace Conduit
                         diagnostic = BuildEnterPlayCompileErrorDiagnostic(),
                     }
                 );
-                return;
+                return false;
             }
 
             ConduitGameView.PrepareForPlayMode();
-            enterPlayModeRequested = true;
-            EditorApplication.isPlaying = true;
-        }
-
-        void EnsureBusyWaitDeadline()
-        {
-            if (enterPlayModeBusyWaitDeadline > 0)
-                return;
-
-            enterPlayModeBusyWaitDeadline = EditorApplication.timeSinceStartup + enterPlayModeBusyWaitTimeout.TotalSeconds;
-        }
-
-        void ResetBusyWaitDeadline()
-            => enterPlayModeBusyWaitDeadline = 0;
-
-        void ResetState()
-        {
-            ResetBusyWaitDeadline();
-            enterPlayModeRequested = false;
-            exitPlayModeRequested = false;
+            return true;
         }
     }
 }

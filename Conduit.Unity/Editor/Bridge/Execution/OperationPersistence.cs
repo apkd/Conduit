@@ -32,6 +32,7 @@ namespace Conduit
                         IncludeTestNames = operation.IncludeTestNames,
                         TestRunGuid = operation.TestRunGuid,
                         IsAsync = operation.IsAsync,
+                        ModeChangeRequested = operation.ModeChangeRequested,
                         IncludeBackgroundLogs = operation.IncludeBackgroundLogs,
                         ToolUsageStartedUtcTicks = operation.ToolUsageStartedUtcTicks,
                         ReimportAssetPaths = operation.ReimportAssetPaths,
@@ -82,6 +83,7 @@ namespace Conduit
                 IncludeTestNames = restoredState.IncludeTestNames,
                 TestRunGuid = restoredState.TestRunGuid,
                 IsAsync = restoredState.IsAsync,
+                ModeChangeRequested = restoredState.ModeChangeRequested,
                 IncludeBackgroundLogs = restoredState.IncludeBackgroundLogs,
                 ToolUsageStartedUtcTicks = restoredState.ToolUsageStartedUtcTicks,
                 Args = restoredState.Args ?? Array.Empty<string>(),
@@ -184,6 +186,7 @@ namespace Conduit
             public bool IncludeTestNames;
             public string? TestRunGuid;
             public bool IsAsync;
+            public bool ModeChangeRequested;
             public bool IncludeBackgroundLogs;
             public long ToolUsageStartedUtcTicks;
             public string[] ReimportAssetPaths = Array.Empty<string>();

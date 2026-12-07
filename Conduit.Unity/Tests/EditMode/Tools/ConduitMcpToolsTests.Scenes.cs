@@ -101,6 +101,51 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void DiscardScenes_RetryLeavesNewerEditsAlone()
+    {
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"RetryDiscard_{Guid.NewGuid():N}.unity");
+        var active = SceneManager.GetActiveScene();
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            Assert.That(EditorSceneManager.SaveScene(scene, path), Is.True);
+            EditorSceneManager.MarkSceneDirty(scene);
+            var message = BridgeMessage.CreateCommand("discard", new() { command_type = BridgeCommandTypes.DiscardScenes, target = path });
+            BridgeCommandResult? reply = null;
+            var scheduler = new CommandScheduler((_, _, _) => Task.FromResult(true),
+                (_, _, result, _) => { reply = result; return Task.FromResult(true); },
+                (_, _) => throw new NotSupportedException(), _ => true);
+
+            SendDiscard(1);
+            var reloaded = SceneManager.GetSceneByPath(path);
+            Assert.That(reloaded.isDirty, Is.False);
+            SceneManager.SetActiveScene(reloaded);
+            var newerEdit = new GameObject("unsaved edit");
+            EditorSceneManager.MarkSceneDirty(reloaded);
+
+            SendDiscard(2);
+            Assert.That(newerEdit != null && reloaded.isDirty, Is.True);
+
+            void SendDiscard(int client)
+            {
+                reply = null;
+                scheduler.EnqueueIncomingCommand(client, message);
+                scheduler.Pump();
+                scheduler.Pump(); // process the delivery confirmation before the retry
+                Assert.That(reply?.outcome, Is.EqualTo(ToolOutcome.Success));
+            }
+        }
+        finally
+        {
+            SceneManager.SetActiveScene(active);
+            var open = SceneManager.GetSceneByPath(path);
+            if (open.isLoaded)
+                EditorSceneManager.CloseScene(open, true);
+            DeleteTemporaryAsset(path);
+        }
+    }
+
+    [Test]
     public void DiscardScenes_ReloadsDirtySceneWithoutSaving()
     {
         var main = SceneManager.GetActiveScene();

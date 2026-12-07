@@ -57,8 +57,9 @@ public sealed partial class UnityBridgeClient
         // A caller can stop waiting, but an admitted run owns its barrier until the peer settles it.
         using var lifetime = admitted is not null || waitForCompletion
             ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
-        using var cancellationMonitorCts = commandCancellation.CanBeCanceled
-            ? new CancellationTokenSource()
+        var discard = commandType == BridgeCommandTypes.DiscardScenes;
+        using var cancellationMonitorCts = commandCancellation.CanBeCanceled || discard
+            ? CancellationTokenSource.CreateLinkedTokenSource(commandCancellation)
             : null;
         var resultToken = lifetime?.Token ?? timeoutCts.Token;
         var commandSent = false;
@@ -69,19 +70,14 @@ public sealed partial class UnityBridgeClient
         try
         {
             if (await connection.SendCommandAsync(requestId, command, timeoutCts.Token, resumeOnly,
-                    cancelBeforeSend: !resumeOnly && admitted is not null ? commandCancellation : default) is { } notSent)
+                    cancelBeforeSend: !resumeOnly && (admitted is not null || discard) ? commandCancellation : default) is { } notSent)
                 return notSent;
 
             commandSent = true;
             pending.MarkSent();
             if (cancellationMonitorCts is not null)
-                cancellationTask = SendCancellationWhenRequestedAsync(
-                    connection,
-                    requestId,
-                    commandType,
-                    commandCancellation,
-                    cancellationMonitorCts.Token
-                );
+                cancellationTask = SendCancellationWhenRequestedAsync(connection, requestId, commandType,
+                    commandCancellation, discard ? timeoutCts.Token : default, cancellationMonitorCts.Token);
             processExitTask = CreateProcessExitTask(
                 handshake,
                 commandType,
@@ -134,43 +130,26 @@ public sealed partial class UnityBridgeClient
         finally
         {
             connection.RemoveRequest(requestId, pending);
+            cancellationMonitorCts?.Cancel();
+            await cancellationTask;
             timeoutCts.Cancel();
             lifetime?.Cancel();
-            if (cancellationMonitorCts is not null
-                && !commandCancellation.IsCancellationRequested)
-                cancellationMonitorCts.Cancel();
 
             if (processExitTask is not null)
                 await processExitTask;
-            await cancellationTask;
         }
 
-        static async Task SendCancellationWhenRequestedAsync(
-            BridgeClientConnection connection,
-            string requestId,
-            string commandType,
-            CancellationToken commandCancellation,
-            CancellationToken stopMonitoring
-        )
+        static async Task SendCancellationWhenRequestedAsync(BridgeClientConnection connection, string requestId,
+            string commandType, CancellationToken caller, CancellationToken discardDeadline, CancellationToken wake)
         {
-            if (!commandCancellation.CanBeCanceled)
-                return;
-
-            if (!commandCancellation.IsCancellationRequested)
+            try
             {
-                using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    commandCancellation,
-                    stopMonitoring
-                );
-
-                try
-                {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, waitCts.Token);
-                }
-                catch (OperationCanceledException) { }
+                await Task.Delay(Timeout.InfiniteTimeSpan, wake);
             }
+            catch (OperationCanceledException) { }
 
-            if (!commandCancellation.IsCancellationRequested)
+            // either deadline can expire first; a discard can be withdrawn while it is queued.
+            if (!caller.IsCancellationRequested && !discardDeadline.IsCancellationRequested)
                 return;
 
             using var sendCts = new CancellationTokenSource(commandCancellationSendTimeout);

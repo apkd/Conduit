@@ -10,6 +10,88 @@ using NUnit.Framework;
 
 public sealed class EditorCommandSchedulerTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void QueuedDiscardReleasesItsPlaceWhenCancelledOrDisconnected(bool disconnect)
+    {
+        var editor = new Editor();
+        var discard = Discard();
+        editor.Command("running");
+        editor.Receive(discard, 2);
+        editor.Command("next");
+        editor.Runner.Pump();
+        try
+        {
+            Assert.That(editor.Starts, Is.EqualTo(new[] { "running" }));
+            editor.Receive(discard, 3);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["discard"].Result.outcome, Is.EqualTo(ToolOutcome.Exception));
+            if (disconnect)
+                editor.Disconnect(2);
+            else
+                editor.Receive(BridgeMessage.CreateCancelCommand("discard"), 2);
+            editor.Runner.Pump();
+
+            Assert.That(editor.Starts, Is.EqualTo(new[] { "running", "next" }));
+            editor.Receive(discard, 3);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["discard"].Client, Is.EqualTo(3));
+            Assert.That(editor.Results["discard"].Result.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+        }
+        finally { editor.FinishAll(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DiscardReceivedAfterDisconnectCannotBeRevivedOnRetry(bool retryBeforeFailedAcknowledgement)
+    {
+        var editor = new Editor();
+        var discard = Discard();
+        editor.Disconnect(1);
+        editor.Receive(discard);
+        if (!retryBeforeFailedAcknowledgement)
+            editor.Runner.Pump();
+        editor.Receive(discard, 2);
+        editor.Runner.Pump();
+        Assert.That(editor.Results["discard"].Result.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+    }
+
+    static BridgeMessage Discard() => BridgeMessage.CreateCommand("discard", new()
+    {
+        command_type = BridgeCommandTypes.DiscardScenes,
+        target = $"Assets/{Guid.NewGuid():N}.unity",
+    });
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RepeatingAModeCommandReturnsItsOriginalResult(bool delivered)
+    {
+        var editor = new Editor { Deliver = delivered };
+        var previous = OperationPersistence.RestoreActiveOperation();
+        try
+        {
+            var mode = BridgeMessage.CreateCommand("mode", new() { command_type = BridgeCommandTypes.EditMode });
+            editor.Receive(mode);
+            if (!delivered)
+                editor.Command("intervening", BridgeCommandTypes.EditMode);
+            editor.Runner.Pump();
+            var original = editor.Results["mode"].Result;
+            Assert.That(original.outcome, Is.EqualTo(ToolOutcome.Success));
+            editor.Runner.Pump(); // process any pending delivery confirmations
+
+            editor.Deliver = true;
+            editor.Receive(mode, 2);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["mode"].Result, Is.SameAs(original));
+            Assert.That(editor.Results["mode"].Client, Is.EqualTo(2));
+        }
+        finally
+        {
+            if (previous != null)
+                OperationPersistence.SaveActiveOperation(previous, previous.Kind);
+        }
+    }
+
     [Test]
     public async Task OutOfOrderCompletionAndCancellationRespectTheExclusiveBarrier()
     {
@@ -93,6 +175,21 @@ public sealed class EditorCommandSchedulerTests
     }
 
     [Test]
+    public void DeliveredDiscardCanReportItsOutcomeEvenWithOversizedLogs()
+    {
+        var cache = new EditorResultCache();
+        var entry = new PersistedPendingResultState
+        {
+            RequestID = "discard",
+            CommandType = BridgeCommandTypes.DiscardScenes,
+            Result = new() { logs = new string('x', 4 * 1024 * 1024) },
+        };
+        cache.Add(entry);
+        cache.MarkDelivered(entry);
+        Assert.That(cache.Find("discard")?.Result.outcome, Is.EqualTo(ToolOutcome.Success));
+    }
+
+    [Test]
     public void UndeliveredExclusiveResultSurvivesLargePayloadsAndInterleavedReads()
     {
         var editor = new Editor { Deliver = false };
@@ -163,7 +260,7 @@ public sealed class EditorCommandSchedulerTests
         internal bool Deliver = true;
 
         internal Editor() => Runner = new(
-            (_, _, _) => Task.FromResult(true),
+            (client, _, _) => Task.FromResult(!disconnected.Contains(client)),
             (client, id, result, _) =>
             {
                 Results[id] = (client, result);

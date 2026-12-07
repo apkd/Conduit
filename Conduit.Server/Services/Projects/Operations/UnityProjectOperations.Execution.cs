@@ -20,9 +20,13 @@ public sealed partial class UnityProjectOperations
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(timeout);
             var result = await Submit(timeoutCts.Token);
-            return !ct.IsCancellationRequested && timeoutCts.IsCancellationRequested && result.Outcome == ToolOutcome.Cancelled
-                ? ToolExecutionResult.Timeout(timeout, $"Unity did not start or finish '{command.CommandType}' within {timeout}.")
-                : result;
+            if (ct.IsCancellationRequested || !timeoutCts.IsCancellationRequested || result.Outcome != ToolOutcome.Cancelled)
+                return result;
+
+            var diagnostic = kind == BridgeCommandKind.DiscardScenes
+                ? $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying."
+                : $"Unity did not start or finish '{command.CommandType}' within {timeout}.";
+            return ToolExecutionResult.Timeout(timeout, diagnostic);
         }
 
         return await clientWaits!.RunAsync(
@@ -144,10 +148,11 @@ public sealed partial class UnityProjectOperations
         }
 
         var execution = await SendAsync(resumeOnly: false);
-        if (ShouldReplayRequest(execution))
+        // a lost discard result cannot authorize discarding newer edits.
+        if (kind != BridgeCommandKind.DiscardScenes && ShouldReplayRequest(execution))
         {
             await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
-            // A lost ACK is not evidence that user code never started.
+            // protocol 10 reattaches mode commands by repeating their ID; resume frames are snippet-only.
             execution = SelectReplayResult(execution, await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode));
         }
 

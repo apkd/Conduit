@@ -161,6 +161,7 @@ public sealed partial class UnityBridgeClientTests
     [Test]
     [Arguments(BridgeCommandTypes.RunTestsEditMode)]
     [Arguments(BridgeCommandTypes.ExecuteCode)]
+    [Arguments(BridgeCommandTypes.DiscardScenes)]
     public async Task CancellingARequestSendsCancellationAndWaitsForUnityToFinish(string commandType, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
@@ -194,6 +195,39 @@ public sealed partial class UnityBridgeClientTests
         ).IsEqualTo("cancel-test-request");
         await Assert.That(result.FailureKind).IsNull();
         await Assert.That(result.Result?.Outcome).IsEqualTo(ToolOutcome.Cancelled);
+    }
+
+    [Test]
+    public async Task TimedOutDiscardWithdrawsTheAcknowledgedRequest(CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var project = $"/tmp/conduit-discard-timeout-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue, waitForCancellation: true);
+        var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+        await client.ProbeAsync(project, null, TestTimeout, ct);
+        var result = await client.ExecuteCommandAsync(project, "discard", new() { CommandType = BridgeCommandTypes.DiscardScenes },
+            TimeSpan.FromSeconds(2), null, ct);
+
+        await Assert.That(result.FailureKind).IsEqualTo(BridgeRuntimeFailureKind.ResultTimedOut);
+        await Assert.That(await bridge.CancelledRequestId.WaitAsync(ct)).IsEqualTo("discard");
+    }
+
+    [Test]
+    public async Task AlreadyCancelledDiscardDoesNotReachUnity(CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var project = $"/tmp/conduit-cancelled-discard-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue);
+        var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+        var result = await client.ExecuteCommandAsync(project, "discard", new() { CommandType = BridgeCommandTypes.DiscardScenes },
+            TestTimeout, null, ct, commandCancellation: new(canceled: true));
+
+        await Assert.That(result.Result?.Outcome).IsEqualTo(ToolOutcome.Cancelled);
+        await Assert.That(bridge.CommandCount).IsEqualTo(0);
     }
 
     [Test]

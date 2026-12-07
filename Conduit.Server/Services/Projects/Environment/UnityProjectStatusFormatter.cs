@@ -143,6 +143,11 @@ static class UnityProjectStatusFormatter
                 }
             }
 
+            if (!string.IsNullOrEmpty(pingSnapshot.ActiveCommandType))
+            {
+                builder.Append("Active command: ");
+                builder.AppendLine(pingSnapshot.ActiveCommandType);
+            }
             builder.Append("Status: ");
             builder.AppendLine(BuildStatusLine(pingSnapshot));
             return ConduitText.FinishText(ref builder);

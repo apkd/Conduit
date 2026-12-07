@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using Conduit;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public sealed partial class ConduitMcpEndToEndTests
 {
@@ -61,6 +63,61 @@ public sealed partial class ConduitMcpEndToEndTests
             {
                 EditorSettings.enterPlayModeOptions = originalOptions;
                 EditorSettings.enterPlayModeOptionsEnabled = originalOptionsEnabled;
+            }
+        }
+    }
+
+    [Test]
+    [Order(23)]
+    public async Task RejectedPlayMode_DoesNotRetryOrBlockDiscardScenes()
+    {
+        OpenSampleScene();
+        var originalOptionsEnabled = EditorSettings.enterPlayModeOptionsEnabled;
+        var originalOptions = EditorSettings.enterPlayModeOptions;
+        var vetoReason = $"Project veto {Guid.NewGuid():N}";
+        int attempts = 0;
+        try
+        {
+            EditorSettings.enterPlayModeOptionsEnabled = true;
+            EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload;
+            EditorApplication.playModeStateChanged += RejectFirstEntry;
+
+            var play = await client.CallToolAsync(BridgeCommandTypes.PlayMode, Args(("projectPath", projectPath)));
+
+            Assert.That(attempts, Is.EqualTo(1));
+            Assert.That(play.IsError, Is.True, play.Text);
+            Assert.That(play.Text, Does.Contain(vetoReason));
+            Assert.That(EditorApplication.isPlayingOrWillChangePlaymode, Is.False);
+
+            var path = CreateTemporarySceneAssetCopy();
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.OpenScene(path, OpenSceneMode.Additive));
+            var discard = await client.CallToolAsync(BridgeCommandTypes.DiscardScenes,
+                Args(("projectPath", projectPath), ("scenePath", path)));
+            Assert.That(discard.IsError, Is.False, discard.Text);
+            var reloaded = SceneManager.GetSceneByPath(path);
+            Assert.That(reloaded.isLoaded && !reloaded.isDirty, Is.True);
+        }
+        finally
+        {
+            EditorApplication.playModeStateChanged -= RejectFirstEntry;
+            try
+            {
+                if (EditorApplication.isPlayingOrWillChangePlaymode)
+                    await RestoreEditModeAsync();
+            }
+            finally
+            {
+                EditorSettings.enterPlayModeOptions = originalOptions;
+                EditorSettings.enterPlayModeOptionsEnabled = originalOptionsEnabled;
+            }
+        }
+
+        void RejectFirstEntry(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.ExitingEditMode && ++attempts == 1)
+            {
+                Debug.LogWarning(vetoReason);
+                EditorApplication.isPlaying = false;
             }
         }
     }

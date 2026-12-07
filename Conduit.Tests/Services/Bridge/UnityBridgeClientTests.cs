@@ -105,6 +105,8 @@ public sealed partial class UnityBridgeClientTests
         public int ConnectionCount => Volatile.Read(ref connectionCount);
         public int CommandCount => Volatile.Read(ref commandCount);
 
+        public Func<JsonNode, BridgeCommandResult?>? ReplyAfterAck { get; set; }
+
         public void ReleaseFirstCommand() => releaseFirstCommand.TrySetResult();
         public void CloseConnection() => closeConnection.TrySetResult();
 
@@ -275,6 +277,15 @@ public sealed partial class UnityBridgeClientTests
                             ["return_value"] = "",
                         },
                     };
+                    if (ReplyAfterAck is { } reply)
+                    {
+                        await WritePayloadAsync(output, commandStarted, cts.Token);
+                        if (reply(commandJson!) is not { } result)
+                            return; // the peer disconnected before sending the completed result
+                        commandResult["result"] = JsonSerializer.SerializeToNode(result, ConduitJsonContext.Default.BridgeCommandResult);
+                        await WritePayloadAsync(output, commandResult, cts.Token);
+                        continue;
+                    }
                     if (commandType == BridgeCommandTypes.CompilationReferences)
                     {
                         commandResult["result"]!["return_value"] = JsonSerializer.Serialize(

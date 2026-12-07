@@ -90,7 +90,7 @@ namespace Conduit
                 return;
 
             if (!BridgeCommandKinds.CanRunAlongsideSnippets(incomingCommandKind))
-                pendingResults.ForgetPreviousExclusive();
+                pendingResults.ReleaseExclusive();
             var pendingOperation = CreateOperation(clientId, message, incomingCommandKind);
             _ = AcknowledgeQueuedCommandAsync(pendingOperation);
             UpdateSnapshot();
@@ -104,6 +104,9 @@ namespace Conduit
 
             if (operation == activeOperation)
             {
+                if (operation.Kind == BridgeCommandKind.DiscardScenes)
+                    return; // a scene reload can only be withdrawn before it starts
+
                 var cancelled = operation.Kind == BridgeCommandKind.Record
                     ? RecordTool.CancelWait()
                     : testRunMonitor.Cancel();
@@ -118,7 +121,7 @@ namespace Conduit
 
             var result = operation.Kind switch
             {
-                BridgeCommandKind.ExecuteCode => BridgeCommandResult.RequestCancelled(),
+                BridgeCommandKind.ExecuteCode or BridgeCommandKind.DiscardScenes => BridgeCommandResult.RequestCancelled(),
                 BridgeCommandKind.Record => new BridgeCommandResult
                     {
                         outcome = ToolOutcome.Cancelled,
@@ -169,6 +172,17 @@ namespace Conduit
 
             if (operation.Cancellation != null && !operation.Cancellation.IsOwnedBy(clientId))
                 return true; // An already accepted reconnect superseded this inbound frame.
+            if (operation.Kind == BridgeCommandKind.DiscardScenes && operation != activeOperation
+                && operation.ClientID != clientId)
+            {
+                // a retry may read the outcome, but only the original connection can authorize a pending discard.
+                if (isClientConnected(operation.ClientID))
+                    _ = sendResult(clientId, requestId, BridgeCommandResult.Error(
+                        "This discard is pending on its original connection. Check 'status' before retrying."), commandType);
+                else
+                    _ = SendResultAsync(clientId, WithdrawQueuedDiscard(operation));
+                return true;
+            }
             operation.ClientID = clientId;
             _ = AcknowledgeQueuedCommandAsync(operation);
             UpdateSnapshot();
@@ -264,7 +278,10 @@ namespace Conduit
                 operation.IsAcknowledged = true;
             else if (operation.ClientID == clientId || operation.ClientID == 0)
             {
-                FinishOperation(operation, BridgeCommandResult.Error("Command was not acknowledged."));
+                if (operation.Kind == BridgeCommandKind.DiscardScenes)
+                    WithdrawQueuedDiscard(operation);
+                else
+                    FinishOperation(operation, BridgeCommandResult.Error("Command was not acknowledged."));
             }
         }
 

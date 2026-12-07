@@ -18,6 +18,7 @@ namespace Conduit
         internal bool IsAsync;
         internal bool RebuildCache;
         internal bool IsRestored;
+        internal bool ModeChangeRequested;
         internal bool IncludeBackgroundLogs;
         internal string? BackgroundLogs;
         internal int ClientID;
