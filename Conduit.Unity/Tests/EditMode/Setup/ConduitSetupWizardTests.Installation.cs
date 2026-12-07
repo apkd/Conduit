@@ -17,7 +17,7 @@ public sealed partial class ConduitSetupWizardTests
         ServerVersionProbe.GetCurrentPackageVersionOverride = static () => "0.2.8";
         ServerVersionProbe.ProbeExecutableVersionOverride = static _ => "0.2.7+sha.old";
 
-        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false, false);
+        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false);
 
         Assert.That(button.State, Is.EqualTo(SetupActionState.Enabled));
         Assert.That(button.Label, Is.EqualTo("Update the MCP server"));
@@ -30,6 +30,24 @@ public sealed partial class ConduitSetupWizardTests
         );
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FailedServerInstallOrUpdateShowsTheErrorAndOffersRetry(bool updating)
+    {
+        string executablePath = updating ? CreateExecutable("conduit-retry") : string.Empty;
+        ServerVersionProbe.GetCurrentPackageVersionOverride = static () => "0.2.8";
+        ServerVersionProbe.ProbeExecutableVersionOverride = static _ => "0.2.7";
+        string error = updating ? $"Close the process using '{executablePath}'." : "Connection interrupted.";
+
+        var button = SetupActionEvaluator.EvaluateDownloadButton(
+            SetupConfigurationLocation.Project, executablePath, false, error
+        );
+
+        Assert.That(button.State, Is.EqualTo(SetupActionState.Enabled));
+        Assert.That(button.Label, Does.Contain("retry").IgnoreCase);
+        Assert.That(button.LastError, Is.EqualTo(error));
+    }
+
     [Test]
     public void MatchingExecutableVersionKeepsDownloadedState()
     {
@@ -39,7 +57,7 @@ public sealed partial class ConduitSetupWizardTests
         ServerVersionProbe.GetCurrentPackageVersionOverride = static () => "0.2.8";
         ServerVersionProbe.ProbeExecutableVersionOverride = static _ => "0.2.8+sha.current";
 
-        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false, false);
+        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false);
 
         Assert.That(button.State, Is.EqualTo(SetupActionState.Success));
         Assert.That(button.Label, Is.EqualTo("MCP server installed"));
@@ -54,7 +72,7 @@ public sealed partial class ConduitSetupWizardTests
         );
         ServerVersionProbe.ProbeExecutableVersionOverride = static _ => null;
 
-        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false, false);
+        var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false);
 
         Assert.That(button.State, Is.EqualTo(SetupActionState.Enabled));
         Assert.That(button.Label, Is.EqualTo("Reinstall the MCP server"));
@@ -67,7 +85,7 @@ public sealed partial class ConduitSetupWizardTests
         string executablePath = CreateExecutable("conduit-global");
         ServerExecutableLocator.DiscoverExecutableOverride = () => executablePath;
 
-        var button = SetupActionEvaluator.EvaluateDownloadButton(string.Empty, string.Empty, false, false);
+        var button = SetupActionEvaluator.EvaluateDownloadButton(string.Empty, string.Empty, false);
 
         Assert.That(button.State, Is.EqualTo(SetupActionState.Success));
         Assert.That(button.Label, Is.EqualTo("MCP server installed"));
@@ -130,12 +148,13 @@ public sealed partial class ConduitSetupWizardTests
         ServerVersionProbe.GetCurrentPackageVersionOverride = static () => "0.3.13";
         ServerVersionProbe.ProbeExecutableVersionOverride = static _ => "0.3.12";
 
-        var button = SetupActionEvaluator.EvaluateDownloadButton(
+        string executablePath = ServerExecutableLocator.GetEffectiveExecutablePath(
             SetupConfigurationLocation.User,
             string.Empty,
-            configuredExecutablePath,
-            false,
-            false
+            configuredExecutablePath
+        );
+        var button = SetupActionEvaluator.EvaluateDownloadButton(
+            SetupConfigurationLocation.User, executablePath, false
         );
 
         Assert.That(button.State, Is.EqualTo(SetupActionState.Enabled));
@@ -305,10 +324,9 @@ public sealed partial class ConduitSetupWizardTests
         ServerVersionProbe.ProbeExecutableVersionOverride = static _ =>
             throw new InvalidOperationException("NixOS-managed executables must not be version-probed.");
 
-        var button = SetupActionEvaluator.EvaluateDownloadButtonCore(
+        var button = SetupActionEvaluator.EvaluateDownloadButton(
             SetupConfigurationLocation.User,
             executablePath,
-            false,
             false
         );
 
@@ -337,7 +355,9 @@ public sealed partial class ConduitSetupWizardTests
 
         try
         {
-            var button = SetupActionEvaluator.EvaluateDownloadButton(executablePath, string.Empty, false, false);
+            var button = SetupActionEvaluator.EvaluateDownloadButton(
+                SetupConfigurationLocation.Project, executablePath, false, "Previous update failed."
+            );
 
             Assert.That(button.State, Is.EqualTo(SetupActionState.Error));
             Assert.That(button.Label, Is.EqualTo("MCP server binary is outdated but not writeable"));

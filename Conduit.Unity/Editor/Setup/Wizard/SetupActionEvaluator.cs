@@ -233,42 +233,35 @@ namespace Conduit
         internal static SetupButtonModel EvaluateDownloadButton(
             string serverExecutablePath,
             string configuredExecutablePath,
-            bool isRunning,
-            bool hasError
+            bool isRunning
         )
-            => EvaluateDownloadButtonCore(
+            => EvaluateDownloadButton(
                 SetupConfigurationLocation.Project,
                 ServerExecutableLocator.GetEffectiveExecutablePath(
                     serverExecutablePath,
                     configuredExecutablePath
                 ),
-                isRunning,
-                hasError
+                isRunning
             );
 
         internal static SetupButtonModel EvaluateDownloadButton(
             SetupConfigurationLocation location,
-            string serverExecutablePath,
-            string configuredExecutablePath,
-            bool isRunning,
-            bool hasError
-        )
-            => EvaluateDownloadButtonCore(
-                location,
-                ServerExecutableLocator.GetEffectiveExecutablePath(
-                    location,
-                    serverExecutablePath,
-                    configuredExecutablePath
-                ),
-                isRunning,
-                hasError
-            );
-
-        internal static SetupButtonModel EvaluateDownloadButtonCore(
-            SetupConfigurationLocation location,
             string executablePath,
             bool isRunning,
-            bool hasError
+            string? lastError = null
+        )
+        {
+            var button = EvaluateDownloadAvailability(location, executablePath, isRunning);
+            button.LastError = lastError;
+            if (lastError != null && button.State == SetupActionState.Enabled)
+                button.Label = $"Retry: {button.Label}";
+            return button;
+        }
+
+        static SetupButtonModel EvaluateDownloadAvailability(
+            SetupConfigurationLocation location,
+            string executablePath,
+            bool isRunning
         )
         {
             // immutable nix paths can only be updated by rebuilding the configuration that owns them.
@@ -300,17 +293,6 @@ namespace Conduit
                             ? $"Downloading the MCP server for this operating system to " +
                               $"`{ServerInstallation.GetUserInstalledExecutablePath()}`."
                             : "Downloading the Windows and Linux server binaries.",
-                    IsOutdated = isOutdated,
-                };
-
-            if (hasError)
-                return new()
-                {
-                    State = SetupActionState.Error,
-                    Label = executablePath.Length > 0 ? "Update the MCP server" : "Download the MCP server",
-                    Hint =
-                        "The previous server download failed. " +
-                        "The Console contains the full error and the destination path.",
                     IsOutdated = isOutdated,
                 };
 

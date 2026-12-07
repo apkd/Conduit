@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEngine;
 #if MODULE_UNITYWEBREQUEST
 using UnityEngine.Networking;
 #endif
@@ -13,7 +14,21 @@ namespace Conduit
 {
     static class ServerInstaller
     {
-        internal static Action<string>? StopRunningExecutableOverride;
+        internal static async Task DownloadTargetsAsync(
+            ServerDownloadTarget[] targets, int progressId, Func<bool> wasCancelled
+        )
+        {
+            // a project install can target multiple binaries; don't update any if the Windows server is in use
+            if (Application.platform == RuntimePlatform.WindowsEditor)
+                foreach (var target in targets)
+                    ForEachRunningServer(Path.GetFullPath(target.DestinationPath), static (process, path) =>
+                        throw new IOException(
+                            $"The MCP server at `{path}` is running (PID {process.Id}). Stop it in your MCP client, then retry."
+                        ));
+
+            for (int index = 0; index < targets.Length; ++index)
+                await DownloadTargetAsync(targets[index], progressId, wasCancelled, index, targets.Length);
+        }
 
 #if MODULE_UNITYWEBREQUEST
         static async Task DownloadTargetAsync(
@@ -24,24 +39,41 @@ namespace Conduit
             int total
         )
         {
-            string tempPath = Path.Combine(
-                Path.GetTempPath(),
-                $"conduit-{Guid.NewGuid():N}.download"
-            );
-            string destinationDirectory = Path.GetDirectoryName(target.DestinationPath)
+            string destinationPath = Path.GetFullPath(target.DestinationPath);
+            string destinationDirectory = Path.GetDirectoryName(destinationPath)
                                           ?? throw new InvalidOperationException(
-                                              $"Invalid destination path '{target.DestinationPath}'."
+                                              $"Invalid destination path '{destinationPath}'."
                                           );
             string stagedPath = Path.Combine(
                 destinationDirectory,
-                $".{Path.GetFileName(target.DestinationPath)}-{Guid.NewGuid():N}.update"
+                $".{Path.GetFileName(destinationPath)}-{Guid.NewGuid():N}.update"
             );
             try
             {
-                // stage beside the destination so the final replacement stays on one filesystem
                 Directory.CreateDirectory(destinationDirectory);
+                await DownloadToStageAsync(); // release the download handler before moving its file on Windows
+                if (target.NeedsExecutableBit)
+                    ServerInstallation.SetExecutableBit(stagedPath);
+
+                if (Application.platform != RuntimePlatform.WindowsEditor)
+                    ForEachRunningServer(destinationPath, static (process, path) =>
+                    {
+                        process.Kill();
+                        if (!process.WaitForExit(5000))
+                            throw new TimeoutException($"Timed out waiting for '{path}' to exit.");
+                    });
+
+                ReplaceDownloadedFile(stagedPath, destinationPath);
+            }
+            finally
+            {
+                ConduitFileUtility.TryDelete(stagedPath);
+            }
+
+            async Task DownloadToStageAsync()
+            {
                 using var request = UnityWebRequest.Get(target.Url);
-                request.downloadHandler = new DownloadHandlerFile(tempPath) { removeFileOnAbort = true };
+                request.downloadHandler = new DownloadHandlerFile(stagedPath) { removeFileOnAbort = true };
                 request.SetRequestHeader("User-Agent", "Conduit-Unity-Setup");
 
                 var operation = request.SendWebRequest();
@@ -57,24 +89,12 @@ namespace Conduit
                     Progress.Report(
                         progressId,
                         (index + progress) / total,
-                        $"Downloading {Path.GetFileName(target.DestinationPath)} ({index + 1}/{total})");
+                        $"Downloading {Path.GetFileName(destinationPath)} ({index + 1}/{total})");
                     await Task.Delay(100);
                 }
 
                 if (request.result != UnityWebRequest.Result.Success)
                     throw new InvalidOperationException(request.error ?? $"Download failed for '{target.Url}'.");
-
-                File.Copy(tempPath, stagedPath, true);
-                if (target.NeedsExecutableBit)
-                    ServerInstallation.SetExecutableBit(stagedPath);
-
-                PrepareDestinationForOverwrite(target.DestinationPath);
-                ReplaceDownloadedFile(stagedPath, target.DestinationPath);
-            }
-            finally
-            {
-                ConduitFileUtility.TryDelete(tempPath);
-                ConduitFileUtility.TryDelete(stagedPath);
             }
         }
 #else
@@ -91,50 +111,55 @@ namespace Conduit
 
         internal static void ReplaceDownloadedFile(string stagedPath, string destinationPath)
         {
-            if (File.Exists(destinationPath))
-                File.Replace(stagedPath, destinationPath, null);
-            else
-                File.Move(stagedPath, destinationPath);
-        }
-
-        internal static void PrepareDestinationForOverwrite(string destinationPath)
-        {
-            string fullPath = Path.GetFullPath(destinationPath);
-            if (StopRunningExecutableOverride is { } stopRunningExecutable)
-            {
-                stopRunningExecutable(fullPath);
-                return;
-            }
-
-            // running executables are locked on Windows, and every OS should start the new version afterward
-            foreach (var process in Process.GetProcesses())
-                try
-                {
-                    if (process.Id == BridgeStatusUtility.ProcessId)
-                        continue;
-
-                    if (!SetupPathUtility.PathsEqual(TryGetProcessPath(process), fullPath))
-                        continue;
-
-                    process.Kill();
-                    if (!process.WaitForExit(5000))
-                        throw new TimeoutException($"Timed out waiting for '{fullPath}' to exit.");
-                }
-                finally
-                {
-                    process.Dispose();
-                }
-        }
-
-        static string? TryGetProcessPath(Process process)
-        {
             try
             {
-                return process.MainModule?.FileName;
+                if (File.Exists(destinationPath))
+                    File.Replace(stagedPath, destinationPath, null);
+                else
+                    File.Move(stagedPath, destinationPath);
             }
-            catch
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return null;
+                // another client or file handle can arrive after the process check
+                throw new IOException(
+                    $"Could not install the MCP server at `{destinationPath}`: {exception.Message} " +
+                    "If the file is in use, stop the server in its MCP client; otherwise check write permissions, then retry.",
+                    exception
+                );
+            }
+        }
+
+        static void ForEachRunningServer(string destinationPath, Action<Process, string> visit)
+        {
+            if (!File.Exists(destinationPath))
+                return;
+
+            var processes = Application.platform == RuntimePlatform.WindowsEditor
+                ? Process.GetProcessesByName(Path.GetFileNameWithoutExtension(destinationPath))
+                : Process.GetProcesses();
+            try
+            {
+                foreach (var process in processes)
+                    if (process.Id != BridgeStatusUtility.ProcessId
+                        && SetupPathUtility.PathsEqual(TryGetProcessPath(process), destinationPath))
+                        visit(process, destinationPath);
+            }
+            finally
+            {
+                foreach (var process in processes)
+                    process.Dispose();
+            }
+
+            static string? TryGetProcessPath(Process process)
+            {
+                try
+                {
+                    return process.MainModule?.FileName;
+                }
+                catch
+                {
+                    return null;
+                }
             }
         }
 
@@ -170,19 +195,11 @@ namespace Conduit
 
             try
             {
-                var downloads = ServerInstallation.CreateDownloadTargets(
-                    location,
-                    existingExecutablePath
+                await DownloadTargetsAsync(
+                    ServerInstallation.CreateDownloadTargets(location, existingExecutablePath),
+                    progressId,
+                    () => wasCancelled
                 );
-
-                for (int index = 0, count = downloads.Length; index < count; ++index)
-                    await DownloadTargetAsync(
-                        downloads[index],
-                        progressId,
-                        () => wasCancelled,
-                        index,
-                        count
-                    );
 
                 if (existingExecutablePath.Length > 0)
                     return Path.GetFullPath(existingExecutablePath);
@@ -205,7 +222,6 @@ namespace Conduit
 
         internal static void ResetInstallStateForTests()
         {
-            StopRunningExecutableOverride = null;
             ServerVersionProbe.ResetForTests();
             ServerExecutableLocator.ResetForTests();
         }

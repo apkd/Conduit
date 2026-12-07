@@ -464,7 +464,6 @@ public sealed partial class ConduitSetupWizardTests
         var downloadButton = SetupActionEvaluator.EvaluateDownloadButton(
             string.Empty,
             configuredPath,
-            false,
             false
         );
         var configureButton = SetupActionEvaluator.EvaluateConfigureButton(spec, string.Empty, false, false);
@@ -554,7 +553,6 @@ public sealed partial class ConduitSetupWizardTests
         var downloadButton = SetupActionEvaluator.EvaluateDownloadButton(
             string.Empty,
             missingExecutablePath,
-            false,
             false
         );
         var configureButton = SetupActionEvaluator.EvaluateConfigureButton(spec, string.Empty, false, false);
@@ -600,7 +598,6 @@ public sealed partial class ConduitSetupWizardTests
         var downloadButton = SetupActionEvaluator.EvaluateDownloadButton(
             string.Empty,
             configuredPath,
-            false,
             false
         );
         var configureButton = SetupActionEvaluator.EvaluateConfigureButton(spec, string.Empty, false, false);
