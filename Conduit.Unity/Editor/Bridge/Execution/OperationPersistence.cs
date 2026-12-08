@@ -102,8 +102,7 @@ namespace Conduit
             => operation is { IsRestored: true }
                && commandKind switch
                {
-                   _ when BridgeCommandKinds.IsEditorMode(commandKind)  => false,
-                   _ when BridgeCommandKinds.IsAssetImport(commandKind) => !EditorApplication.isCompiling && !EditorApplication.isUpdating,
+                   _ when BridgeCommandKinds.IsEditorMode(commandKind) || BridgeCommandKinds.IsAssetImport(commandKind) => false,
                    // the monitor reports a vanished Play Mode job; replaying it would start a second run
                    BridgeCommandKind.RunTestsPlayMode when !string.IsNullOrEmpty(operation.TestRunGuid) => false,
                    _ when BridgeCommandKinds.IsTest(commandKind)        => !isAnyTestRunActive && !EditorApplication.isPlayingOrWillChangePlaymode,

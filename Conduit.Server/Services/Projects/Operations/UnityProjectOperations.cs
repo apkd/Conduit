@@ -38,7 +38,7 @@ public sealed partial class UnityProjectOperations(
 
     readonly ILogger<UnityProjectOperations> logger = loggerFactory.CreateLogger<UnityProjectOperations>();
 
-    readonly ProjectCommandQueues queues = new();
+    readonly ProjectCommandQueues queues = new(timeProvider);
 
     readonly ProjectSingleFlight<ToolExecutionResult> restartOperations = new();
     readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout

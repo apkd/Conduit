@@ -35,7 +35,8 @@ namespace Conduit
         internal void ReleaseExclusive()
         {
             // protocol 10 clients can repeat these commands by ID after a lost response.
-            if (exclusive is { CommandType: BridgeCommandTypes.PlayMode or BridgeCommandTypes.EditMode or BridgeCommandTypes.DiscardScenes } entry)
+            if (exclusive is { CommandType: BridgeCommandTypes.PlayMode or BridgeCommandTypes.EditMode or BridgeCommandTypes.DiscardScenes
+                or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets } entry)
                 AddRecent(entry);
             exclusive = null;
         }

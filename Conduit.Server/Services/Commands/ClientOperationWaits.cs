@@ -16,6 +16,7 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
     {
         caller.ThrowIfCancellationRequested();
         long began = clock.GetTimestamp();
+        bool import = BridgeCommandKinds.IsAssetImport(BridgeCommandKinds.Parse(key.Tool));
         Operation op;
         lock (gate)
         {
@@ -61,12 +62,13 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
         }
         catch (OperationCanceledException) when (caller.IsCancellationRequested)
         {
-            if (cancelWork)
+            if (cancelWork && !import)
                 await op.Lifetime.CancelAsync();
             throw;
         }
         finally
         {
+            Task? cancellation = null;
             lock (gate)
             {
                 if (!partial && op.Work.IsCompleted && operations.GetValueOrDefault(key) == op)
@@ -74,17 +76,43 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 if (--op.Waiters == 0)
                 {
                     if (partial && operations.GetValueOrDefault(key) == op)
-                    {
-                        op.Expires = clock.GetUtcNow() + retryWindow;
-                        _ = ExpireAsync(key, op, op.Expires.Value);
-                    }
+                        Retain(key, op, import);
                     else
-                        Remove(key, op);
+                    {
+                        if (cancelWork && import && caller.IsCancellationRequested && !op.Work.IsCompleted)
+                            cancellation = op.Lifetime.CancelAsync();
+                        Remove(key, op, cancellation);
+                    }
                 }
             }
+            if (cancellation != null)
+                await cancellation;
         }
         // Reserve queue order before another tool can arrive; capture synchronous factory failures as tasks.
         async Task<ToolExecutionResult> StartAsync(CancellationToken token) => await start(token);
+    }
+
+    void Retain(OperationKey key, Operation op, bool import)
+    {
+        if (!import || op.Work.IsCompleted)
+            ScheduleExpiry(key, op);
+        else if (!op.WatchingCompletion)
+        {
+            // start the collection window when the import settles, even if nobody is polling.
+            op.WatchingCompletion = true;
+            _ = op.Work.ContinueWith(_ =>
+            {
+                lock (gate)
+                    if (op.Waiters == 0 && op.Expires == null && operations.GetValueOrDefault(key) == op)
+                        ScheduleExpiry(key, op);
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
+    void ScheduleExpiry(OperationKey key, Operation op)
+    {
+        op.Expires = clock.GetUtcNow() + retryWindow;
+        _ = ExpireAsync(key, op, op.Expires.Value);
     }
 
     async Task ExpireAsync(OperationKey key, Operation op, DateTimeOffset expires)
@@ -95,12 +123,13 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 Remove(key, op);
     }
 
-    void Remove(OperationKey key, Operation op)
+    void Remove(OperationKey key, Operation op, Task? cancellation = null)
     {
         op.Expires = null;
         if (operations.GetValueOrDefault(key) == op)
             operations.Remove(key);
-        _ = op.Work.ContinueWith(task =>
+        var settled = cancellation == null ? op.Work : Task.WhenAll(op.Work, cancellation);
+        _ = settled.ContinueWith(task =>
         {
             _ = task.Exception;
             op.Lifetime.Dispose();
@@ -113,6 +142,7 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
         internal readonly CancellationTokenSource Lifetime = lifetime;
         internal readonly Func<string> Describe = describe;
         internal int Waiters;
+        internal bool WatchingCompletion;
         internal DateTimeOffset? Expires;
     }
 }

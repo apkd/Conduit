@@ -12,29 +12,29 @@ public sealed partial class UnityProjectOperations
         var player = PlayerSelector.TryParse(normalizedProjectPath, out _);
         var editor = player ? null : projectRegistry.GetOrAddProject(normalizedProjectPath);
         var kind = BridgeCommandKinds.Parse(command.CommandType);
-        bool resumable = !player && clientWaits != null && (BridgeCommandKinds.IsAssetImport(kind)
-            || BridgeCommandKinds.IsTest(kind) && command.Async != true);
-        if (!resumable)
-        {
-            var timeout = UnityToolTimeouts.ForCommand(kind);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(timeout);
-            var result = await Submit(timeoutCts.Token);
-            if (ct.IsCancellationRequested || !timeoutCts.IsCancellationRequested || result.Outcome != ToolOutcome.Cancelled)
-                return result;
+        bool import = !player && BridgeCommandKinds.IsAssetImport(kind);
+        if (clientWaits != null && (import || !player && BridgeCommandKinds.IsTest(kind) && command.Async != true))
+            return await clientWaits.RunAsync(
+                new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
+                Submit, Describe, ct, cancelWork: true);
+        if (import)
+            return await Submit(ct); // the queue bounds admission; import recovery bounds inactivity after dispatch
 
-            var diagnostic = kind == BridgeCommandKind.DiscardScenes
-                ? $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying."
-                : $"Unity did not start or finish '{command.CommandType}' within {timeout}.";
-            return ToolExecutionResult.Timeout(timeout, diagnostic);
-        }
+        var timeout = UnityToolTimeouts.ForCommand(kind);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
+        var result = await Submit(timeoutCts.Token);
+        if (ct.IsCancellationRequested || !timeoutCts.IsCancellationRequested || result.Outcome != ToolOutcome.Cancelled)
+            return result;
 
-        return await clientWaits!.RunAsync(
-            new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
-            Submit, Describe, ct, cancelWork: true);
+        var diagnostic = kind == BridgeCommandKind.DiscardScenes
+            ? $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying."
+            : $"Unity did not start or finish '{command.CommandType}' within {timeout}.";
+        return ToolExecutionResult.Timeout(timeout, diagnostic);
 
         Task<ToolExecutionResult> Submit(CT token) => queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
-            () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping));
+            () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping),
+            dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null);
 
         string Describe()
         {
@@ -138,10 +138,12 @@ public sealed partial class UnityProjectOperations
         int? monitoredProcessId = null;
         if (BridgeCommandKinds.IsAssetImport(kind))
         {
+            // stop observing when the caller cancels; Unity owns any import already in progress.
+            using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation);
             var recovery = await refreshAssetDatabaseRecoveryCoordinator.ExecuteAsync(
-                path, requestId, command, environmentInspector.Inspect(path).MatchedProcess?.ProcessId,
+                path, requestId, command,
                 UnityToolTimeouts.RefreshAssetDatabaseActivation, UnityToolTimeouts.StatusCommand, timeout,
-                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, ct, followProgress: clientWaits != null
+                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, observation.Token
             );
             session.MarkReachable(recovery.Reachable);
             return recovery.Result;
@@ -152,7 +154,7 @@ public sealed partial class UnityProjectOperations
         if (kind != BridgeCommandKind.DiscardScenes && ShouldReplayRequest(execution))
         {
             await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
-            // protocol 10 reattaches mode commands by repeating their ID; resume frames are snippet-only.
+            // protocol 10 mode commands reattach by repeating the original command and ID.
             execution = SelectReplayResult(execution, await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode));
         }
 

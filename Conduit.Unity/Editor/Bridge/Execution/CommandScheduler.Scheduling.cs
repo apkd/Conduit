@@ -56,11 +56,11 @@ namespace Conduit
 
             if (message.message_type == BridgeMessageTypes.ResumeCommand)
             {
-                if (!TryReattach(clientId, requestId, BridgeCommandTypes.ExecuteCode))
+                if (!TryReattach(clientId, requestId))
                     _ = sendResult(
                         clientId, requestId,
-                        BridgeCommandResult.Error("Snippet request is no longer available; side effects may have occurred. The command was not re-executed."),
-                        BridgeCommandTypes.ExecuteCode
+                        BridgeCommandResult.Error("The original request is no longer available to resume. Its effects may already have occurred; the command was not re-executed."),
+                        null
                     );
                 return;
             }
@@ -148,12 +148,12 @@ namespace Conduit
             UpdateSnapshot();
         }
 
-        bool TryReattach(int clientId, string requestId, string commandType)
+        bool TryReattach(int clientId, string requestId, string? commandType = null)
         {
             if (pendingResults.Find(requestId) is { } result)
             {
                 ReleaseSnippetCancellation(requestId);
-                if (result.CommandType == commandType)
+                if (Matches(result.CommandType))
                     _ = SendResultAsync(clientId, result);
                 else
                     RejectConflictingCommand();
@@ -162,7 +162,7 @@ namespace Conduit
 
             if (schedule.Find(requestId) is not { } operation)
                 return false;
-            if (operation.CommandType != commandType)
+            if (!Matches(operation.CommandType))
             {
                 if (operation.Cancellation == null)
                     ReleaseSnippetCancellation(requestId);
@@ -188,8 +188,14 @@ namespace Conduit
             UpdateSnapshot();
             return true;
 
-            void RejectConflictingCommand() => _ = sendResult(clientId, requestId,
-                BridgeCommandResult.Error("Request ID is already assigned to a different tool."), commandType);
+            bool Matches(string stored) => commandType == null
+                ? stored is BridgeCommandTypes.ExecuteCode or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets
+                : stored == commandType;
+
+            void RejectConflictingCommand() => _ = sendResult(clientId, requestId, BridgeCommandResult.Error(
+                commandType == null
+                    ? "This command cannot be resumed. It was not re-executed."
+                    : "Request ID is already assigned to a different tool."), commandType);
         }
 
         PendingOperationState CreateOperation(int clientId, BridgeMessage message, BridgeCommandKind commandKind)

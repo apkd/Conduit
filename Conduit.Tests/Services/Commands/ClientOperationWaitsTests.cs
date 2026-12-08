@@ -39,19 +39,35 @@ public sealed class ClientOperationWaitsTests
     }
 
     [Test]
-    public async Task AnUncollectedResultDoesNotReplaceALaterRun(CancellationToken ct)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SlowImportSurvivesPollingGapsUntilItsResultExpires(bool collect, CancellationToken ct)
     {
         var clock = new Clock();
         var waits = new ClientOperationWaits(TimeSpan.FromSeconds(4), clock, ct);
-        var finish = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var first = waits.RunAsync(new("project", "reimport_assets", "Icon"), _ => finish.Task, () => "Importing", ct);
+        // Run completion inline so the clock advances only after the result is available.
+        var finish = new TaskCompletionSource<ToolExecutionResult>();
+        int starts = 0;
+        var first = Call();
         clock.Advance(TimeSpan.FromSeconds(3));
         await Assert.That((await first).ReturnValue!).Contains("continue waiting");
-        finish.SetResult(ToolExecutionResult.Success("", "old"));
         clock.Advance(TimeSpan.FromMinutes(3));
-        var fresh = await waits.RunAsync(new("project", "reimport_assets", "Icon"),
-            _ => Task.FromResult(ToolExecutionResult.Success("", "new")), () => "Importing", ct);
-        await Assert.That(fresh.ReturnValue).IsEqualTo("new");
+        var second = Call();
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That((await second).ReturnValue!).Contains("continue waiting");
+        clock.Advance(TimeSpan.FromMinutes(3));
+        finish.SetResult(ToolExecutionResult.Success("", "original import"));
+        if (collect)
+            await Assert.That((await Call()).ReturnValue).IsEqualTo("original import");
+        else
+            clock.Advance(TimeSpan.FromMinutes(3));
+
+        await Assert.That((await Call()).ReturnValue).IsEqualTo("new import");
+        await Assert.That(starts).IsEqualTo(2);
+
+        Task<ToolExecutionResult> Call() => waits.RunAsync(new("project", "reimport_assets", "Icon"),
+            _ => ++starts == 1 ? finish.Task : Task.FromResult(ToolExecutionResult.Success("", "new import")),
+            () => "Importing", ct);
     }
 
     [Test]
@@ -78,12 +94,14 @@ public sealed class ClientOperationWaitsTests
     }
 
     [Test]
-    public async Task ExplicitCancellationStillStopsAnAttachedTest(CancellationToken ct)
+    [Arguments(BridgeCommandTypes.RunTestsEditMode)]
+    [Arguments(BridgeCommandTypes.ReimportAssets)]
+    public async Task ExplicitCancellationStopsWaitingForTheAttachedOperation(string tool, CancellationToken ct)
     {
         using var caller = new CancellationTokenSource();
         var began = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var waits = new ClientOperationWaits(TimeSpan.FromMinutes(10), new Clock(), ct);
-        var pending = waits.RunAsync(new("project", "run_tests_editmode"), async token =>
+        var pending = waits.RunAsync(new("project", tool), async token =>
         {
             began.SetResult(token);
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
@@ -93,5 +111,27 @@ public sealed class ClientOperationWaitsTests
         caller.Cancel();
         await Assert.That(async () => await pending).Throws<OperationCanceledException>();
         await Assert.That(workToken.IsCancellationRequested).IsTrue();
+    }
+
+    [Test]
+    public async Task CancellingOneImportWaiterLetsAnotherCollectTheResult(CancellationToken ct)
+    {
+        var waits = new ClientOperationWaits(TimeSpan.FromMinutes(10), new Clock(), ct);
+        using var caller = new CancellationTokenSource();
+        var finish = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken work = default;
+        int starts = 0;
+        var first = Call(caller.Token);
+        var second = Call(ct);
+        caller.Cancel();
+        await Assert.That(async () => await first).Throws<OperationCanceledException>();
+        await Assert.That(work.IsCancellationRequested).IsFalse();
+        var result = ToolExecutionResult.Success("", "imported");
+        finish.SetResult(result);
+        await Assert.That(await second).IsSameReferenceAs(result);
+        await Assert.That(starts).IsEqualTo(1);
+
+        Task<ToolExecutionResult> Call(CancellationToken callerToken) => waits.RunAsync(new("project", "refresh_asset_database"),
+            token => { starts++; work = token; return finish.Task.WaitAsync(token); }, () => "Importing", callerToken, cancelWork: true);
     }
 }

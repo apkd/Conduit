@@ -339,9 +339,9 @@ public sealed class UnityProjectOperationsPolicyTests
     public async Task RefreshTimeoutDiagnosticIncludesLastObservedStateWithoutEditorLogActivity()
     {
         var diagnostic = RefreshAssetDatabaseRecoveryCoordinator.BuildTimeoutDiagnostic(
-            Failure(ResultTimedOut, commandSent: true),
             BridgeCommandTypes.RefreshAssetDatabase,
             TimeSpan.FromMinutes(10),
+            acknowledged: true,
             lastObservedState: "is_compiling=false, is_updating=true, active_command_type='refresh_asset_database'",
             lastStatusIssue: null
         );

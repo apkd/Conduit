@@ -4,7 +4,8 @@ sealed class QueuedProjectCommand(
     ProjectSession session,
     BridgeCommand command,
     CancellationToken requestCancellation,
-    Action? settled = null
+    Action? settled = null,
+    Action? onDispatch = null
 )
 {
     public ProjectSession Session { get; } = session;
@@ -14,6 +15,8 @@ sealed class QueuedProjectCommand(
         ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
     public TaskCompletionSource<ToolExecutionResult> Completion { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal void BeginDispatch() => onDispatch?.Invoke();
 
     public void SetResult(ToolExecutionResult result)
     {

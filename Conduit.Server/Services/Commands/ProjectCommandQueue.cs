@@ -118,6 +118,7 @@ sealed class ProjectCommandQueue
                     break;
                 }
 
+                command.BeginDispatch(); // disarm a queue-only deadline before checking which side won
                 if (command.RequestCancellation.IsCancellationRequested)
                 {
                     DecrementQueuedCount(command);

@@ -7,9 +7,52 @@ namespace Conduit;
 public sealed class ProjectCommandQueueTests
 {
     [Test]
+    public async Task DispatchTimeoutWithdrawsOnlyTheImportStillInTheQueue(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var queues = new ProjectCommandQueues(clock);
+        var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executed = new List<string?>();
+        var reader = new ProjectCommandQueue(NullLogger<ProjectCommandQueue>.Instance, async (work, token) =>
+        {
+            executed.Add(work.Command.Target);
+            if (work.Command.Target == "active")
+            {
+                began.SetResult();
+                await finish.Task.WaitAsync(token);
+            }
+            return ToolExecutionResult.Success("");
+        }, ct);
+        var window = TimeSpan.FromMinutes(1);
+        var active = Submit("active", window);
+        try
+        {
+            await began.Task.WaitAsync(ct);
+            var queued = Submit("queued", window);
+            var next = Submit("next", null);
+            clock.Advance(2 * window);
+            await Assert.That((await queued.WaitAsync(ct)).Outcome).IsEqualTo(ToolOutcome.Timeout);
+            await Assert.That(active.IsCompleted).IsFalse();
+            finish.SetResult();
+            await Assert.That((await active.WaitAsync(ct)).Outcome).IsEqualTo(ToolOutcome.Success);
+            await next.WaitAsync(ct);
+            await Assert.That(executed).IsEquivalentTo(new string?[] { "active", "next" });
+        }
+        finally
+        {
+            finish.TrySetResult();
+            await reader.Completion.WaitAsync(ct);
+        }
+
+        Task<ToolExecutionResult> Submit(string target, TimeSpan? timeout) => queues.EnqueueAsync("/tmp/import-queue", null,
+            new() { CommandType = BridgeCommandTypes.ReimportAssets, Target = target }, ct, () => reader, timeout);
+    }
+
+    [Test]
     public async Task IdleTargetsRetireButDetachedWorkStillOwnsItsQueue(CancellationToken ct)
     {
-        var queues = new ProjectCommandQueues();
+        var queues = new ProjectCommandQueues(TimeProvider.System);
         var readers = new List<ProjectCommandQueue>();
         var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

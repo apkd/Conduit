@@ -106,6 +106,8 @@ public sealed partial class UnityBridgeClientTests
         public int CommandCount => Volatile.Read(ref commandCount);
 
         public Func<JsonNode, BridgeCommandResult?>? ReplyAfterAck { get; set; }
+        public bool WithholdFirstResult { get; set; }
+        public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
 
         public void ReleaseFirstCommand() => releaseFirstCommand.TrySetResult();
         public void CloseConnection() => closeConnection.TrySetResult();
@@ -277,15 +279,6 @@ public sealed partial class UnityBridgeClientTests
                             ["return_value"] = "",
                         },
                     };
-                    if (ReplyAfterAck is { } reply)
-                    {
-                        await WritePayloadAsync(output, commandStarted, cts.Token);
-                        if (reply(commandJson!) is not { } result)
-                            return; // the peer disconnected before sending the completed result
-                        commandResult["result"] = JsonSerializer.SerializeToNode(result, ConduitJsonContext.Default.BridgeCommandResult);
-                        await WritePayloadAsync(output, commandResult, cts.Token);
-                        continue;
-                    }
                     if (commandType == BridgeCommandTypes.CompilationReferences)
                     {
                         commandResult["result"]!["return_value"] = JsonSerializer.Serialize(
@@ -348,10 +341,23 @@ public sealed partial class UnityBridgeClientTests
                         await WritePayloadsAsync(output, cts.Token, commandStarted, commandResult);
                     else
                     {
+                        if (currentCommand == 1 && HoldBeforeFirstAck is { } received)
+                        {
+                            received.TrySetResult();
+                            await releaseFirstCommand.Task.WaitAsync(cts.Token);
+                        }
                         await WritePayloadAsync(output, commandStarted, cts.Token);
                         this.commandStarted.TrySetResult();
                         if (holdCommand && currentCommand == 1)
                             await releaseFirstCommand.Task.WaitAsync(cts.Token);
+                        if (ReplyAfterAck is { } reply)
+                        {
+                            if (reply(commandJson!) is not { } result)
+                                return; // the peer disconnected before sending the completed result
+                            if (WithholdFirstResult && currentCommand == 1)
+                                continue;
+                            commandResult["result"] = JsonSerializer.SerializeToNode(result, ConduitJsonContext.Default.BridgeCommandResult);
+                        }
                         await WritePayloadAsync(output, commandResult, cts.Token);
                     }
 

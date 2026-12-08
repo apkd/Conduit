@@ -175,6 +175,112 @@ public sealed class EditorCommandSchedulerTests
     }
 
     [Test]
+    public async Task ReconnectToQueuedImportReceivesItsResultAndLegacyRetryDoesNotRunItAgain()
+    {
+        var editor = new Editor();
+        var previous = OperationPersistence.RestoreActiveOperation();
+        var import = BridgeMessage.CreateCommand("import", new()
+        {
+            command_type = BridgeCommandTypes.ReimportAssets, target = Guid.NewGuid().ToString("N"),
+        });
+        editor.Command("running");
+        editor.Receive(import);
+        editor.Runner.Pump();
+        try
+        {
+            editor.Disconnect(1);
+            editor.Receive(BridgeMessage.CreateResumeCommand("import"), 2);
+            editor.Runner.Pump();
+            Assert.That(editor.Results.ContainsKey("import"), Is.False);
+            editor.Finish("running");
+            await Task.Yield();
+            editor.Runner.Pump();
+
+            var (client, result) = editor.Results["import"];
+            Assert.That(client, Is.EqualTo(2));
+            Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Success));
+            editor.Runner.Pump(); // process the successful result write
+            editor.Receive(import, 3);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["import"].Result, Is.SameAs(result));
+            Assert.That(editor.Results["import"].Client, Is.EqualTo(3));
+            editor.Receive(BridgeMessage.CreateResumeCommand("import"), 4);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["import"].Result, Is.SameAs(result));
+            Assert.That(editor.Results["import"].Client, Is.EqualTo(4));
+        }
+        finally
+        {
+            editor.FinishAll();
+            if (previous != null)
+                OperationPersistence.SaveActiveOperation(previous, previous.Kind);
+        }
+    }
+
+    [Test]
+    public void RestoredReimportReportsItsPersistedPathsInsteadOfRunningTheQueryAgain()
+    {
+        var editor = new Editor();
+        var previous = OperationPersistence.RestoreActiveOperation();
+        const string filename = "JsonOverwriteMaterial.mat";
+        try
+        {
+            OperationPersistence.SaveActiveOperation(new()
+            {
+                RequestID = "restored", CommandType = BridgeCommandTypes.ReimportAssets, Target = Guid.NewGuid().ToString("N"),
+                ReimportAssetPaths = new[] { "Packages/dev.tryfinally.conduit/Tests/EditMode/TestAssets/" + filename },
+            }, BridgeCommandKind.ReimportAssets);
+            editor.Runner.EnqueueConnected();
+            editor.Receive(BridgeMessage.CreateResumeCommand("restored"), 2);
+            editor.Runner.Pump();
+
+            var (client, result) = editor.Results["restored"];
+            Assert.That(client, Is.EqualTo(2));
+            Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Success));
+            Assert.That(result.return_value, Does.Contain(filename));
+        }
+        finally
+        {
+            if (previous != null)
+                OperationPersistence.SaveActiveOperation(previous, previous.Kind);
+            else
+                OperationPersistence.ClearActiveOperation();
+        }
+    }
+
+    [Test]
+    public void ResumeAfterReloadFindsOnlyUnexpiredImportResults()
+    {
+        var editor = new Editor();
+        var previous = OperationPersistence.TakePendingResults();
+        try
+        {
+            var cache = new EditorResultCache();
+            var expired = new PersistedPendingResultState { CommandType = BridgeCommandTypes.ReimportAssets, RequestID = "expired" };
+            var finished = new PersistedPendingResultState { CommandType = BridgeCommandTypes.RefreshAssetDatabase, RequestID = "finished",
+                Result = new() { outcome = ToolOutcome.CompileError } };
+            cache.Add(expired);
+            cache.MarkDelivered(expired);
+            cache.Add(finished);
+            cache.MarkDelivered(finished);
+            expired.ExpiresUtcTicks = DateTime.UtcNow.AddSeconds(-1).Ticks;
+            cache.Add(new() { CommandType = BridgeCommandTypes.Show, RequestID = "unrelated" });
+            OperationPersistence.SavePendingResults(cache);
+            editor.Runner.RestorePendingResults();
+
+            editor.Receive(BridgeMessage.CreateResumeCommand("finished"));
+            editor.Receive(BridgeMessage.CreateResumeCommand("expired"));
+            editor.Receive(BridgeMessage.CreateResumeCommand("unrelated"));
+            editor.Runner.Pump();
+            Assert.That(editor.Results["finished"].Result.outcome, Is.EqualTo(ToolOutcome.CompileError));
+            Assert.That(editor.Results["expired"].Result.outcome, Is.EqualTo(ToolOutcome.Exception));
+            Assert.That(editor.Results["unrelated"].Result.outcome, Is.EqualTo(ToolOutcome.Exception));
+            Assert.That(editor.Runner.ActiveCommandType, Is.Null);
+        }
+        finally { OperationPersistence.SavePendingResults(previous); }
+    }
+
+    [Test]
     public void DeliveredDiscardCanReportItsOutcomeEvenWithOversizedLogs()
     {
         var cache = new EditorResultCache();
