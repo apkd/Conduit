@@ -35,12 +35,16 @@ public sealed class UnityProjectOperationsPolicyTests
             commandSent: false
         );
         var reloaded = BridgeClientResult.Failure(handshake, SessionChanged, "reloaded", commandSent: false);
+        var handshakeLost = BridgeClientResult.Failure(handshake, HandshakeDisconnected, "handshake lost", commandSent: false);
 
         await Assert.That(
             UnityProjectOperations.SelectReplayResult(interrupted, reconnectFailure)
         ).IsSameReferenceAs(interrupted);
         await Assert.That(
             UnityProjectOperations.SelectReplayResult(interrupted, reloaded)
+        ).IsSameReferenceAs(interrupted);
+        await Assert.That(
+            UnityProjectOperations.SelectReplayResult(interrupted, handshakeLost)
         ).IsSameReferenceAs(interrupted);
     }
 

@@ -275,12 +275,12 @@ public sealed partial class UnityProjectOperations
             or BridgeRuntimeFailureKind.ResultDisconnected
             or BridgeRuntimeFailureKind.ResultTimedOut;
 
-    // a replay that could not dispatch says nothing about the command already in flight.
+    // a replay that never reached Unity says nothing about the command already in flight.
     internal static BridgeClientResult SelectReplayResult(
         BridgeClientResult execution,
         BridgeClientResult retriedExecution
     ) => retriedExecution is { Handshake: null, FailureKind: BridgeRuntimeFailureKind.ConnectTimedOut }
-        or { FailureKind: BridgeRuntimeFailureKind.SessionChanged }
+         || execution.CommandSent && !retriedExecution.CommandSent
         ? execution
         : retriedExecution;
 }
