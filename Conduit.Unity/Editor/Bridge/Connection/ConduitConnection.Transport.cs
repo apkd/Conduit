@@ -17,21 +17,35 @@ namespace Conduit
 {
     static partial class ConduitConnection
     {
-        static async Task RunServerLoopAsync(CancellationToken cancellationToken)
+        static void StartServer(CancellationToken cancellationToken)
         {
-            if (Application.platform != RuntimePlatform.WindowsEditor)
+            // initialize Unity-dependent identity here. Edit Mode can delay each captured I/O continuation by 50 ms.
+            var pipeName = ConduitProjectIdentity.GetPipeName();
+            if (Application.platform == RuntimePlatform.WindowsEditor)
             {
-                await RunFifoServerLoopAsync(cancellationToken);
+                _ = Task.Run(() => RunNamedPipeServerLoopAsync(pipeName, cancellationToken));
                 return;
             }
 
+            var endpointDirectory = Path.Combine(GetFifoRoot(), "endpoints", "editor-" + pipeName);
+            fifoEndpointDirectory = endpointDirectory;
+            TryDeleteDirectory(endpointDirectory);
+            var clientsDirectory = Path.Combine(endpointDirectory, "clients");
+            Directory.CreateDirectory(clientsDirectory);
+            TryRestrictDirectory(endpointDirectory);
+            WriteEditorEndpointDescriptor(endpointDirectory);
+            _ = Task.Run(() => RunFifoServerLoopAsync(clientsDirectory, cancellationToken));
+        }
+
+        static async Task RunNamedPipeServerLoopAsync(string pipeName, CancellationToken cancellationToken)
+        {
             while (!cancellationToken.IsCancellationRequested)
             {
                 NamedPipeServerStream? pipe = null;
 
                 try
                 {
-                    pipe = CreatePipeServer(ConduitProjectIdentity.GetPipeName());
+                    pipe = CreatePipeServer(pipeName);
                     await pipe.WaitForConnectionAsync(cancellationToken);
                     var connectedPipe = pipe;
                     _ = RunClientLoopAsync(
@@ -64,20 +78,8 @@ namespace Conduit
             }
         }
 
-        static async Task RunFifoServerLoopAsync(CancellationToken cancellationToken)
+        static async Task RunFifoServerLoopAsync(string clientsDirectory, CancellationToken cancellationToken)
         {
-            var root = GetFifoRoot();
-            var endpointDirectory = Path.Combine(
-                root,
-                "endpoints",
-                "editor-" + ConduitProjectIdentity.GetPipeName()
-            );
-            fifoEndpointDirectory = endpointDirectory;
-            TryDeleteDirectory(endpointDirectory);
-            var clientsDirectory = Path.Combine(endpointDirectory, "clients");
-            Directory.CreateDirectory(clientsDirectory);
-            TryRestrictDirectory(endpointDirectory);
-            WriteEditorEndpointDescriptor(endpointDirectory);
             using var publicationWatcher = new BridgeFilePublicationWatcher(
                 clientsDirectory,
                 "request.json"
@@ -229,10 +231,10 @@ namespace Conduit
                     reader
                 );
                 _ = RunWriteLoopAsync(session);
-                RegisterConnection(session);
+                if (!RegisterConnection(session))
+                    return;
                 await ConduitToolRunner.OnConnectedAsync();
-                // A synchronous snippet may be polling its token on the editor thread.
-                await Task.Run(() => ReadLoopAsync(session, cancellationToken)).ConfigureAwait(false);
+                await ReadLoopAsync(session, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (IOException exception) when (!cancellationToken.IsCancellationRequested && !IsShuttingDown())

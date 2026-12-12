@@ -237,7 +237,7 @@ namespace Conduit
             bool includeBackgroundLogs
         )
         {
-            if (!await sendStarted(clientId, requestId, BridgeCommandTypes.Status))
+            if (!await sendStarted(clientId, requestId, BridgeCommandTypes.Status).ConfigureAwait(false))
                 return;
 
             EnqueueMainThreadAction(
@@ -250,7 +250,7 @@ namespace Conduit
             if (operation.IsAcknowledged)
             {
                 if (operation.ClientID > 0)
-                    await sendStarted(operation.ClientID, operation.RequestID, operation.CommandType);
+                    await sendStarted(operation.ClientID, operation.RequestID, operation.CommandType).ConfigureAwait(false);
 
                 return;
             }
@@ -263,7 +263,7 @@ namespace Conduit
                 clientId,
                 operation.RequestID,
                 operation.CommandType
-            );
+            ).ConfigureAwait(false);
             EnqueueMainThreadAction(
                 () => CompleteAcknowledgement(operation, clientId, acknowledged)
             );

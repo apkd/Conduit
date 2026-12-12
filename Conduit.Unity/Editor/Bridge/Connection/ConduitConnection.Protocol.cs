@@ -31,12 +31,14 @@ namespace Conduit
                 return false;
             }
 
+            var handshake = new TaskCompletionSource<BridgeProjectHandshake>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellationToken.Register(() => handshake.TrySetCanceled());
+            pendingHandshakes.Enqueue(handshake);
+            var project = await handshake.Task.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             WritePayload(
                 connection.Output,
-                BridgeProtocol.Serialize(
-                    BridgeMessage.CreateHello(CreateHandshake(expectedProjectPath))
-                )
+                BridgeProtocol.Serialize(BridgeMessage.CreateHello(project))
             );
             if (message.protocol_version == BridgeProtocol.Version)
                 return true;
@@ -97,7 +99,7 @@ namespace Conduit
                     static state => ((TaskCompletionSource<bool>)state).TrySetCanceled(),
                     outboundMessage.Completion
                 );
-                return await outboundMessage.Completion.Task;
+                return await outboundMessage.Completion.Task.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

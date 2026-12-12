@@ -10,6 +10,31 @@ using NUnit.Framework;
 
 public sealed class EditorCommandSchedulerTests
 {
+    [Test]
+    public void AcknowledgementStartsWorkWithoutAPlayerLoopTick()
+    {
+        var acknowledgement = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editor = new Editor(acknowledgement.Task);
+        editor.Command("snippet");
+        editor.Runner.Pump();
+        Assert.That(editor.Starts, Is.Empty);
+
+        acknowledgement.SetResult(true);
+        try
+        {
+            // simulate Edit Mode updates while Unity's synchronization context is not being drained
+            Assert.That(SpinWait.SpinUntil(() =>
+            {
+                editor.Runner.Pump();
+                return editor.Starts.Count > 0;
+            }, TimeSpan.FromSeconds(2)), Is.True);
+        }
+        finally
+        {
+            editor.FinishAll();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void QueuedDiscardReleasesItsPlaceWhenCancelledOrDisconnected(bool disconnect)
@@ -365,8 +390,8 @@ public sealed class EditorCommandSchedulerTests
         internal readonly CommandScheduler Runner;
         internal bool Deliver = true;
 
-        internal Editor() => Runner = new(
-            (client, _, _) => Task.FromResult(!disconnected.Contains(client)),
+        internal Editor(Task<bool>? acknowledgement = null) => Runner = new(
+            (client, _, _) => acknowledgement ?? Task.FromResult(!disconnected.Contains(client)),
             (client, id, result, _) =>
             {
                 Results[id] = (client, result);

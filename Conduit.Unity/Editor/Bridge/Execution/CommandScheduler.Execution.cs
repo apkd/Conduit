@@ -337,7 +337,7 @@ namespace Conduit
         {
             try
             {
-                if (await sendResult(clientId, entry.RequestID, entry.Result, entry.CommandType))
+                if (await sendResult(clientId, entry.RequestID, entry.Result, entry.CommandType).ConfigureAwait(false))
                     EnqueueMainThreadAction(() =>
                     {
                         pendingResults.MarkDelivered(entry);

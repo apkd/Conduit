@@ -20,6 +20,7 @@ namespace Conduit
         const int MaximumPooledPayloadBufferLength = 1024 * 1024;
         const int MaxConcurrentClients = 254;
         static readonly ConcurrentQueue<InboundClientMessage> inboundMessages = new();
+        static readonly ConcurrentQueue<TaskCompletionSource<BridgeProjectHandshake>> pendingHandshakes = new();
         static readonly ConcurrentDictionary<int, ClientSession> clientSessions = new();
         static readonly UTF8Encoding utf8NoBom = new(false);
         static readonly TimeSpan sendTimeout = TimeSpan.FromSeconds(5);
@@ -59,7 +60,7 @@ namespace Conduit
             EditorApplication.quitting += OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
             serverLoopCts = new();
-            _ = RunServerLoopAsync(serverLoopCts.Token);
+            StartServer(serverLoopCts.Token);
         }
 
         internal static ConduitConnectionStatus GetConnectionStatus()
@@ -89,13 +90,20 @@ namespace Conduit
                 commandType
             );
 
-        static void RegisterConnection(ClientSession session)
+        static bool RegisterConnection(ClientSession session)
         {
-            clientSessions[session.ID] = session;
-            if (session.HandshakeGeneration != Volatile.Read(ref handshakeGeneration))
-                refreshClientHandshakesRequested = true;
+            lock (gate)
+            {
+                if (shuttingDown)
+                    return false;
 
-            UpdateConnectionStatus(ConduitConnectionStatus.Connected);
+                clientSessions[session.ID] = session;
+                if (session.HandshakeGeneration != Volatile.Read(ref handshakeGeneration))
+                    refreshClientHandshakesRequested = true;
+
+                UpdateConnectionStatus(ConduitConnectionStatus.Connected);
+                return true;
+            }
         }
 
         static void ClearConnection(ClientSession session)
@@ -172,6 +180,19 @@ namespace Conduit
             if (refreshToolbar)
                 ConduitToolbar.Refresh();
 #endif
+
+            // project settings and EditorPrefs must be read here, not on the transport worker
+            while (pendingHandshakes.TryDequeue(out var handshake))
+            {
+                try
+                {
+                    handshake.TrySetResult(CreateHandshake(ConduitProjectIdentity.GetProjectPath()));
+                }
+                catch (Exception exception)
+                {
+                    handshake.TrySetException(exception);
+                }
+            }
 
             if (Volatile.Read(ref inboundMessageCount) > 0)
                 while (inboundMessages.TryDequeue(out var inboundMessage))
