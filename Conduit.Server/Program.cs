@@ -269,6 +269,7 @@ static void ConfigureCommon(
     services.AddSingleton<UnityProjectRegistry>();
     services.AddSingleton<UnityPlayerDiscovery>();
     services.AddSingleton<UnityBridgeClient>();
+    services.AddHostedService<SnippetCompilerWarmup>();
     services.AddSingleton<SnippetCompiler>();
     services.AddSingleton<DetourCompiler>();
     services.AddSingleton<UnityProjectEnvironmentInspector>();
