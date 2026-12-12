@@ -36,7 +36,7 @@ namespace Conduit
             }
 
             internal int ID { get; }
-            internal int HandshakeGeneration { get; }
+            internal int HandshakeGeneration { get; set; }
             internal EditorBridgeConnection Connection { get; }
             internal StreamReader Reader { get; }
             internal ConcurrentQueue<OutboundClientMessage> OutboundMessages { get; } = new();

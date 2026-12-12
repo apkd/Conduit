@@ -85,7 +85,7 @@ public sealed partial class UnityBridgeClientTests
         await Assert.That(status.Result?.Outcome).IsEqualTo(ToolOutcome.Success);
         await Assert.That(second.Failure).IsNull();
         await Assert.That(bridge.ConnectionCount).IsEqualTo(1);
-        await Assert.That(bridge.CommandCount).IsEqualTo(3);
+        await Assert.That(bridge.CommandCount).IsEqualTo(2);
         await Assert.That(ReferenceEquals(first.References, second.References)).IsTrue();
         await Assert.That(ReferenceEquals(detours, second.ReferenceSet!.GetDetourCache())).IsTrue();
     }

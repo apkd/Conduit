@@ -246,30 +246,30 @@ public sealed class SnippetCompilerTests
     [Test]
     public async Task PlayerDetourSourceFilenameCanBeReusedFromMemory()
     {
-        var compiler = new SnippetCompiler(null!);
-        var first = await compiler.PrepareDetourArtifactAsync(
+        var scripts = new SnippetCompiler.ScriptCache();
+        var first = await SnippetCompiler.PrepareDetourArtifactAsync(
             "player:12345",
             "return 7;",
             false,
-            "test-session",
+            scripts,
             CancellationToken.None
         );
-        var second = await compiler.PrepareDetourArtifactAsync(
+        var second = await SnippetCompiler.PrepareDetourArtifactAsync(
             "player:12345",
             first.Artifact!.Value.FileName,
             false,
-            "test-session",
+            scripts,
             CancellationToken.None
         );
 
         await Assert.That(second.Failure).IsNull();
         await Assert.That(second.Artifact).IsEqualTo(first.Artifact);
 
-        var afterReload = await compiler.PrepareDetourArtifactAsync(
+        var afterReload = await SnippetCompiler.PrepareDetourArtifactAsync(
             "player:12345",
             first.Artifact.Value.FileName,
             false,
-            "next-session",
+            new(),
             CancellationToken.None
         );
         await Assert.That(afterReload.Failure?.Outcome).IsEqualTo(ToolOutcome.CompileError);
@@ -282,14 +282,14 @@ public sealed class SnippetCompilerTests
             Path.GetTempPath(),
             $"conduit-script-cache-{Guid.NewGuid():N}"
         );
-        var compiler = new SnippetCompiler(null!);
+        var scripts = new SnippetCompiler.ScriptCache();
         try
         {
-            var first = await compiler.PrepareDetourArtifactAsync(
+            var first = await SnippetCompiler.PrepareDetourArtifactAsync(
                 target: root,
                 source: "return 1;",
                 preserveSnippets: false,
-                sessionInstanceId: "test-session",
+                scripts: scripts,
                 ct: CancellationToken.None
             );
             var firstArtifact = first.Artifact!.Value;
@@ -300,18 +300,18 @@ public sealed class SnippetCompilerTests
             await File.WriteAllTextAsync(path, "return 2;");
             File.SetLastWriteTimeUtc(path, writeTime);
 
-            var changed = await compiler.PrepareDetourArtifactAsync(
+            var changed = await SnippetCompiler.PrepareDetourArtifactAsync(
                 target: root,
                 source: firstArtifact.FileName,
                 preserveSnippets: false,
-                sessionInstanceId: "test-session",
+                scripts: scripts,
                 ct: CancellationToken.None
             );
-            var unchanged = await compiler.PrepareDetourArtifactAsync(
+            var unchanged = await SnippetCompiler.PrepareDetourArtifactAsync(
                 target: root,
                 source: firstArtifact.FileName,
                 preserveSnippets: false,
-                sessionInstanceId: "test-session",
+                scripts: scripts,
                 ct: CancellationToken.None
             );
 

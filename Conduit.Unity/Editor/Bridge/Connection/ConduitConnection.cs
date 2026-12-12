@@ -124,31 +124,25 @@ namespace Conduit
         internal static void RefreshClientHandshakes()
         {
             Interlocked.Increment(ref handshakeGeneration);
-            // close idle clients before another command can use their immutable handshake metadata.
             if (!clientSessions.IsEmpty)
-                RefreshIdleClientHandshakes();
+                PublishHandshakeChanges();
         }
 
-        static void RefreshIdleClientHandshakes()
+        static void PublishHandshakeChanges()
         {
-            // handshake metadata is immutable, so active clients reconnect after their work completes
-            bool deferred = false;
+            // a connection registered during publication can request another pass
+            refreshClientHandshakesRequested = false;
             int currentGeneration = Volatile.Read(ref handshakeGeneration);
+            var hello = BridgeMessage.CreateHello(CreateHandshake(ConduitProjectIdentity.GetProjectPath()));
             foreach (var session in clientSessions.Values)
             {
                 if (session.HandshakeGeneration == currentGeneration)
                     continue;
 
-                if (ConduitToolRunner.HasOutstandingClientWork(session.ID))
-                {
-                    deferred = true;
-                    continue;
-                }
-
-                ClearConnection(session);
+                // the same ordered writer carries preference changes and in-flight command results
+                session.HandshakeGeneration = currentGeneration;
+                _ = TrySendMessageAsync(session.ID, hello, null);
             }
-
-            refreshClientHandshakesRequested = deferred;
         }
 
         static void OnEditorUpdate()
@@ -207,7 +201,7 @@ namespace Conduit
 
             ConduitToolRunner.PumpQueuedCommands();
             if (refreshClientHandshakesRequested)
-                RefreshIdleClientHandshakes();
+                PublishHandshakeChanges();
 
             ConduitEditorIdleClose.Update();
         }

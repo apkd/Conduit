@@ -1,6 +1,7 @@
 namespace Conduit;
 
 sealed record CompiledSnippet(
+    string SessionInstanceId,
     string SourceFileName,
     string FullTypeName,
     BridgeArtifact Assembly,

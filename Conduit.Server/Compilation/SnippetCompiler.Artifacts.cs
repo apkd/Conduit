@@ -20,16 +20,15 @@ public sealed partial class SnippetCompiler
         return BridgeArtifact.FromProjectFile(name, mediaType, relativePath, bytes);
     }
 
-    internal async Task<SourceArtifactResult> PrepareDetourArtifactAsync(
+    internal static async Task<SourceArtifactResult> PrepareDetourArtifactAsync(
         string target,
         string source,
         bool preserveSnippets,
-        string sessionInstanceId,
+        ScriptCache scripts,
         CancellationToken ct)
     {
         var snippetRoot = GetSnippetRoot(target, preserveSnippets);
-        var cache = GetSessionCache(target, sessionInstanceId)
-            .GetCompilationCache(snippetRoot);
+        var cache = scripts.GetCompilationCache(snippetRoot);
         await cache.Gate.WaitAsync(ct);
         try
         {

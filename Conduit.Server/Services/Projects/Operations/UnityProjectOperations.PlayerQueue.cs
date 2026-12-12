@@ -5,10 +5,11 @@ namespace Conduit;
 
 public sealed partial class UnityProjectOperations
 {
-    async Task<ToolExecutionResult> ExecutePlayerCommandAsync(
+    async Task<ToolExecutionResult?> ExecutePlayerCommandAsync(
         QueuedProjectCommand queuedCommand,
         string requestId,
         BridgeCommand command,
+        string? expectedSessionId,
         CT ct)
     {
         var kind = BridgeCommandKinds.Parse(command.CommandType);
@@ -16,8 +17,11 @@ public sealed partial class UnityProjectOperations
         var execution = await bridgeClient.ExecuteCommandAsync(
             queuedCommand.Session.ProjectPath, requestId, command, timeout, processIdHint: null, ct,
             queuedCommand.RequestCancellation,
-            admitted: queuedCommand.Started
+            admitted: queuedCommand.Started, expectedSessionId: expectedSessionId
         );
+        if (execution.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
+            return null;
+
         queuedCommand.Session.MarkReachable(execution.Handshake is { IsPlayer: true }
                                             && execution.FailureKind != BridgeRuntimeFailureKind.ProcessExited);
         var result = execution.Result ?? ToToolExecutionResult(queuedCommand.Session.ProjectPath, command.CommandType, execution, timeout);

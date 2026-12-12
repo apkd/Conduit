@@ -6,6 +6,7 @@ namespace Conduit;
 // references are shared; an old set never owns the newer set or another target's detour cache.
 sealed class CompilationReferenceSet
 {
+    static readonly ParallelOptions loadOptions = new() { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
     readonly Dictionary<ReferenceIdentity, PortableExecutableReference> reusableReferences;
     readonly Lazy<DetourSessionCache> detours;
 
@@ -15,12 +16,15 @@ sealed class CompilationReferenceSet
         string[] paths,
         Dictionary<ReferenceIdentity, PortableExecutableReference> reusableReferences)
     {
+        SessionInstanceId = sessionInstanceId;
         References = references;
         Paths = paths;
         this.reusableReferences = reusableReferences;
         detours = new(() => new(sessionInstanceId, references, paths));
     }
 
+    internal string SessionInstanceId { get; }
+    internal SnippetCompiler.ScriptCache Scripts { get; } = new();
     internal MetadataReference[] References { get; }
     internal string[] Paths { get; }
     internal DetourSessionCache GetDetourCache() => detours.Value;
@@ -39,50 +43,61 @@ sealed class CompilationReferenceSet
                 foreach (var pair in set.reusableReferences)
                     available.TryAdd(pair.Key, pair.Value);
 
-        var references = new List<MetadataReference>(manifest.Count);
-        var paths = new List<string>(manifest.Count);
-        var reusable = new Dictionary<ReferenceIdentity, PortableExecutableReference>();
+        var entries = new (string Path, ReferenceIdentity? Identity, PortableExecutableReference? Reference)[manifest.Count];
+        var missing = new List<int>();
+        var count = 0;
         foreach (var item in manifest)
         {
             if (!resolvedPaths.TryGetValue(item.Id, out var path))
                 continue;
 
+            var identity = ReferenceIdentity.TryCreate(path, item.Id, item.Length);
+            var shared = identity is { } key ? available.GetValueOrDefault(key) : null;
+            if (shared is null)
+                missing.Add(count);
+            entries[count++] = (path, identity, shared);
+        }
+
+        if (missing.Count > 1)
+            Parallel.ForEach(missing, loadOptions, Load);
+        else if (missing.Count == 1)
+            Load(missing[0]);
+
+        // Compact successful loads in manifest order, publishing only verified snapshots.
+        var references = new List<MetadataReference>(count);
+        var paths = new List<string>(count);
+        var reusable = new Dictionary<ReferenceIdentity, PortableExecutableReference>();
+        foreach (var (path, identity, loaded) in entries.AsSpan(0, count))
+        {
+            if (loaded is null)
+                continue;
+            var reference = loaded;
+            if (identity is { } key && !reusable.TryAdd(key, loaded))
+                reference = reusable[key];
+            references.Add(reference);
+            paths.Add(path);
+        }
+
+        return new(sessionInstanceId, references.ToArray(), paths.ToArray(), reusable);
+
+        void Load(int index)
+        {
+            ref var entry = ref entries[index];
             try
             {
-                var identity = ReferenceIdentity.TryCreate(path, item.Id, item.Length);
-                PortableExecutableReference reference;
-                if (identity is { } key && available.TryGetValue(key, out var shared))
-                {
-                    reference = shared;
-                    reusable.TryAdd(key, shared);
-                }
-                else
-                {
-                    using var stream = File.OpenRead(path);
-                    var length = stream.Length;
-                    reference = CompilationMetadata.CreateReference(stream, path);
-
-                    // opaque IDs, mismatched on-disk MVIDs, unknown lengths and multi-module
-                    // assemblies still compile as before, but are not eligible for sharing.
-                    if (identity is { } loadedKey
-                        && length == loadedKey.Length
-                        && HasModuleIdentity(reference, loadedKey.ModuleVersionId))
-                    {
-                        reusable.TryAdd(loadedKey, reference);
-                        available.TryAdd(loadedKey, reference);
-                    }
-                }
-
-                references.Add(reference);
-                paths.Add(path);
+                using var stream = File.OpenRead(entry.Path);
+                var length = stream.Length;
+                var reference = CompilationMetadata.CreateReference(stream, entry.Path);
+                if (entry.Identity is { } key
+                    && (length != key.Length || !HasModuleIdentity(reference, key.ModuleVersionId)))
+                    entry.Identity = null;
+                entry.Reference = reference;
             }
             catch (Exception exception) when (exception is BadImageFormatException or IOException)
             {
                 // native and transiently unavailable images can appear in the Unity manifest.
             }
         }
-
-        return new(sessionInstanceId, references.ToArray(), paths.ToArray(), reusable);
     }
 
     static bool HasModuleIdentity(PortableExecutableReference reference, Guid expected)

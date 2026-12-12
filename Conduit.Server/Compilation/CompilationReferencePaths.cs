@@ -3,13 +3,13 @@ using Microsoft.CodeAnalysis;
 namespace Conduit;
 
 readonly record struct CompilationReferencePaths(
-    MetadataReference[]? References,
-    string[]? Paths,
+    CompilationReferenceSet? ReferenceSet,
     bool PreserveSnippets,
-    string SessionInstanceId,
     ToolExecutionResult? Failure
 )
 {
-    // captures the owner of this exact snapshot, rather than looking up a possibly newer session.
-    internal CompilationReferenceSet? ReferenceSet { get; init; }
+    internal MetadataReference[]? References => ReferenceSet?.References;
+    internal string SessionInstanceId => ReferenceSet!.SessionInstanceId;
+
+    internal static CompilationReferencePaths Failed(ToolExecutionResult failure) => new(null, false, failure);
 }

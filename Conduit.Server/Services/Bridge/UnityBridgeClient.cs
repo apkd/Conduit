@@ -39,8 +39,7 @@ public sealed partial class UnityBridgeClient
             gateAcquired = true;
             if (cacheEntry.TryGetActive(out _, out var cachedHandshake))
                 return BridgeClientResult.Connected(cachedHandshake!);
-            if (cacheEntry.Connection is not null || cacheEntry.Handshake is not null)
-                await cacheEntry.DisposeConnectionAsync();
+            await cacheEntry.DisposeConnectionAsync();
 
             var connectResult = await TryConnectUntilReadyAsync(
                 normalizedProjectPath,
@@ -51,7 +50,7 @@ public sealed partial class UnityBridgeClient
 
             if (connectResult.Connection is { } connection && connectResult.Result.Handshake is { } handshake)
             {
-                cacheEntry.Set(connection, handshake);
+                cacheEntry.Connection = connection;
                 return BridgeClientResult.Connected(handshake);
             }
 
@@ -83,7 +82,8 @@ public sealed partial class UnityBridgeClient
         CancellationToken commandCancellation = default,
         bool waitForCompletion = false,
         TaskCompletionSource? admitted = null,
-        bool resumeOnly = false
+        bool resumeOnly = false,
+        string? expectedSessionId = null
     )
     {
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
@@ -106,15 +106,14 @@ public sealed partial class UnityBridgeClient
         {
             if (!cacheEntry.TryGetActive(out var activeConnection, out var activeHandshake))
             {
-                if (cacheEntry.Connection is not null || cacheEntry.Handshake is not null)
-                    await cacheEntry.DisposeConnectionAsync();
+                await cacheEntry.DisposeConnectionAsync();
 
                 var connectResult = await ConnectAsync();
 
                 if (connectResult.Connection is not { } newConnection || connectResult.Result.Handshake is not { } newHandshake)
                     return connectResult.Result;
 
-                cacheEntry.Set(newConnection, newHandshake);
+                cacheEntry.Connection = newConnection;
                 activeConnection = newConnection;
                 activeHandshake = newHandshake;
             }
@@ -126,6 +125,11 @@ public sealed partial class UnityBridgeClient
         {
             cacheEntry.Gate.Release();
         }
+
+        if (!resumeOnly && expectedSessionId is not null && expectedSessionId != handshake.SessionInstanceId)
+            return BridgeClientResult.Failure(
+                handshake, BridgeRuntimeFailureKind.SessionChanged,
+                "Unity reloaded after compilation, before the command could be sent.", commandSent: false);
 
         var result = await ExecuteAsync(connection, handshake);
 

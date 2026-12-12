@@ -86,6 +86,32 @@ public sealed class ReferenceSnapshotOptimizationTests
     }
 
     [Test]
+    public async Task MixedSnapshotLoadsKeepReferencesAlignedWithManifestOrder()
+    {
+        using var files = new TestAssemblies();
+        var shared = Describe(files.Emit("shared.dll", "public class Shared {}"));
+        var existing = Build("first", shared, shared.Path);
+        var first = Describe(files.Emit("first.dll", "public class First {}"));
+        var last = Describe(files.Emit("last.dll", "public class Last {}"));
+        var native = Path.Combine(files.DirectoryPath, "native.dll");
+        File.WriteAllText(native, "not managed");
+        BridgeAssemblyReference[] manifest =
+        [
+            first,
+            new() { Id = "missing", Path = Path.Combine(files.DirectoryPath, "missing.dll") },
+            shared,
+            new() { Id = "native", Path = native },
+            last,
+        ];
+        var set = CompilationReferenceSet.Create("next", manifest,
+            manifest.ToDictionary(item => item.Id, item => item.Path), [existing]);
+
+        await Assert.That(set.Paths.SequenceEqual([first.Path, shared.Path, last.Path])).IsTrue();
+        await Assert.That(set.References.Select(reference => reference.Display).SequenceEqual(set.Paths)).IsTrue();
+        await Assert.That(set.References[1]).IsSameReferenceAs(existing.References[0]);
+    }
+
+    [Test]
     public async Task NonManagedImageIsSkipped()
     {
         using var files = new TestAssemblies();

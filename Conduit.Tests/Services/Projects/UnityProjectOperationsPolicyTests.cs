@@ -25,7 +25,7 @@ public sealed class UnityProjectOperationsPolicyTests
     }
 
     [Test]
-    public async Task FailedReconnectPreservesTheInFlightCommandFailure()
+    public async Task UndispatchedReplayPreservesTheInFlightCommandFailure()
     {
         var interrupted = Failure(ResultDisconnected, commandSent: true);
         var reconnectFailure = BridgeClientResult.Failure(
@@ -34,9 +34,13 @@ public sealed class UnityProjectOperationsPolicyTests
             "reconnect failed",
             commandSent: false
         );
+        var reloaded = BridgeClientResult.Failure(handshake, SessionChanged, "reloaded", commandSent: false);
 
         await Assert.That(
             UnityProjectOperations.SelectReplayResult(interrupted, reconnectFailure)
+        ).IsSameReferenceAs(interrupted);
+        await Assert.That(
+            UnityProjectOperations.SelectReplayResult(interrupted, reloaded)
         ).IsSameReferenceAs(interrupted);
     }
 

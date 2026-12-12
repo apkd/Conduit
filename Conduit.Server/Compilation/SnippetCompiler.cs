@@ -22,8 +22,6 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
 
     // only cold reference construction is serialized; cache hits and compilation do not take this lock.
     readonly object referenceSharingGate = new();
-    readonly ConcurrentDictionary<string, TargetSessionCache> sessionCaches
-        = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, ReferenceFlight> referenceFlights
         = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, string> downloadedReferences
@@ -51,12 +49,12 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
         string snippet,
         CancellationToken ct)
     {
-        var references = await GetReferencesAsync(target, ct);
+        var references = await GetReferencePathsAsync(target, ct);
         if (references.Failure is { } referenceFailure)
             return SnippetCompilation.FromFailure(referenceFailure);
 
         var snippetRoot = GetSnippetRoot(target, references.PreserveSnippets);
-        var sessionCache = GetSessionCache(target, references.SessionInstanceId);
+        var sessionCache = references.ReferenceSet!.Scripts;
         var cache = sessionCache.GetCompilationCache(snippetRoot);
         await cache.Gate.WaitAsync(ct);
         try
@@ -235,6 +233,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 DiagnosticSeverity.Warning
             );
             var compiled = new CompiledSnippet(
+                references.SessionInstanceId,
                 sourceFileName,
                 fullTypeName,
                 await CreateArtifactAsync(
@@ -276,22 +275,6 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
         }
     }
 
-    TargetSessionCache GetSessionCache(string target, string sessionInstanceId)
-    {
-        if (sessionCaches.TryGetValue(target, out var cached)
-            && cached.SessionInstanceId == sessionInstanceId)
-            return cached;
-
-        return sessionCaches.AddOrUpdate(
-            target,
-            static (_, id) => new(id),
-            static (_, current, id) => current.SessionInstanceId == id
-                ? current
-                : new(id),
-            sessionInstanceId
-        );
-    }
-
     static ToolExecutionResult CompileError(string diagnostic) =>
         new()
         {
@@ -299,14 +282,11 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             Diagnostic = diagnostic,
         };
 
-    sealed class TargetSessionCache(string sessionInstanceId)
+    internal sealed class ScriptCache
     {
         readonly ConcurrentDictionary<string, TargetCompilationCache> compilationCaches
             = new(StringComparer.Ordinal);
 
-        internal string SessionInstanceId { get; } = sessionInstanceId;
-        internal SemaphoreSlim ReferenceGate { get; } = new(1, 1);
-        internal CompilationReferenceSet? References { get; set; }
         internal ConcurrentDictionary<string, string[]> NamespaceCandidates { get; } = new(StringComparer.Ordinal);
 
         internal TargetCompilationCache GetCompilationCache(string? snippetRoot) =>
@@ -319,11 +299,12 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
 
     sealed class ReferenceFlight
     {
-        internal Task<ReferenceSetResult>? Task { get; set; }
+        internal Task<CompilationReferencePaths>? Task { get; set; }
+        internal volatile CompilationReferenceSet? References;
     }
 
     // execute_code and detour share one sequence within each session storage root.
-    sealed class TargetCompilationCache(int nextArtifactId)
+    internal sealed class TargetCompilationCache(int nextArtifactId)
     {
         internal SemaphoreSlim Gate { get; } = new(1, 1);
         internal int NextArtifactId { get; set; } = nextArtifactId;
@@ -333,36 +314,11 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
         internal Dictionary<string, CachedScript> ScriptsByName { get; } = new(StringComparer.Ordinal);
     }
 
-    sealed class CachedScript(string source)
+    internal sealed class CachedScript(string source)
     {
         internal string Source { get; } = source;
         internal CompiledSnippet? ExecuteCodeCompilation { get; set; }
         internal SourceArtifact? DetourArtifact { get; set; }
-    }
-
-    readonly record struct ReferenceSetResult(
-        MetadataReference[]? References,
-        string[]? ReferencePaths,
-        string SessionInstanceId,
-        bool PreserveSnippets,
-        ToolExecutionResult? Failure)
-    {
-        internal CompilationReferenceSet? ReferenceSet { get; init; }
-
-        internal static ReferenceSetResult Succeeded(
-            CompilationReferenceSet references,
-            BridgeProjectHandshake handshake,
-            bool preserveSnippets) =>
-            new(
-                references.References,
-                references.Paths,
-                handshake.SessionInstanceId,
-                preserveSnippets,
-                null
-            ) { ReferenceSet = references };
-
-        internal static ReferenceSetResult Failed(ToolExecutionResult failure) =>
-            new(null, null, string.Empty, false, failure);
     }
 
     readonly record struct ReferenceFetchBatchResult(

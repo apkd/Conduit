@@ -33,7 +33,7 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
             );
 
         if (replacementBody == "restore")
-            return PreparedDetour.Succeeded(BuildCommand(method, "restore"));
+            return PreparedDetour.Succeeded(BuildCommand(method, "restore"), references.SessionInstanceId);
 
         SourceArtifact artifact;
         bool probe = replacementBody == "test";
@@ -44,11 +44,11 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
             if (replacementBody.Length == 0)
                 return PreparedDetour.Failed(ExceptionResult("`replacementBody` cannot be empty."));
 
-            var preparedArtifact = await snippetCompiler.PrepareDetourArtifactAsync(
+            var preparedArtifact = await SnippetCompiler.PrepareDetourArtifactAsync(
                 target,
                 replacementBody,
                 references.PreserveSnippets,
-                references.SessionInstanceId,
+                references.ReferenceSet.Scripts,
                 ct
             );
             if (preparedArtifact.Failure is { } artifactFailure)
@@ -162,7 +162,7 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
                 ct
             ),
         ];
-        return PreparedDetour.Succeeded(command, warnings.Length == 0 ? null : warnings);
+        return PreparedDetour.Succeeded(command, references.SessionInstanceId, warnings.Length == 0 ? null : warnings);
 
         SnippetCompilationEngine.Output CompileWithReferences(
             MetadataReference[] activeReferences)

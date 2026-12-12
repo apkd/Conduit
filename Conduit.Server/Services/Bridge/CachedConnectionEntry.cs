@@ -4,21 +4,14 @@ sealed class CachedConnectionEntry
 {
     internal SemaphoreSlim Gate { get; } = new(1, 1);
 
-    internal BridgeClientConnection? Connection { get; private set; }
-
-    internal BridgeProjectHandshake? Handshake { get; private set; }
-
-    internal void Set(BridgeClientConnection connection, BridgeProjectHandshake handshake)
-    {
-        Connection = connection;
-        Handshake = handshake;
-    }
+    // Lock-free probes must observe the connection and its identity as one snapshot.
+    internal volatile BridgeClientConnection? Connection;
 
     internal bool TryGetActive(out BridgeClientConnection? connection, out BridgeProjectHandshake? handshake)
     {
         connection = Connection;
-        handshake = Handshake;
-        return connection is not null && handshake is not null && connection.IsConnected;
+        handshake = connection?.Handshake;
+        return connection is { IsConnected: true };
     }
 
     internal async Task DisposeConnectionAsync(BridgeClientConnection? expectedConnection = null)
@@ -28,7 +21,6 @@ sealed class CachedConnectionEntry
             return;
 
         Connection = null;
-        Handshake = null;
         await connection.DisposeAsync();
     }
 }

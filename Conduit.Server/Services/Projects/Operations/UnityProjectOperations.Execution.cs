@@ -80,48 +80,59 @@ public sealed partial class UnityProjectOperations
     {
         var session = queuedCommand.Session;
         var target = session.ProjectPath;
-        var command = queuedCommand.Command;
-        var requestId = session.StartCommand(command);
+        var requestId = session.StartCommand(queuedCommand.Command);
         try
         {
             var player = PlayerSelector.TryParse(target, out var selector);
-            string? warning = null;
-            using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation))
+            // Only a session mismatch before dispatch can request a fresh compilation.
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                var token = preparation.Token;
-                if (!player && await TryPrepareProjectAsync(target, session, command.CommandType, token) is { } blocked)
-                    return blocked;
-                if (player && BridgeCommandKinds.IsProfiler(BridgeCommandKinds.Parse(command.CommandType)))
-                    return await ExecutePlayerProfilerAsync(target, command, ct);
-
-                if (command.CommandType is BridgeCommandTypes.ExecuteCode or BridgeCommandTypes.Detour)
+                var command = queuedCommand.Command;
+                string? expectedSessionId = null;
+                string? warning = null;
+                using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation))
                 {
-                    var prepared = await CompileCommandAsync(target, command, token);
-                    if (prepared.Failure is { } failure)
-                        return ResolveCompilationFailure(target, failure);
-                    command = prepared.Command!;
-                    warning = prepared.Warning;
+                    var token = preparation.Token;
+                    if (!player && await TryPrepareProjectAsync(target, session, command.CommandType, token) is { } blocked)
+                        return blocked;
+                    if (player && BridgeCommandKinds.IsProfiler(BridgeCommandKinds.Parse(command.CommandType)))
+                        return await ExecutePlayerProfilerAsync(target, command, ct);
+
+                    if (command.CommandType is BridgeCommandTypes.ExecuteCode or BridgeCommandTypes.Detour)
+                    {
+                        var prepared = await CompileCommandAsync(target, command, token);
+                        if (prepared.Failure is { } failure)
+                            return ResolveCompilationFailure(target, failure);
+                        command = prepared.Command!;
+                        warning = prepared.Warning;
+                        expectedSessionId = prepared.SessionInstanceId;
+                    }
+
+                    if (player)
+                    {
+                        var resolution = await playerDiscovery.ResolveAsync(selector, token);
+                        if (resolution.Endpoint is not { } endpoint)
+                            return ToolExecutionResult.NotConnected(target, resolution.Diagnostic);
+                        if (expectedSessionId is not null && endpoint.SessionInstanceId != expectedSessionId)
+                            continue;
+                        if (command.Artifacts.Length > 0)
+                            command.Artifacts = PlayerArtifactStore.Materialize(endpoint, command.Artifacts);
+                    }
+                    token.ThrowIfCancellationRequested();
                 }
 
-                if (player)
-                {
-                    var resolution = await playerDiscovery.ResolveAsync(selector, token);
-                    if (resolution.Endpoint is not { } endpoint)
-                        return ToolExecutionResult.NotConnected(target, resolution.Diagnostic);
-                    if (command.Artifacts.Length > 0)
-                        command.Artifacts = PlayerArtifactStore.Materialize(endpoint, command.Artifacts);
-                }
-                token.ThrowIfCancellationRequested();
+                command.TrackUsage = true;
+                command.IncludeBackgroundLogs = true;
+                var result = player
+                    ? await ExecutePlayerCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct)
+                    : await ExecuteEditorCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct);
+                if (result is null)
+                    continue;
+                if (!string.IsNullOrWhiteSpace(warning) && result.Outcome == ToolOutcome.Success)
+                    result.Diagnostic = warning;
+                return result;
             }
-
-            command.TrackUsage = true;
-            command.IncludeBackgroundLogs = true;
-            var result = player
-                ? await ExecutePlayerCommandAsync(queuedCommand, requestId, command, ct)
-                : await ExecuteEditorCommandAsync(queuedCommand, requestId, command, ct);
-            if (!string.IsNullOrWhiteSpace(warning) && result.Outcome == ToolOutcome.Success)
-                result.Diagnostic = warning;
-            return result;
+            return ToolExecutionResult.NotConnected(target, "Unity reloaded repeatedly before the command could be sent.");
         }
         finally
         {
@@ -129,7 +140,8 @@ public sealed partial class UnityProjectOperations
         }
     }
 
-    async Task<ToolExecutionResult> ExecuteEditorCommandAsync(QueuedProjectCommand queuedCommand, string requestId, BridgeCommand command, CT ct)
+    async Task<ToolExecutionResult?> ExecuteEditorCommandAsync(
+        QueuedProjectCommand queuedCommand, string requestId, BridgeCommand command, string? expectedSessionId, CT ct)
     {
         var session = queuedCommand.Session;
         var path = session.ProjectPath;
@@ -150,6 +162,9 @@ public sealed partial class UnityProjectOperations
         }
 
         var execution = await SendAsync(resumeOnly: false);
+        if (execution.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
+            return null;
+
         // a lost discard result cannot authorize discarding newer edits.
         if (kind != BridgeCommandKind.DiscardScenes && ShouldReplayRequest(execution))
         {
@@ -172,7 +187,7 @@ public sealed partial class UnityProjectOperations
                 path, requestId, command, timeout, monitoredProcessId, ct,
                 BridgeCommandKinds.SupportsCancellation(kind) ? queuedCommand.RequestCancellation : default,
                 waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind) && command.Async != true,
-                admitted: queuedCommand.Started, resumeOnly: resumeOnly
+                admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId
             );
             if (response.Handshake is { } handshake)
             {
@@ -260,10 +275,12 @@ public sealed partial class UnityProjectOperations
             or BridgeRuntimeFailureKind.ResultDisconnected
             or BridgeRuntimeFailureKind.ResultTimedOut;
 
+    // a replay that could not dispatch says nothing about the command already in flight.
     internal static BridgeClientResult SelectReplayResult(
         BridgeClientResult execution,
         BridgeClientResult retriedExecution
     ) => retriedExecution is { Handshake: null, FailureKind: BridgeRuntimeFailureKind.ConnectTimedOut }
+        or { FailureKind: BridgeRuntimeFailureKind.SessionChanged }
         ? execution
         : retriedExecution;
 }

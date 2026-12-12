@@ -29,17 +29,18 @@ public sealed partial class UnityProjectOperations
         string replacementBody,
         CT ct) => EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.Detour, Target = methodName, Snippet = replacementBody }, ct);
 
-    async Task<(BridgeCommand? Command, string? Warning, ToolExecutionResult? Failure)> CompileCommandAsync(
+    async Task<(BridgeCommand? Command, string? SessionInstanceId, string? Warning, ToolExecutionResult? Failure)> CompileCommandAsync(
         string target, BridgeCommand input, CT ct)
     {
         if (input.CommandType == BridgeCommandTypes.Detour)
         {
             var detour = await detourCompiler.PrepareAsync(target, input.Target!, input.Snippet!, ct);
-            return (detour.Command, detour.Warning, detour.Failure);
+            return (detour.Command, detour.SessionInstanceId, detour.Warning, detour.Failure);
         }
 
         var snippet = await snippetCompiler.CompileAsync(target, input.Snippet!, ct);
-        return (snippet.Compilation?.ToCommand(), snippet.Compilation?.Warning, snippet.Failure);
+        var compiled = snippet.Compilation;
+        return (compiled?.ToCommand(), compiled?.SessionInstanceId, compiled?.Warning, snippet.Failure);
     }
 
     ToolExecutionResult ResolveCompilationFailure(string target, ToolExecutionResult failure)

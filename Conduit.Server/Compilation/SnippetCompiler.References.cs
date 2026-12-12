@@ -8,37 +8,29 @@ public sealed partial class SnippetCompiler
         string target,
         CancellationToken ct)
     {
-        var references = await GetReferencesAsync(target, ct);
-        return new(
-            references.References,
-            references.ReferencePaths,
-            references.PreserveSnippets,
-            references.SessionInstanceId,
-            references.Failure
-        ) { ReferenceSet = references.ReferenceSet };
-    }
-
-    async Task<ReferenceSetResult> GetReferencesAsync(
-        string target,
-        CancellationToken ct)
-    {
+        ct.ThrowIfCancellationRequested();
         var flight = referenceFlights.GetOrAdd(target, static _ => new());
-        Task<ReferenceSetResult> task;
+        Task<CompilationReferencePaths> task;
         lock (flight)
+        {
+            if (flight.References is { } cached
+                && bridgeClient.TryGetLiveHandshake(target, out var live)
+                && live?.SessionInstanceId == cached.SessionInstanceId)
+                return new(cached, Volatile.Read(ref live.preserve_snippets), null);
+
             task = flight.Task is { IsCompleted: false } active
                 ? active
-                : flight.Task = GetReferencesCoreAsync(target, CancellationToken.None);
+                : flight.Task = GetReferencesCoreAsync(target, flight);
+        }
 
         return await task.WaitAsync(ct);
     }
 
-    async Task<ReferenceSetResult> GetReferencesCoreAsync(
-        string target,
-        CancellationToken ct)
+    // callers share this flight, so one caller's cancellation must not abort it
+    async Task<CompilationReferencePaths> GetReferencesCoreAsync(string target, ReferenceFlight flight)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            // refresh mutable compilation preferences while reusing this session's compiled references.
             var execution = await bridgeClient.ExecuteIdempotentCommandAsync(
                 target,
                 BridgeIdentifiers.CreateRequestId(),
@@ -48,11 +40,11 @@ public sealed partial class SnippetCompiler
                     TrackUsage = false,
                 },
                 referenceCommandTimeout,
-                ct
+                CancellationToken.None
             );
             if (execution.Result?.Outcome != ToolOutcome.Success
                 || string.IsNullOrWhiteSpace(execution.Result.ReturnValue))
-                return ReferenceSetResult.Failed(
+                return CompilationReferencePaths.Failed(
                     execution.Result
                     ?? UnityProjectOperations.ToToolExecutionResult(
                         target,
@@ -63,112 +55,93 @@ public sealed partial class SnippetCompiler
                 );
 
             if (execution.Handshake is not { SessionInstanceId.Length: > 0 } handshake)
-                return ReferenceSetResult.Failed(
+                return CompilationReferencePaths.Failed(
                     CompileError("Unity omitted its session identity from the compilation reference response.")
                 );
 
-            var session = GetSessionCache(target, handshake.SessionInstanceId);
-            await session.ReferenceGate.WaitAsync(ct);
+            BridgeAssemblyReferenceManifest? manifest;
             try
             {
-                BridgeAssemblyReferenceManifest? manifest;
-                try
-                {
-                    manifest = JsonSerializer.Deserialize(
-                        execution.Result.ReturnValue,
-                        ConduitJsonContext.Default.BridgeAssemblyReferenceManifest
-                    );
-                }
-                catch (JsonException exception)
-                {
-                    return ReferenceSetResult.Failed(
-                        ToolExecutionResult.FromException(
-                            exception,
-                            string.Empty,
-                            "Unity returned an invalid compilation reference manifest."
-                        )
-                    );
-                }
-
-                if (manifest?.References is not { Length: > 0 } manifestReferences)
-                    return ReferenceSetResult.Failed(
-                        CompileError("Unity returned no usable compilation references.")
-                    );
-
-                if (session.References is { } cached)
-                    return ReferenceSetResult.Succeeded(
-                        cached,
-                        handshake,
-                        manifest.PreserveSnippets
-                    );
-
-                var resolvedPaths = new Dictionary<string, string>(
-                    manifestReferences.Length,
-                    StringComparer.OrdinalIgnoreCase
-                );
-                var missing = new List<BridgeAssemblyReference>(manifestReferences.Length);
-                foreach (var reference in manifestReferences)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var path = TryResolveAccessiblePath(reference);
-                    if (path is null
-                        && downloadedReferences.TryGetValue(reference.Id, out var downloadedPath)
-                        && HasExpectedLength(downloadedPath, reference.Length))
-                        path = downloadedPath;
-
-                    if (path is null)
-                        missing.Add(reference);
-                    else
-                        resolvedPaths[reference.Id] = path;
-                }
-
-                if (missing.Count > 0)
-                {
-                    var fetched = await FetchReferencesAsync(
-                        target,
-                        missing,
-                        session.SessionInstanceId,
-                        ct
-                    );
-                    if (fetched.SessionHandshake is not null)
-                        continue;
-                    if (fetched.Failure is { } fetchFailure)
-                        return ReferenceSetResult.Failed(fetchFailure);
-
-                    foreach (var pair in fetched.Paths!)
-                        resolvedPaths[pair.Key] = pair.Value;
-                }
-
-                CompilationReferenceSet references;
-                lock (referenceSharingGate)
-                {
-                    references = CompilationReferenceSet.Create(
-                        session.SessionInstanceId,
-                        manifestReferences,
-                        resolvedPaths,
-                        sessionCaches.Values.Select(static value => value.References)
-                    );
-                    if (references.References.Length == 0)
-                        return ReferenceSetResult.Failed(
-                            CompileError("Unity returned no valid managed compilation references.")
-                        );
-
-                    // publish before another cold target builds, so it can share these snapshots.
-                    session.References = references;
-                }
-                return ReferenceSetResult.Succeeded(
-                    references,
-                    handshake,
-                    manifest.PreserveSnippets
+                manifest = JsonSerializer.Deserialize(
+                    execution.Result.ReturnValue,
+                    ConduitJsonContext.Default.BridgeAssemblyReferenceManifest
                 );
             }
-            finally
+            catch (JsonException exception)
             {
-                session.ReferenceGate.Release();
+                return CompilationReferencePaths.Failed(
+                    ToolExecutionResult.FromException(
+                        exception,
+                        string.Empty,
+                        "Unity returned an invalid compilation reference manifest."
+                    )
+                );
             }
+
+            if (manifest?.References is not { Length: > 0 } manifestReferences)
+                return CompilationReferencePaths.Failed(
+                    CompileError("Unity returned no usable compilation references.")
+                );
+
+            if (flight.References is { } cached && cached.SessionInstanceId == handshake.SessionInstanceId)
+                return new(cached, manifest.PreserveSnippets, null);
+
+            var resolvedPaths = new Dictionary<string, string>(
+                manifestReferences.Length,
+                StringComparer.OrdinalIgnoreCase
+            );
+            var missing = new List<BridgeAssemblyReference>(manifestReferences.Length);
+            foreach (var reference in manifestReferences)
+            {
+                var path = TryResolveAccessiblePath(reference);
+                if (path is null
+                    && downloadedReferences.TryGetValue(reference.Id, out var downloadedPath)
+                    && HasExpectedLength(downloadedPath, reference.Length))
+                    path = downloadedPath;
+
+                if (path is null)
+                    missing.Add(reference);
+                else
+                    resolvedPaths[reference.Id] = path;
+            }
+
+            if (missing.Count > 0)
+            {
+                var fetched = await FetchReferencesAsync(
+                    target,
+                    missing,
+                    handshake.SessionInstanceId
+                );
+                if (fetched.SessionHandshake is not null)
+                    continue;
+                if (fetched.Failure is { } fetchFailure)
+                    return CompilationReferencePaths.Failed(fetchFailure);
+
+                foreach (var pair in fetched.Paths!)
+                    resolvedPaths[pair.Key] = pair.Value;
+            }
+
+            CompilationReferenceSet references;
+            lock (referenceSharingGate)
+            {
+                references = CompilationReferenceSet.Create(
+                    handshake.SessionInstanceId,
+                    manifestReferences,
+                    resolvedPaths,
+                    referenceFlights.Values.Select(static value => value.References)
+                );
+                if (references.References.Length == 0)
+                    return CompilationReferencePaths.Failed(
+                        CompileError("Unity returned no valid managed compilation references.")
+                    );
+
+                // publish before another cold target builds, so it can share these snapshots.
+                flight.References = references;
+            }
+            return new(references, manifest.PreserveSnippets, null);
         }
 
-        return ReferenceSetResult.Failed(
+        return CompilationReferencePaths.Failed(
             new()
             {
                 Outcome = ToolOutcome.NotConnected,
@@ -180,8 +153,7 @@ public sealed partial class SnippetCompiler
     async Task<ReferenceFetchBatchResult> FetchReferencesAsync(
         string target,
         List<BridgeAssemblyReference> references,
-        string sessionInstanceId,
-        CancellationToken ct)
+        string sessionInstanceId)
     {
         var execution = await bridgeClient.ExecuteIdempotentCommandAsync(
             target,
@@ -193,7 +165,7 @@ public sealed partial class SnippetCompiler
                 TrackUsage = false,
             },
             referenceCommandTimeout,
-            ct
+            CancellationToken.None
         );
         if (execution.Handshake is { } handshake
             && !string.Equals(

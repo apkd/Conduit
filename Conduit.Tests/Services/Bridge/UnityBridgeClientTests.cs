@@ -52,7 +52,6 @@ public sealed partial class UnityBridgeClientTests
         readonly bool multiplexCommands;
         readonly bool disconnectFirstCommand;
         readonly bool changeSessionOnReconnect;
-        readonly bool preserveSnippetsAfterFirstCommand;
         readonly bool holdCommand;
         readonly bool holdConnection;
         readonly string endpointDirectory;
@@ -74,7 +73,6 @@ public sealed partial class UnityBridgeClientTests
             bool multiplexCommands,
             bool disconnectFirstCommand,
             bool changeSessionOnReconnect,
-            bool preserveSnippetsAfterFirstCommand,
             bool holdCommand,
             bool holdConnection,
             string endpointDirectory,
@@ -89,7 +87,6 @@ public sealed partial class UnityBridgeClientTests
             this.multiplexCommands = multiplexCommands;
             this.disconnectFirstCommand = disconnectFirstCommand;
             this.changeSessionOnReconnect = changeSessionOnReconnect;
-            this.preserveSnippetsAfterFirstCommand = preserveSnippetsAfterFirstCommand;
             this.holdCommand = holdCommand;
             this.holdConnection = holdConnection;
             this.endpointDirectory = endpointDirectory;
@@ -106,6 +103,7 @@ public sealed partial class UnityBridgeClientTests
         public int CommandCount => Volatile.Read(ref commandCount);
 
         public Func<JsonNode, BridgeCommandResult?>? ReplyAfterAck { get; set; }
+        public Action<JsonObject>? RefreshHello { get; set; }
         public bool WithholdFirstResult { get; set; }
         public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
 
@@ -120,7 +118,6 @@ public sealed partial class UnityBridgeClientTests
             bool multiplexCommands = false,
             bool disconnectFirstCommand = false,
             bool changeSessionOnReconnect = false,
-            bool preserveSnippetsAfterFirstCommand = false,
             bool holdCommand = false,
             bool holdConnection = false,
             int handshakeProtocolVersion = BridgeProtocol.Version,
@@ -154,7 +151,6 @@ public sealed partial class UnityBridgeClientTests
                     multiplexCommands,
                     disconnectFirstCommand,
                     changeSessionOnReconnect,
-                    preserveSnippetsAfterFirstCommand,
                     holdCommand,
                     holdConnection,
                     endpointDirectory,
@@ -224,7 +220,7 @@ public sealed partial class UnityBridgeClientTests
 
                 handshakeReceived = true;
                 var connectionNumber = Interlocked.Increment(ref connectionCount);
-                await WritePayloadAsync(output, new JsonObject
+                var hello = new JsonObject
                 {
                     ["protocol_version"] = handshakeProtocolVersion,
                     ["message_type"] = "hello",
@@ -241,7 +237,8 @@ public sealed partial class UnityBridgeClientTests
                         ["preserve_snippets"] = false,
                         ["last_seen_utc"] = DateTimeOffset.UtcNow,
                     },
-                }, cts.Token);
+                };
+                await WritePayloadAsync(output, hello, cts.Token);
 
                 if (handshakeProtocolVersion != BridgeProtocol.Version)
                     return;
@@ -284,8 +281,6 @@ public sealed partial class UnityBridgeClientTests
                         commandResult["result"]!["return_value"] = JsonSerializer.Serialize(
                             new BridgeAssemblyReferenceManifest
                             {
-                                PreserveSnippets = preserveSnippetsAfterFirstCommand
-                                                   && currentCommand > 1,
                                 References =
                                 [
                                     new()
@@ -299,6 +294,13 @@ public sealed partial class UnityBridgeClientTests
                             },
                             ConduitJsonContext.Default.BridgeAssemblyReferenceManifest
                         );
+                    }
+
+                    if (RefreshHello is { } refresh)
+                    {
+                        var update = hello.DeepClone().AsObject();
+                        refresh(update["project"]!.AsObject());
+                        await WritePayloadAsync(output, update, cts.Token);
                     }
 
                     if (multiplexCommands)

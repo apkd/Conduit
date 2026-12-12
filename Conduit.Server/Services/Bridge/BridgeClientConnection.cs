@@ -37,6 +37,7 @@ sealed class BridgeClientConnection : IAsyncDisposable
     }
 
     internal bool IsConnected => Volatile.Read(ref disconnected) == 0;
+    internal BridgeProjectHandshake Handshake => handshake;
 
     string DescribeRequest(string requestId, string commandType, string phase)
         => $"{phase} for request '{requestId}' ({commandType}) on pid {handshake.EffectiveProcessId}, session {handshake.SessionInstanceId}";
@@ -201,6 +202,13 @@ sealed class BridgeClientConnection : IAsyncDisposable
                     break;
 
                 var message = BridgeProtocol.Deserialize(payload);
+                if (message is { MessageType: BridgeMessageTypes.Hello, Project: { } update })
+                {
+                    // the Editor broadcasts preference changes; a domain reload closes this connection instead
+                    Volatile.Write(ref handshake.preserve_snippets, update.PreserveSnippets);
+                    continue;
+                }
+
                 if (message?.RequestId is not { Length: > 0 } requestId
                     || !pendingRequests.TryGetValue(requestId, out var pending))
                     continue;
