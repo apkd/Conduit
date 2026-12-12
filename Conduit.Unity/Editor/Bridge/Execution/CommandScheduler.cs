@@ -82,6 +82,7 @@ namespace Conduit
         {
             pendingEvents.Enqueue(SchedulerEvent.Connected());
             Volatile.Write(ref pumpRequested, 1);
+            EditorWake.Signal();
         }
 
         internal void EnqueueIncomingCommand(int clientId, BridgeMessage message)
@@ -114,6 +115,7 @@ namespace Conduit
         {
             pendingEvents.Enqueue(SchedulerEvent.Disconnected(clientId));
             Volatile.Write(ref pumpRequested, 1);
+            EditorWake.Signal();
         }
 
         internal void Pump()

@@ -273,6 +273,7 @@ namespace Conduit
         {
             pendingMainThreadActions.Enqueue(action);
             Volatile.Write(ref pumpRequested, 1);
+            EditorWake.Signal();
         }
 
         void CompleteAcknowledgement(PendingOperationState operation, int clientId, bool acknowledged)

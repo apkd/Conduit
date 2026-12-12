@@ -153,6 +153,7 @@ namespace Conduit
 
         static void OnEditorUpdate()
         {
+            EditorWake.OnEditorUpdate();
 #if UNITY_6000_3_OR_NEWER && MODULE_IMGUI && MODULE_UIELEMENTS
             var refreshToolbar = false;
             var attachmentDeadline = Volatile.Read(ref attachedUntilUtcTicks);

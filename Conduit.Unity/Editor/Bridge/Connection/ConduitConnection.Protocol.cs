@@ -34,6 +34,7 @@ namespace Conduit
             var handshake = new TaskCompletionSource<BridgeProjectHandshake>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = cancellationToken.Register(() => handshake.TrySetCanceled());
             pendingHandshakes.Enqueue(handshake);
+            EditorWake.Signal();
             var project = await handshake.Task.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             WritePayload(
@@ -69,6 +70,7 @@ namespace Conduit
                         continue;
                     inboundMessages.Enqueue(new(session.ID, message));
                     Interlocked.Increment(ref inboundMessageCount);
+                    EditorWake.Signal();
                     continue;
                 }
 
