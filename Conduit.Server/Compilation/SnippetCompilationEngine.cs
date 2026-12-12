@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -18,24 +19,64 @@ static class SnippetCompilationEngine
         SnippetParseResult parsed,
         MetadataReference[] references,
         IReadOnlyList<string> defaultUsingDirectives,
-        IReadOnlyCollection<string> inferredNamespaces,
-        bool async,
-        bool returnsValue)
-        => Emit(
+        List<string> inferredNamespaces,
+        ConcurrentDictionary<string, string[]>? namespaceCache = null,
+        CancellationToken ct = default)
+    {
+        var entry = SnippetEntryPoint.Analyze(parsed.Body, parseOptions);
+        var tree = Parse();
+        var compilation = CreateCompilation(
             "ConduitSnippet_",
+            tree,
+            references,
+            debugCompilationOptions
+        );
+        int retries = 0;
+        while (true)
+        {
+            var output = Emit(compilation, ct);
+            if (output.AssemblyBytes is not null)
+                return output;
+
+            if (entry.AmbiguousAwait && output.Diagnostics.Any(SnippetEntryPoint.IsUnboundAwait))
+                entry = entry with { Async = true, AmbiguousAwait = false };
+            else
+            {
+                if (retries == 2)
+                    return output;
+                var inferred = SnippetNamespaceInference.InferNamespaces(
+                    output.Diagnostics,
+                    references,
+                    inferredNamespaces,
+                    namespaceCache
+                );
+                if (inferred.Count == 0)
+                    return output;
+                inferredNamespaces.AddRange(inferred);
+                retries++;
+            }
+
+            var nextTree = Parse();
+            compilation = compilation.ReplaceSyntaxTree(tree, nextTree);
+            tree = nextTree;
+        }
+
+        SyntaxTree Parse() => CSharpSyntaxTree.ParseText(
             SnippetSourceBuilder.BuildSource(
                 typeName,
                 sourceFileName,
-                parsed,
+                parsed with { Body = entry.Body },
                 defaultUsingDirectives,
                 inferredNamespaces,
-                async,
-                returnsValue
+                entry.Async,
+                entry.ReturnsValue
             ),
+            parseOptions,
             sourceFileName,
-            references,
-            OptimizationLevel.Debug
+            Encoding.UTF8,
+            ct
         );
+    }
 
     internal static Output Emit(
         string assemblyNamePrefix,
@@ -50,20 +91,39 @@ static class SnippetCompilationEngine
             sourceFileName,
             Encoding.UTF8
         );
-        var compilation = CSharpCompilation.Create(
-            assemblyNamePrefix + Guid.NewGuid().ToString("N"),
-            [syntaxTree],
+        var compilation = CreateCompilation(
+            assemblyNamePrefix,
+            syntaxTree,
             references,
             optimizationLevel == OptimizationLevel.Release
                 ? releaseCompilationOptions
                 : debugCompilationOptions
         );
+        return Emit(compilation, default);
+    }
+
+    static CSharpCompilation CreateCompilation(
+        string assemblyNamePrefix,
+        SyntaxTree syntaxTree,
+        IEnumerable<MetadataReference> references,
+        CSharpCompilationOptions options) =>
+        CSharpCompilation.Create(
+            assemblyNamePrefix + Guid.NewGuid().ToString("N"),
+            [syntaxTree],
+            references,
+            options
+        );
+
+    // a failing emit costs about as much as GetDiagnostics, and a successful one would bind twice after a preflight
+    static Output Emit(CSharpCompilation compilation, CancellationToken ct)
+    {
         using var assembly = new MemoryStream();
         using var pdb = new MemoryStream();
         var emit = compilation.Emit(
             assembly,
             pdb,
-            options: emitOptions
+            options: emitOptions,
+            cancellationToken: ct
         );
         return new(
             emit.Diagnostics,
@@ -82,15 +142,6 @@ static class SnippetCompilationEngine
 
     internal static bool HasErrors(IEnumerable<Diagnostic> diagnostics) =>
         diagnostics.Any(static value => value.Severity == DiagnosticSeverity.Error);
-
-    internal static bool HasAnyError(IEnumerable<Diagnostic> diagnostics, string id)
-    {
-        foreach (var diagnostic in diagnostics)
-            if (diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == id)
-                return true;
-
-        return false;
-    }
 
     internal static bool HasAnyError(
         IEnumerable<Diagnostic> diagnostics,

@@ -112,110 +112,23 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             }
 
             var inferredNamespaces = new List<string>();
-            var defaultUsingDirectives = GetDefaultUsingDirectives(target);
-            bool asyncMode = false;
-            bool returnsValue = true;
             var compile = SnippetCompilationEngine.Compile(
                 typeName,
                 sourceFileName,
                 parsed,
                 references.References!,
-                defaultUsingDirectives,
+                GetDefaultUsingDirectives(target),
                 inferredNamespaces,
-                async: asyncMode,
-                returnsValue: returnsValue
+                sessionCache.NamespaceCandidates,
+                ct
             );
 
-            if (SnippetCompilationEngine.HasAnyError(compile.Diagnostics, "CS4032", "CS4033"))
+            if (compile.AssemblyBytes is null)
             {
-                asyncMode = true;
-                compile = SnippetCompilationEngine.Compile(
-                    typeName,
-                    sourceFileName,
-                    parsed,
-                    references.References!,
-                    defaultUsingDirectives,
-                    inferredNamespaces,
-                    async: asyncMode,
-                    returnsValue: returnsValue
-                );
-            }
-
-            if (SnippetCompilationEngine.HasAnyError(compile.Diagnostics, "CS0126"))
-            {
-                var noResult = SnippetCompilationEngine.Compile(
-                    typeName,
-                    sourceFileName,
-                    parsed,
-                    references.References!,
-                    defaultUsingDirectives,
-                    inferredNamespaces,
-                    async: asyncMode,
-                    returnsValue: false
-                );
-                if (!SnippetCompilationEngine.HasErrors(noResult.Diagnostics))
-                {
-                    returnsValue = false;
-                    compile = noResult;
-                }
-                else if (SnippetReturnNormalizer.TryNormalizeBareReturns(
-                             parsed.Body,
-                             compile.Diagnostics,
-                             noResult.Diagnostics,
-                             out var normalizedBody
-                         ))
-                {
-                    parsed = new(
-                        parsed.Usings,
-                        parsed.TypeDeclarations,
-                        parsed.StaticFields,
-                        normalizedBody
-                    );
-                    compile = SnippetCompilationEngine.Compile(
-                        typeName,
-                        sourceFileName,
-                        parsed,
-                        references.References!,
-                        defaultUsingDirectives,
-                        inferredNamespaces,
-                        async: asyncMode,
-                        returnsValue: true
-                    );
-                }
-            }
-
-            for (int attempt = 0;
-                 attempt < 2 && SnippetCompilationEngine.HasErrors(compile.Diagnostics);
-                 ++attempt)
-            {
-                var inferred = SnippetNamespaceInference.InferNamespaces(
+                var errors = SnippetCompilationEngine.FormatDiagnostics(
                     compile.Diagnostics,
-                    references.References!,
-                    inferredNamespaces,
-                    sessionCache.NamespaceCandidates
+                    DiagnosticSeverity.Error
                 );
-                if (inferred.Count == 0)
-                    break;
-
-                inferredNamespaces.AddRange(inferred);
-                compile = SnippetCompilationEngine.Compile(
-                    typeName,
-                    sourceFileName,
-                    parsed,
-                    references.References!,
-                    defaultUsingDirectives,
-                    inferredNamespaces,
-                    async: asyncMode,
-                    returnsValue: returnsValue
-                );
-            }
-
-            var errors = SnippetCompilationEngine.FormatDiagnostics(
-                compile.Diagnostics,
-                DiagnosticSeverity.Error
-            );
-            if (errors.Length > 0)
-            {
                 if (inferredNamespaces.Count > 0)
                     errors = $"Retried with inferred namespaces: {string.Join(", ", inferredNamespaces)}.\n{errors}";
 

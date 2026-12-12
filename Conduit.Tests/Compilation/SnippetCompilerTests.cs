@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 
 namespace Conduit;
@@ -339,9 +340,7 @@ public sealed class SnippetCompilerTests
             parsed,
             platformReferences,
             ["using System;"],
-            [],
-            async: false,
-            returnsValue: true
+            []
         );
         var warnings = output.Diagnostics
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning)
@@ -352,49 +351,104 @@ public sealed class SnippetCompilerTests
     }
 
     [Test]
-    public async Task BareReturnRecoveryRewritesOnlyTheGeneratedEntryPointBody()
+    [Arguments("int Broken() { return; }")]
+    [Arguments("Func<int> broken = () => { return; };")]
+    [Arguments("Func<int> broken = delegate { return; };")]
+    public async Task MixedReturnsDoNotMaskNestedErrors(string nested)
     {
-        var parsed = ConduitCodeParser.Parse(
-            "int Broken() { return; }\n"
-            + "if (DateTime.UtcNow.Ticks > 0) return;\n"
-            + "return 1;"
-        );
-        var objectResult = Compile(parsed, returnsValue: true);
-        var noResult = Compile(parsed, returnsValue: false);
-
-        var recovered = SnippetReturnNormalizer.TryNormalizeBareReturns(
-            parsed.Body,
-            objectResult.Diagnostics,
-            noResult.Diagnostics,
-            out var normalized
-        );
-
-        await Assert.That(recovered).IsTrue();
-        await Assert.That(normalized.Text).Contains("int Broken() { return; }");
-        await Assert.That(normalized.Text).Contains("if (DateTime.UtcNow.Ticks > 0) return null;");
-
-        SnippetCompilationEngine.Output Compile(SnippetParseResult snippet, bool returnsValue) =>
-            SnippetCompilationEngine.Compile(
-                "TestHost",
-                "test.cs",
-                snippet,
-                platformReferences,
-                ["using System;"],
-                [],
-                async: false,
-                returnsValue
-            );
+        var source = nested + "\nif (ct.IsCancellationRequested) return;\nreturn 1;";
+        var output = CompileSnippet(source);
+        var error = output.Diagnostics.Single(static d => d.Severity == DiagnosticSeverity.Error);
+        await Assert.That(error.Id).IsEqualTo("CS0126");
+        await Assert.That(error.Location.GetMappedLineSpan().StartLinePosition.Line).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments("async Task F() { await Task.Yield(); return; } F().Wait();")]
+    [Arguments("Func<Task> f = async () => { await Task.Yield(); return; }; f().Wait();")]
+    [Arguments("Func<Task> f = async delegate { await Task.Yield(); }; f().Wait();")]
+    [Arguments("var await = 7; if (await != 7) throw new Exception();")]
+    [Arguments("int await(int x) => x; if (await(7) != 7) throw new Exception();")]
+    [Arguments("_ = \"await Task.Yield(); return;\"; /* await Task.Yield(); */")]
+    public async Task NestedAwaitAndIdentifiersRunSynchronously(string setup)
+    {
+        var execute = await CompileEntryPoint(setup + "\nvar n = 1; ref int r = ref n; r++; return n;");
+        await Assert.That(execute.Invoke(null, [CancellationToken.None])).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("await Task.Yield();")]
+    [Arguments("var pending = Task.Yield(); await pending;")]
+    [Arguments("await (Task.Yield());")]
+    [Arguments("await using var stream = new System.IO.MemoryStream();")]
+    [Arguments("await using (new System.IO.MemoryStream()) { }")]
+    [Arguments("async System.Collections.Generic.IAsyncEnumerable<int> Read() { yield return 1; }"
+               + " await foreach (var item in Read()) { if (item != 1) throw new Exception(); }")]
+    public async Task EntryPointAwaitSupportsMixedReturnsAndInferredNamespaces(string setup)
+    {
+        var execute = await CompileEntryPoint(
+            setup + "\nif (ct.IsCancellationRequested) return /* no result */;\nreturn BindingFlags.Public;"
+        );
+        var canceled = (Task<object>)execute.Invoke(null, [new CancellationToken(true)])!;
+        var completed = (Task<object>)execute.Invoke(null, [CancellationToken.None])!;
+        await Assert.That(await canceled).IsNull();
+        await Assert.That(await completed).IsEqualTo(BindingFlags.Public);
+    }
+
+    [Test]
+    [Arguments("return;", typeof(void))]
+    [Arguments("await Task.Yield(); return;", typeof(Task))]
+    public async Task BareReturnsExecuteWithoutResults(string source, Type returnType)
+    {
+        var execute = await CompileEntryPoint(source);
+        await Assert.That(execute.ReturnType).IsEqualTo(returnType);
+        if (execute.Invoke(null, [CancellationToken.None]) is Task task)
+            await task;
+    }
+
+    [Test]
+    public async Task AsyncRetryPreservesWarningsAndDebugLocations()
+    {
+        var output = CompileSnippet(
+            "class Helper { }\n"
+            + "await Task.Yield();\n"
+            + "int unused = 42;\n"
+            + "if (ct.IsCancellationRequested) return;\n"
+            + "if (BindingFlags.Public != 0) throw new InvalidOperationException();\n"
+            + "return 1;"
+        );
+        var warning = output.Diagnostics.Single(static d => d.Severity == DiagnosticSeverity.Warning);
+        await Assert.That(warning.Location.GetMappedLineSpan().StartLinePosition.Line).IsEqualTo(2);
+        var execute = LoadEntryPoint(output);
+        var task = (Task<object>)execute.Invoke(null, [CancellationToken.None])!;
+        var exception = await Assert.That(async () => await task).Throws<InvalidOperationException>();
+        var frame = new System.Diagnostics.StackTrace(exception!, true).GetFrame(0)!;
+        await Assert.That(frame.GetFileName()).IsEqualTo("test.cs");
+        await Assert.That(frame.GetFileLineNumber()).IsEqualTo(5);
+    }
+
+    static async Task<MethodInfo> CompileEntryPoint(string source)
+    {
+        var output = CompileSnippet(source);
+        await Assert.That(output.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        return LoadEntryPoint(output);
+    }
+
+    static MethodInfo LoadEntryPoint(SnippetCompilationEngine.Output output) =>
+        System.Reflection.Assembly.Load(output.AssemblyBytes!, output.PdbBytes!)
+            .GetType(SnippetSourceBuilder.Namespace + ".TestHost")!
+            .GetMethod("Execute")!;
+
     static SnippetCompilationEngine.Output CompileUsingSnippet(SnippetParseResult parsed, string sourceFileName = "test.cs") =>
+        SnippetCompilationEngine.Compile("TestHost", sourceFileName, parsed, platformReferences, [], []);
+
+    static SnippetCompilationEngine.Output CompileSnippet(string source) =>
         SnippetCompilationEngine.Compile(
             "TestHost",
-            sourceFileName,
-            parsed,
+            "test.cs",
+            ConduitCodeParser.Parse(source),
             platformReferences,
-            [],
-            [],
-            async: false,
-            returnsValue: true
+            ["using System;", "using System.Threading.Tasks;"],
+            []
         );
 }
