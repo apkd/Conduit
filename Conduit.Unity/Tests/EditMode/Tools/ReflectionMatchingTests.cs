@@ -1,8 +1,10 @@
 #nullable enable
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using Conduit;
 using NUnit.Framework;
 using UnityEngine;
@@ -115,14 +117,98 @@ public sealed class ReflectionMatchingTests
     public void GenericAndNestedDisplayNamesPreserveAmbiguityUntilQualified(Type first, Type second)
     {
         string name = ReflectionTypeFormatter.DisplayTypeName(first, includeNamespace: false);
+        var types = new[] { first, second };
+        var ambiguous = ReflectionQueryEngine.MatchSingleType(types, name, maxCandidates: 0);
+        Assert.That(ambiguous.Kind, Is.EqualTo(TypeMatchKind.Ambiguous));
+        Assert.That(ambiguous.Candidates, Is.Empty);
         Assert.Throws<InvalidOperationException>(() => ConduitReflect.Type(name));
-        Assert.That(ReflectionQueryEngine.ResolveTarget(name), Is.EquivalentTo(new[] { first, second }));
-        foreach (var type in new[] { first, second })
+        Assert.That(ReflectionQueryEngine.ResolveTarget(name), Is.EquivalentTo(types));
+        foreach (var type in types)
         {
             string selector = ReflectionMemberFormatter.Selector(type);
+            Assert.That(ReflectionQueryEngine.MatchSingleType(types, selector, maxCandidates: 0).Type, Is.EqualTo(type));
             Assert.That(ConduitReflect.Type(selector), Is.EqualTo(type));
             Assert.That(ReflectionQueryEngine.ResolveTarget(selector), Is.EqualTo(new[] { type }));
         }
+    }
+
+    [Test]
+    public void DottedNamesInsideGenericParametersRemainSearchable()
+    {
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("DottedGenericParameter"), AssemblyBuilderAccess.Run);
+        var parent = assembly.DefineDynamicModule("Main").DefineType("GeneratedParent");
+        var nested = parent.DefineNestedType("Nested`1", TypeAttributes.NestedPublic);
+        nested.DefineGenericParameters("Obfuscated.Argument");
+        parent.CreateType();
+        var definition = nested.CreateType()!;
+        Assert.That(ReflectionQueryEngine.MatchesTypeName(definition, "fuscated.Argu"), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LaterLoadsMakeExistingNestedDisplayNamesAmbiguous(bool resolvedBeforeLoad)
+    {
+        // build the exact lookup first, so later assemblies extend it incrementally
+        Assert.That(ConduitReflect.Type(typeof(ConduitMatchFixture).FullName!), Is.EqualTo(typeof(ConduitMatchFixture)));
+
+        // an unscanned name needs a type from the initial index; a memoized one needs a name unique to this run
+        var original = resolvedBeforeLoad
+            ? LoadNested("ConduitShadow_" + Guid.NewGuid().ToString("N"))
+            : typeof(ConduitShadowFixture.Inner);
+        string displayName = original.DeclaringType!.Name + ".Inner";
+        if (resolvedBeforeLoad)
+            Assert.That(ConduitReflect.Type(displayName), Is.EqualTo(original));
+
+        var shadow = LoadNested(original.DeclaringType.Name);
+        Assert.That(ConduitReflect.Types(displayName), Is.SupersetOf(new[] { original, shadow }));
+        Assert.Throws<InvalidOperationException>(() => ConduitReflect.Type(displayName));
+
+        static Type LoadNested(string outerName)
+        {
+            string name = "ConduitShadow_" + Guid.NewGuid().ToString("N");
+            string path = Path.Combine(Path.GetTempPath(), name + ".dll");
+            try
+            {
+                var assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(
+                    new AssemblyName(name), AssemblyBuilderAccess.RunAndSave, Path.GetTempPath());
+                var outer = assembly.DefineDynamicModule(name, name + ".dll")
+                    .DefineType(outerName, TypeAttributes.Public | TypeAttributes.Sealed);
+                var inner = outer.DefineNestedType("Inner", TypeAttributes.NestedPublic | TypeAttributes.Sealed);
+                outer.CreateType();
+                inner.CreateType();
+                assembly.Save(name + ".dll");
+                return Assembly.Load(File.ReadAllBytes(path)).GetType(outerName + "+Inner")!;
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    [TestCase("rSt.Escaped.@event")]
+    [TestCase("aped.@eve")]
+    [TestCase("Escaped+event")]
+    public void PartialNestedNamesMatchBothDisplayAndRuntimeSpelling(string query)
+    {
+        var type = typeof(ConduitMatchingFirst.Escaped.@event);
+        Assert.That(ConduitReflect.Types(query), Has.Member(type));
+        Assert.That(ConduitReflect.Type(query), Is.EqualTo(type));
+    }
+
+    [Test]
+    public void TypeSearchPreservesSubstringsAcrossGenericAndAssemblyBoundaries()
+    {
+        var definition = typeof(ConduitMatchingFirst.LookupFixture<>.Nested);
+        var constructed = typeof(ConduitMatchingFirst.LookupFixture<ConduitMatchingFirst.Escaped>.Nested);
+        Assert.That(ConduitReflect.Types("Fixture<T>.Nes"), Has.Member(definition));
+        Assert.That(ReflectionQueryEngine.MatchesTypeName(constructed, "Fixture<Escaped>.Nes"), Is.True);
+        Assert.That(ReflectionQueryEngine.MatchesTypeName(constructed, "Fixture<ConduitMatchingFirst.Escap"), Is.True);
+        Assert.That(ReflectionQueryEngine.MatchesTypeName(constructed, "ConduitMatchingFirst.Escap"), Is.True);
+
+        var assemblyPrefix = definition.Assembly.GetName().Name!.Substring(0, 3);
+        Assert.That(ConduitReflect.Types("+Nested, " + assemblyPrefix), Has.Member(definition));
+        Assert.That(ConduitReflect.Types("+Nested, " + assemblyPrefix + "Missing"), Has.No.Member(definition));
     }
 
     [Test]
@@ -357,6 +443,7 @@ sealed class ConduitCaseSelectorFixture
 namespace ConduitMatchingFirst
 {
     sealed class LookupFixture<T> { public sealed class Nested { } }
+    sealed class Escaped { public sealed class @event { } }
 }
 
 namespace ConduitMatchingSecond
@@ -381,6 +468,8 @@ sealed class ConduitMatchFixture
 }
 
 sealed class ConduitMatchFixtureExtra { }
+
+sealed class ConduitShadowFixture { public sealed class Inner { } }
 
 class ConduitOverrideBaseFixture
 {

@@ -28,26 +28,20 @@ namespace Conduit
             if (type == query.Alias || Contains(info.FullName, query.Text))
                 return true;
 
-            if ((query.HasGenericDisplay && info.IsGenericType || query.HasNestedDisplay && info.IsNested)
-                && (Contains(
-                        ReflectionTypeFormatter.DisplayTypeName(
-                            type,
-                            includeNamespace: false
-                        ),
-                        query.Text
-                    )
-                    || Contains(
-                        ReflectionTypeFormatter.DisplayTypeName(
-                            type,
-                            includeNamespace: true
-                        ),
-                        query.Text
-                    )))
-                return true;
-
             return Contains(info.AssemblyName, query.Text)
-                   || query.HasAssembly
-                   && Contains($"{info.FullName}, {info.AssemblyName}", query.Text);
+                   || query.AssemblyQualifiedName(info) is { } qualified && Contains(qualified, query.Text)
+                   || MatchesDisplayName(type, info, query);
+        }
+
+        static bool MatchesDisplayName(Type type, TypeSearchInfo info, TypeNameQuery query)
+        {
+            if (!query.CanMatchDisplayName(type, info))
+                return false;
+
+            // Only constructed arguments can make the short name differ from the qualified name's suffix.
+            return Contains(info.FullDisplayName(type), query.Text)
+                   || info.IsGenericType && !type.IsGenericTypeDefinition
+                   && Contains(info.ShortDisplayName(type), query.Text);
         }
 
         static TypeSearchInfo GetTypeSearchInfo(IReadOnlyList<Type> index, int position)
@@ -61,7 +55,7 @@ namespace Conduit
                 types.Count * 3,
                 StringComparer.OrdinalIgnoreCase
             );
-            AddExactTypes(lookup, types);
+            AddExactTypes(lookup, types, loadedLater: false);
             return lookup;
         }
 
@@ -81,7 +75,7 @@ namespace Conduit
             return exactTypeLookup;
         }
 
-        static void AddExactTypes(Dictionary<string, Type?> lookup, IReadOnlyList<Type> types)
+        static void AddExactTypes(Dictionary<string, Type?> lookup, IReadOnlyList<Type> types, bool loadedLater)
         {
             for (var position = 0; position < types.Count; position++)
             {
@@ -92,11 +86,12 @@ namespace Conduit
                     Add(info.FullName);
                 Add($"{info.FullName}, {info.AssemblyName}");
 
-                // copied generic and nested selectors should use the same fast path as CLR type names.
-                if (info.IsGenericType || info.IsNested)
+                // display names are memoized only after a scan proves them unique.
+                // a later load may duplicate one, so its lookups must scan again.
+                if (loadedLater && (info.IsGenericType || info.IsNested))
                 {
-                    Add(info.ShortDisplayName ??= ReflectionTypeFormatter.DisplayTypeName(type, includeNamespace: false));
-                    Add(ReflectionTypeFormatter.DisplayTypeName(type, includeNamespace: true));
+                    MarkAmbiguous(info.ShortDisplayName(type));
+                    MarkAmbiguous(info.FullDisplayName(type));
                 }
 
                 void Add(string name)
@@ -105,6 +100,12 @@ namespace Conduit
                         return;
 
                     if (lookup[name] is { } existing && existing != type)
+                        lookup[name] = null;
+                }
+
+                void MarkAmbiguous(string name)
+                {
+                    if (lookup.ContainsKey(name))
                         lookup[name] = null;
                 }
             }

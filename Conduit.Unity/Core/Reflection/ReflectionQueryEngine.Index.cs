@@ -74,7 +74,7 @@ namespace Conduit
                 SortTypes(addedTypes);
                 cachedIndex = MergeTypes(cachedIndex!, addedTypes);
                 if (exactTypeLookup != null)
-                    AddExactTypes(exactTypeLookup, addedTypes);
+                    AddExactTypes(exactTypeLookup, addedTypes, loadedLater: true);
                 ExtendWideMemberIndexes(addedTypes, cachedIndex);
             }
         }

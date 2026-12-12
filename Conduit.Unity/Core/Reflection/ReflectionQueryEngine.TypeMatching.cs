@@ -8,6 +8,7 @@ namespace Conduit
 {
     static partial class ReflectionQueryEngine
     {
+        const int DisplayTypeRank = 3;
         const int PartialTypeRank = 4;
 
         internal static TypeMatch MatchSingleType(
@@ -16,11 +17,10 @@ namespace Conduit
             ReflectTypeKind kind = ReflectTypeKind.Any,
             int maxCandidates = MaxCandidates)
         {
-            var alias = ReflectionTypeAliases.Resolve(query);
             lock (IndexLock)
                 if (ReferenceEquals(index, cachedIndex))
                 {
-                    if (alias != null)
+                    if (ReflectionTypeAliases.Resolve(query) is { } alias)
                         return MatchesTypeKind(alias, kind) ? TypeMatch.Matched(alias) : TypeMatch.None();
                     if (GetExactTypeLookup().TryGetValue(query, out var indexed)
                         && indexed is { } indexedType
@@ -28,11 +28,10 @@ namespace Conduit
                         return TypeMatch.Matched(indexedType);
                 }
 
-            var hasAssemblyQuery = query.IndexOf(',') >= 0;
-            var hasGenericDisplayQuery = query.IndexOf('<') >= 0;
-            var hasNestedDisplayQuery = query.IndexOf('.') >= 0;
+            var typeQuery = new TypeNameQuery(query);
             var bestRank = int.MaxValue;
             var matchCount = 0;
+            var candidateCapacity = Math.Max(1, maxCandidates);
             var matches = new List<Type>(MaxCandidates);
             var workerCount = GetParallelScanWorkerCount(index.Count);
             if (workerCount == 1)
@@ -70,7 +69,7 @@ namespace Conduit
 
                     matchCount += workerCounts[workerIndex];
                     var localMatches = workerMatches[workerIndex];
-                    var toCopy = Math.Min(maxCandidates - matches.Count, localMatches.Count);
+                    var toCopy = Math.Min(candidateCapacity - matches.Count, localMatches.Count);
                     for (var matchIndex = 0; matchIndex < toCopy; matchIndex++)
                         matches.Add(localMatches[matchIndex]);
                 }
@@ -79,7 +78,16 @@ namespace Conduit
             if (matchCount == 0)
                 return TypeMatch.None();
 
-            return SelectTypeMatch(matches, matchCount, bestRank < PartialTypeRank);
+            bool isExact = bestRank < PartialTypeRank;
+            if (matchCount > 1)
+                return TypeMatch.Ambiguous(maxCandidates > 0 ? matches : Array.Empty<Type>(), matchCount, isExact);
+
+            if (bestRank == DisplayTypeRank && kind == ReflectTypeKind.Any)
+                lock (IndexLock)
+                    if (ReferenceEquals(index, cachedIndex))
+                        GetExactTypeLookup().TryAdd(query, matches[0]);
+
+            return TypeMatch.Matched(matches[0], isExact);
 
             void Scan(
                 int start,
@@ -107,30 +115,16 @@ namespace Conduit
                     }
 
                     destinationCount++;
-                    if (destination.Count < maxCandidates)
+                    if (destination.Count < candidateCapacity)
                         destination.Add(type);
                 }
             }
 
             int MatchRank(Type type, TypeSearchInfo info)
             {
-                if (alias != null)
+                if (typeQuery.Alias is { } alias)
                     return type == alias ? 0 : int.MaxValue;
-                var needsDisplayName = hasGenericDisplayQuery && info.IsGenericType
-                                       || hasNestedDisplayQuery && info.IsNested;
-                var shortDisplayName = needsDisplayName
-                    ? info.ShortDisplayName ??= ReflectionTypeFormatter.DisplayTypeName(
-                        type,
-                        includeNamespace: false
-                    )
-                    : null;
-                var fullDisplayName = needsDisplayName
-                    ? ReflectionTypeFormatter.DisplayTypeName(type, includeNamespace: true)
-                    : null;
-                var qualifiedName = hasAssemblyQuery
-                    ? $"{info.FullName}, {info.AssemblyName}"
-                    : null;
-
+                var qualifiedName = typeQuery.AssemblyQualifiedName(info);
                 if (qualifiedName != null
                     && string.Equals(qualifiedName, query, StringComparison.OrdinalIgnoreCase))
                     return 0;
@@ -138,24 +132,18 @@ namespace Conduit
                     return 1;
                 if (string.Equals(info.Name, query, StringComparison.OrdinalIgnoreCase))
                     return 2;
-                if (shortDisplayName != null
-                    && (string.Equals(fullDisplayName, query, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(shortDisplayName, query, StringComparison.OrdinalIgnoreCase)))
-                    return 3;
+                if (MatchesDisplayName(type, info, typeQuery))
+                    return string.Equals(info.FullDisplayName(type), query, StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(info.ShortDisplayName(type), query, StringComparison.OrdinalIgnoreCase)
+                        ? DisplayTypeRank
+                        : PartialTypeRank;
                 if (Contains(info.FullName, query)
-                    || shortDisplayName != null
-                    && (Contains(shortDisplayName, query) || Contains(fullDisplayName!, query))
                     || Contains(info.AssemblyName, query)
                     || qualifiedName != null && Contains(qualifiedName, query))
                     return PartialTypeRank;
                 return int.MaxValue;
             }
         }
-
-        static TypeMatch SelectTypeMatch(List<Type> matches, int matchCount, bool isExact)
-            => matchCount == 1
-                ? TypeMatch.Matched(matches[0], isExact)
-                : TypeMatch.Ambiguous(matches, matchCount, isExact);
 
         internal static bool MatchesTypeKind(Type type, ReflectTypeKind kind)
             => kind == ReflectTypeKind.Any || GetTypeSearchInfo(type).Kind == kind;

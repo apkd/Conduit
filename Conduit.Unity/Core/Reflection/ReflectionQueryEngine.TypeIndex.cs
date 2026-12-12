@@ -149,7 +149,7 @@ namespace Conduit
             var mergedSearchInfos = new TypeSearchInfo[mergedTypes.Length];
             var addedSearchInfos = new TypeSearchInfo[added.Count];
             for (var index = 0; index < added.Count; index++)
-                addedSearchInfos[index] = CreateTypeSearchInfo(added[index]);
+                addedSearchInfos[index] = GetTypeSearchInfo(added[index]);
 
             var existingIndex = 0;
             var addedIndex = 0;
@@ -247,10 +247,7 @@ namespace Conduit
             if (!info.IsGenericType && !info.IsNested)
                 return info.Name;
 
-            return info.ShortDisplayName ??= ReflectionTypeFormatter.DisplayTypeName(
-                type,
-                includeNamespace: false
-            );
+            return info.ShortDisplayName(type);
         }
 
         static string ShortTypeName(Type type) => GetShortTypeName(type);
