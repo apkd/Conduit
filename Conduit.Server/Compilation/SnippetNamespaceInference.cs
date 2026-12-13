@@ -40,7 +40,9 @@ static partial class SnippetNamespaceInference
                 uncachedSymbols.Add(symbol);
         }
 
-        if (uncachedSymbols.Count > 0)
+        // The small-set path compares every name against every TypeDef. Iterate a flat array there.
+        var names = uncachedSymbols.Count == symbols.Length ? symbols : uncachedSymbols.ToArray();
+        if (names.Length > 0)
             foreach (var reference in references)
             {
                 if (reference is not PortableExecutableReference portable)
@@ -90,9 +92,12 @@ static partial class SnippetNamespaceInference
             foreach (var handle in reader.TypeDefinitions)
             {
                 var definition = reader.GetTypeDefinition(handle);
-                if (uncachedSymbols.Count <= 6)
+                if (definition.Namespace.IsNil)
+                    continue;
+
+                if (names.Length <= 6)
                 {
-                    foreach (var symbol in uncachedSymbols)
+                    foreach (var symbol in names)
                     {
                         if (!reader.StringComparer.Equals(definition.Name, symbol))
                             continue;

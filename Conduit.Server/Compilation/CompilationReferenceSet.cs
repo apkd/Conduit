@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 
 namespace Conduit;
@@ -24,6 +25,7 @@ sealed class CompilationReferenceSet
     }
 
     internal string SessionInstanceId { get; }
+    internal ConcurrentDictionary<string, string[]> NamespaceCandidates { get; } = new(StringComparer.Ordinal);
     internal SnippetCompiler.ScriptCache Scripts { get; } = new();
     internal MetadataReference[] References { get; }
     internal string[] Paths { get; }

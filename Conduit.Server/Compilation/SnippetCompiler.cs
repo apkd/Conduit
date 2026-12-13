@@ -54,8 +54,8 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             return SnippetCompilation.FromFailure(referenceFailure);
 
         var snippetRoot = GetSnippetRoot(target, references.PreserveSnippets);
-        var sessionCache = references.ReferenceSet!.Scripts;
-        var cache = sessionCache.GetCompilationCache(snippetRoot);
+        var sessionCache = references.ReferenceSet!;
+        var cache = sessionCache.Scripts.GetCompilationCache(snippetRoot);
         await cache.Gate.WaitAsync(ct);
         try
         {
@@ -116,7 +116,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 typeName,
                 sourceFileName,
                 parsed,
-                references.References!,
+                sessionCache.References,
                 GetDefaultUsingDirectives(target),
                 inferredNamespaces,
                 sessionCache.NamespaceCandidates,
@@ -199,8 +199,6 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
     {
         readonly ConcurrentDictionary<string, TargetCompilationCache> compilationCaches
             = new(StringComparer.Ordinal);
-
-        internal ConcurrentDictionary<string, string[]> NamespaceCandidates { get; } = new(StringComparer.Ordinal);
 
         internal TargetCompilationCache GetCompilationCache(string? snippetRoot) =>
             compilationCaches.GetOrAdd(

@@ -202,9 +202,9 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
             {
                 var inferred = SnippetNamespaceInference.InferNamespaces(
                     compilation.Diagnostics,
-                    references.References!,
+                    references.ReferenceSet.References,
                     inferredNamespaces,
-                    sessionCache.NamespaceCandidates
+                    references.ReferenceSet.NamespaceCandidates
                 );
                 if (inferred.Count == 0)
                     break;

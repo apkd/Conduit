@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using Microsoft.CodeAnalysis;
 
@@ -17,7 +16,6 @@ sealed class DetourSessionCache(
     MetadataReference[]? fullyPublicizedReferences;
 
     internal string SessionInstanceId { get; } = sessionInstanceId;
-    internal ConcurrentDictionary<string, string[]> NamespaceCandidates { get; } = new(StringComparer.Ordinal);
 
     internal MethodCatalog GetMethodCatalog()
     {

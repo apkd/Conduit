@@ -162,6 +162,33 @@ public sealed class ReferenceSnapshotOptimizationTests
     }
 
     [Test]
+    public async Task InferenceKeepsDiagnosticOrderAcrossCachedAndUncachedNames()
+    {
+        using var files = new TestAssemblies();
+        MetadataReference[] references =
+        [
+            CompilationMetadata.CreateReference(files.Emit("first.dll", """
+                namespace A { public class First {} public class Ambiguous {} }
+                namespace B { public class Middle {} }
+                namespace Other { public class Generic<T> {} public class Outer { public class Nested {} } }
+                """)),
+            CompilationMetadata.CreateReference(files.Emit("second.dll", """
+                namespace B { public class Middle {} }
+                namespace C { public class Last {} public class Ambiguous {} }
+                """)),
+        ];
+        var cache = new ConcurrentDictionary<string, string[]>(StringComparer.Ordinal);
+        SnippetNamespaceInference.InferNamespaces(
+            [Missing("Middle"), Missing("Ambiguous"), Missing("Unknown")], references, [], cache
+        );
+
+        string[] names = ["Last", "Ambiguous", "Middle", "Unknown", "Generic", "Nested", "First", "Last", "outer"];
+        var namespaces = SnippetNamespaceInference.InferNamespaces(names.Select(Missing), references, [], cache);
+
+        await Assert.That(namespaces.SequenceEqual(["C", "B", "A"])).IsTrue();
+    }
+
+    [Test]
     public async Task InferenceLargeErrorSetUsesTheSameMatchingRules()
     {
         using var files = new TestAssemblies();
