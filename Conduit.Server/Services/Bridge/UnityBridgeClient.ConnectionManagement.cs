@@ -5,6 +5,42 @@ namespace Conduit;
 
 public sealed partial class UnityBridgeClient
 {
+    // an Editor launched without -projectPath may only be identifiable through its bridge.
+    // only a missing listener is evidence of absence; a busy cache or a slow hello isn't.
+    internal async Task<bool> IsEditorOfflineAsync(string projectPath, CancellationToken ct)
+    {
+        var target = BridgeTarget.Normalize(projectPath);
+        var entry = connectionCache.GetOrAdd(target, static _ => new());
+        if (!entry.Gate.Wait(0, ct))
+            return false;
+
+        try
+        {
+            if (entry.TryGetActive(out _, out _))
+                return false;
+            await entry.DisposeConnectionAsync();
+
+            var pipe = BridgeIdentifiers.GetPipeName(target);
+            BridgeTransport transport;
+            try
+            {
+                transport = await BridgeTransport.ConnectAsync(pipe, connectAttemptTimeout, ct);
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or TimeoutException)
+            {
+                return true;
+            }
+            catch (IOException) { return false; }
+
+            using var hello = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            hello.CancelAfter(connectAttemptTimeout);
+            entry.Connection = (await TryConnectAsync(target, null, pipe, hello.Token, transport)).Connection;
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+        finally { entry.Gate.Release(); }
+    }
+
     async Task<(BridgeClientConnection? Connection, BridgeClientResult Result)> TryConnectUntilReadyAsync(
         string projectPath,
         DateTimeOffset deadline,
@@ -57,10 +93,9 @@ public sealed partial class UnityBridgeClient
         string normalizedProjectPath,
         PlayerSelector? playerSelector,
         string? pipeName,
-        CancellationToken ct)
+        CancellationToken ct,
+        BridgeTransport? transport = null)
     {
-        BridgeTransport? transport = null;
-
         try
         {
             BridgeEndpointDescriptor? endpoint = null;
@@ -81,7 +116,7 @@ public sealed partial class UnityBridgeClient
                 transport = await BridgeTransport.ConnectAsync(endpoint, connectAttemptTimeout, ct);
             }
             else
-                transport = await BridgeTransport.ConnectAsync(pipeName!, connectAttemptTimeout, ct);
+                transport ??= await BridgeTransport.ConnectAsync(pipeName!, connectAttemptTimeout, ct);
 
             try
             {

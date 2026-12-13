@@ -13,6 +13,43 @@ public sealed partial class UnityBridgeClientTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task RestartChecksUnsavedScenesEvenWhenOnlyTheBridgeIdentifiesTheEditor(bool cached, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var root = Directory.CreateTempSubdirectory("conduit-restart-");
+        try
+        {
+            var project = root.FullName;
+            root.CreateSubdirectory("ProjectSettings");
+            root.CreateSubdirectory("Packages");
+            File.WriteAllText(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+            File.WriteAllText(Path.Combine(project, "Packages", "manifest.json"), """{"dependencies":{"dev.tryfinally.conduit":"file:pkg"}}""");
+            if (cached)
+                File.WriteAllText(Path.Combine(root.CreateSubdirectory("Temp").FullName, "UnityLockfile"), "");
+            var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
+            await Assert.That(await client.IsEditorOfflineAsync(project, ct)).IsTrue();
+            await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue);
+            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success("""{"unity_version":"test","dirty_scenes":["Unsaved"]}""");
+            if (cached)
+                await client.ProbeAsync(project, null, ct);
+
+            var inspector = new UnityProjectEnvironmentInspector();
+            var options = new ConduitOptions { StateDirectoryPath = project };
+            var registry = new UnityProjectRegistry(new(options, TimeProvider.System), inspector, options,
+                TimeProvider.System, NullLogger<UnityProjectRegistry>.Instance);
+            var controller = new UnityEditorProcessController(client, inspector, registry, TimeProvider.System);
+            var result = await controller.RestartAsync(project, false, null, null, ct);
+            await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.DirtyScene);
+            await Assert.That(bridge.ConnectionCount).IsEqualTo(1);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task AStatusTimeoutDoesNotDisconnectAnUnrelatedSnippet(bool statusStarted, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
@@ -85,6 +122,7 @@ public sealed partial class UnityBridgeClientTests
             await Assert.That(secondProbe.FailureDiagnostic).Contains("Could not establish a Unity connection");
             await Assert.That(secondProbe.Result).IsNull();
             await Assert.That(firstProbe.IsCompleted).IsFalse();
+            await Assert.That(await client.IsEditorOfflineAsync(projectPath, ct)).IsFalse();
         }
         finally
         {

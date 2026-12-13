@@ -51,8 +51,12 @@ public sealed partial class UnityEditorProcessController(
                 builder.AppendLine("Another restart is already in progress.");
                 return await WaitForRestartedEditorAsync(projectPath, log, null, null, builder, ct);
             }
+            snapshot = environmentInspector.Inspect(snapshot.ProjectPath);
             var initialEditor = environmentInspector.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);
-            var (responsive, dirtySceneResult) = await CheckRestartStateAsync(projectPath, initialEditor?.ProcessId, ct);
+            var offline = !snapshot.HasEditorClaim && await bridgeClient.IsEditorOfflineAsync(snapshot.ProjectPath, ct);
+            var (responsive, dirtySceneResult) = offline
+                ? (false, null)
+                : await CheckRestartStateAsync(projectPath, initialEditor?.ProcessId, ct);
             if (dirtySceneResult is not null)
                 return dirtySceneResult;
             var previousOwner = restartLock.OwnerOf(initialEditor);
@@ -63,11 +67,14 @@ public sealed partial class UnityEditorProcessController(
                 return ToolExecutionResult.Success("", builder.ToTrimmedString());
             }
             // a project-matched process is already identified even if the status request timed out.
-            if (!bridgeClient.TryGetLiveHandshake(projectPath, out var handshake) && initialEditor == null)
+            if (!bridgeClient.TryGetLiveHandshake(projectPath, out var handshake) && initialEditor == null && !offline)
                 handshake = (await bridgeClient.ProbeAsync(projectPath, null, ct)).Handshake;
             snapshot = environmentInspector.Inspect(snapshot.ProjectPath);
             var currentEditor = environmentInspector.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);
             var editorChanged = currentEditor != initialEditor;
+            // never terminate a newly discovered process that skipped the dirty-scene check
+            if (offline && (handshake != null || snapshot.HasEditorClaim))
+                return await WaitForRestartedEditorAsync(projectPath, log, null, restartLock, builder, ct);
             if (currentEditor is { } current && (editorChanged || !responsive &&
                 (previousOwner.HasValue || projectRegistry.GetOrAddProject(projectPath).SawPreviousEditor(current))))
             {
@@ -131,14 +138,14 @@ public sealed partial class UnityEditorProcessController(
             UnityEditorLaunchEnvironment.ApplyRestartUsageTracking(startInfo, restartStartedUtcTicks);
 
             var prelaunchSnapshot = environmentInspector.Inspect(snapshot.ProjectPath);
-            if (prelaunchSnapshot.MatchedProcess != null
-                || prelaunchSnapshot.LockfileState == UnityProjectLockfileState.Locked)
+            if (prelaunchSnapshot.HasEditorClaim || offline && bridgeClient.TryGetLiveHandshake(projectPath, out _))
             {
                 builder.AppendLine("Another Unity editor claimed the project before launch.");
                 builder.AppendLine("Conduit did not launch a duplicate editor.");
                 return ToolExecutionResult.NotConnected(snapshot.ProjectPath, builder.ToTrimmedString());
             }
 
+            ct.ThrowIfCancellationRequested();
             SystemdProcessIsolation.TryApply(startInfo);
             PrepareRestartLogPath(restartLogPath);
             log = restarts[projectPath] = new(restartLogPath, clock);

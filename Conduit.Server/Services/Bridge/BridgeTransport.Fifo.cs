@@ -12,7 +12,7 @@ sealed partial class BridgeTransport
         if (OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("POSIX FIFOs require a Linux MCP server.");
         if (!Directory.Exists(endpointDirectory))
-            throw new IOException(
+            throw new DirectoryNotFoundException(
                 $"Unity FIFO endpoint '{endpointDirectory}' is unavailable."
             );
 

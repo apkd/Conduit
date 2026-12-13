@@ -15,6 +15,6 @@ sealed class UnityProjectEnvironmentSnapshot(
     internal int RunningUnityProcessCount { get; } = runningUnityProcessCount;
     internal UnityProjectProcessInfo? MatchedProcess { get; } = matchedProcess;
     internal bool HasIdleCloseMarker { get; init; }
-    internal bool WasClosedAfterIdle => HasIdleCloseMarker && IsUnityProject
-        && MatchedProcess is null && LockfileState != UnityProjectLockfileState.Locked;
+    internal bool HasEditorClaim => MatchedProcess != null || LockfileState == UnityProjectLockfileState.Locked;
+    internal bool WasClosedAfterIdle => HasIdleCloseMarker && IsUnityProject && !HasEditorClaim;
 }
