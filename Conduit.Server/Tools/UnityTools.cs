@@ -269,9 +269,8 @@ public sealed class UnityTools
     [McpServerTool(Name = CMD.RefreshAssetDatabase, ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true)]
     [Description(
         """
-        Triggers AssetDatabase.Refresh for the project and waits for the editor to become stable again.
-        Preferred over `reimport_assets`. Use this during normal iteration to refresh editor state after making changes.
-        Never call AssetDatabase.Refresh manually. ALWAYS use refresh_asset_database instead.
+        Refreshes changed assets and scripts and waits for the Editor to settle. Prefer this over reimport_assets.
+        Never call AssetDatabase.Refresh manually. Chain tests on final success in the same script (see `unity.help`).
         """
     )]
     public static Task<CallToolResult> RefreshAssetDatabase(
@@ -419,13 +418,13 @@ public sealed class UnityTools
     ) => ToToolResponseAsync(operations.ProjectSettingsAsync(projectPath, key, operation, value, ct));
 
     [McpServerTool(Name = CMD.RunTestsEditMode, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
-    [Description("Runs the edit mode test suite")]
+    [Description("Runs the Edit Mode test suite.")]
     public static Task<CallToolResult> RunTestsEditMode(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
         [Description("Optional glob-like filter matched against full test names")]
         string? testFilter = null,
-        [Description("True starts the test run and returns immediately while tests continue asynchronously.")]
+        [Description("True returns a start acknowledgement, not a test result. Leave false to wait for results.")]
         bool @async = false,
         [Description("Include the full names of tests that started.")]
         bool includeTestNames = false,
@@ -433,13 +432,13 @@ public sealed class UnityTools
     ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsEditMode, testFilter, @async, includeTestNames, ct));
 
     [McpServerTool(Name = CMD.RunTestsPlayMode, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
-    [Description("Runs the play mode test suite")]
+    [Description("Runs the Play Mode test suite.")]
     public static Task<CallToolResult> RunTestsPlayMode(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
         [Description("Optional glob-like filter matched against full test names")]
         string? testFilter = null,
-        [Description("True starts the test run and returns immediately while tests continue asynchronously.")]
+        [Description("True returns a start acknowledgement, not a test result. Leave false to wait for results.")]
         bool @async = false,
         [Description("Include the full names of tests that started.")]
         bool includeTestNames = false,
@@ -447,7 +446,7 @@ public sealed class UnityTools
     ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsPlayMode, testFilter, @async, includeTestNames, ct));
 
     [McpServerTool(Name = CMD.RunTestsPlayer, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
-    [Description("Builds the Unity player and runs the test suite using the current build target and settings")]
+    [Description("Builds the player and runs tests using the current build target and settings.")]
     public static Task<CallToolResult> RunTestsPlayer(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,

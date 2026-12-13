@@ -51,6 +51,16 @@ static class HelpTool
                 Fallback project queries index `Assets/`. Package assets resolve by exact `Packages/...` path;
                 `UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages()` exposes package roots inside `execute_code`.
 
+                # Refresh and run tests (Editor only)
+
+                If you know which tests to run, await `refresh_asset_database` and start them immediately on final success
+                in the same script. Don't submit both calls in parallel or poll `status`.
+
+                - For either call, stop on error or cancellation and report the diagnostics.
+                - A reply ending in “again with the same arguments to continue waiting.” is progress, not success.
+                  Repeat that call on the same server with the same arguments until it finishes.
+                - For Edit Mode and Play Mode, `async=true` only confirms that tests started. Omit it to wait for results.
+
                 # `execute_code` search and reflection utilities
 
                 Inside `execute_code`, use `Search<T>("query")` and `SearchMany<T>("query")` for typed object lookup.
