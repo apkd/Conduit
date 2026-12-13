@@ -4,6 +4,8 @@ namespace Conduit;
 
 public sealed class ToolExecutionResult
 {
+    internal RestartPrompt? RestartPrompt { get; init; }
+
     internal double[]? UnityTimings { get; init; }
     public string Outcome { get; init; } = ToolOutcome.Success;
 

@@ -1,6 +1,5 @@
 using System;
 using System.Text.RegularExpressions;
-using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using CT = System.Threading.CancellationToken;
@@ -41,6 +40,7 @@ public sealed partial class UnityProjectOperations(
     readonly ProjectCommandQueues queues = new(timeProvider);
 
     readonly ProjectSingleFlight<ToolExecutionResult> restartOperations = new();
+    readonly RestartConfirmations confirmations = new(timeProvider);
     OperationTiming? StartTiming(string tool) => options.Timings is { } writer ? new(writer, tool) : null;
     readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout
         ? new(timeout, timeProvider, applicationLifetime.ApplicationStopping) : null;
@@ -61,30 +61,36 @@ public sealed partial class UnityProjectOperations(
         IReadOnlyList<string>? editorArguments,
         IReadOnlyDictionary<string, string?>? environmentVariables,
         CT ct
+    ) => RestartAsync(projectPath, editorArguments, environmentVariables, ct, default);
+
+    internal Task<ToolExecutionResult> RestartAsync(
+        string projectPath,
+        IReadOnlyList<string>? editorArguments,
+        IReadOnlyDictionary<string, string?>? environmentVariables,
+        CT ct,
+        RestartCaller caller
     )
     {
         var target = BridgeTarget.Normalize(projectPath);
         if (PlayerSelector.TryParse(target, out _))
             return EnqueueAsync(target, new() { CommandType = BridgeCommandTypes.Restart }, ct);
-        if (clientWaits == null)
-            return Start(ct);
-        string? input = null;
-        if (editorArguments is { Count: > 0 } || environmentVariables is { Count: > 0 })
-        {
-            var variables = environmentVariables?.OrderBy(p => p.Key, StringComparer.Ordinal)
-                .Select(p => p.Value == null ? p.Key : $"{p.Key}={p.Value}").ToArray();
-            input = JsonSerializer.Serialize(editorArguments?.ToArray() ?? [], ConduitJsonContext.Default.StringArray)
-                  + JsonSerializer.Serialize(variables ?? [], ConduitJsonContext.Default.StringArray);
-        }
-        return clientWaits.RunAsync(new(target, BridgeCommandTypes.Restart, input), token => Task.Run(() => Start(token)),
-            () => processController.DescribeRestart(target, includeTail: true)
-                  ?? EditorLogProgress.Report(target, "Restarting", environmentInspector.GetRestartLogPath(target)),
-            ct, retry: result => result.Outcome == ToolOutcome.Timeout);
+        var key = RestartConfirmations.Key(target, editorArguments, environmentVariables, caller);
+        return confirmations.RunAsync(key, ct, Execute);
 
-        Task<ToolExecutionResult> Start(CT token) => restartOperations.RunAsync(target,
-            (path, lifetime) => processController.RestartAsync(path, true, editorArguments, environmentVariables, lifetime,
-                StartTiming(BridgeCommandTypes.Restart)),
-            applicationLifetime.ApplicationStopping, token);
+        Task<ToolExecutionResult> Execute(RestartTarget? confirmed)
+        {
+            if (clientWaits == null)
+                return Start(ct);
+            return clientWaits.RunAsync(key, token => Task.Run(() => Start(token)),
+                () => processController.DescribeRestart(target, includeTail: true)
+                      ?? EditorLogProgress.Report(target, "Restarting", environmentInspector.GetRestartLogPath(target)),
+                ct, retry: result => result.Outcome == ToolOutcome.Timeout);
+
+            Task<ToolExecutionResult> Start(CT token) => restartOperations.RunAsync(target,
+                (path, lifetime) => processController.RestartAsync(path, true, editorArguments, environmentVariables, lifetime,
+                    StartTiming(BridgeCommandTypes.Restart), confirmed, ct),
+                applicationLifetime.ApplicationStopping, token);
+        }
     }
 
     public Task<ToolExecutionResult> EnterPlayModeAsync(string projectPath, CT ct)

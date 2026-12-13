@@ -7,6 +7,97 @@ namespace Conduit;
 public sealed partial class UnityRestartAndPreflightPolicyTests
 {
     [Test]
+    public async Task SharedRestartPromptCanBeConfirmedOncePerCaller(CancellationToken ct)
+    {
+        var confirmations = new RestartConfirmations(TimeProvider.System);
+        var first = RestartConfirmations.Key("project", null, null, new("a", "s"));
+        var second = RestartConfirmations.Key("project", null, null, new("b", "s"));
+        var target = new RestartTarget(new(42, DateTimeOffset.UtcNow));
+        var shared = new ToolExecutionResult { RestartPrompt = new(target) };
+        var delayed = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateWaiter = confirmations.RunAsync(first, ct, _ => delayed.Task);
+        await confirmations.RunAsync(first, ct, _ => Task.FromResult(shared));
+        await confirmations.RunAsync(second, ct, _ => Task.FromResult(shared));
+        await Assert.That(await Repeat(first)).IsEqualTo(target);
+        await Assert.That(await Repeat(second)).IsEqualTo(target);
+        delayed.SetResult(shared);
+        await lateWaiter;
+        await Assert.That(await Repeat(first)).IsNull();
+
+        async Task<RestartTarget?> Repeat(OperationKey key)
+        {
+            RestartTarget? result = null;
+            await confirmations.RunAsync(key, ct, approval =>
+            {
+                result = approval;
+                return Task.FromResult(ToolExecutionResult.Success(""));
+            });
+            return result;
+        }
+    }
+
+    [Test]
+    public async Task CollectingAStallStartsTheConfirmationWindowWithoutRepeatingTheRestart(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var waits = new ClientOperationWaits(TimeSpan.FromSeconds(4), clock, ct);
+        var confirmations = new RestartConfirmations(clock);
+        var key = RestartConfirmations.Key("project", null, null, default);
+        var target = new RestartTarget(new(42, clock.GetUtcNow()), new EditorLogSnapshot(128, clock.GetUtcNow()));
+        var launch = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<RestartTarget?> attempts = [];
+
+        var progress = Call();
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That((await progress).Outcome).IsEqualTo(ToolOutcome.Success);
+        launch.SetResult(new() { Outcome = ToolOutcome.NotConnected, RestartPrompt = new(target) });
+        clock.Advance(RestartConfirmations.Window + TimeSpan.FromSeconds(1));
+        await Assert.That((await Call()).Outcome).IsEqualTo(ToolOutcome.NotConnected);
+        await Assert.That(attempts.Count).IsEqualTo(1);
+        await Call();
+        await Call();
+        await Assert.That(attempts.SequenceEqual([null, target, null])).IsTrue();
+
+        Task<ToolExecutionResult> Call() => confirmations.RunAsync(key, ct, approved => waits.RunAsync(key, _ =>
+        {
+            attempts.Add(approved);
+            return attempts.Count == 1 ? launch.Task : Task.FromResult(ToolExecutionResult.Success(""));
+        }, () => "Starting", ct, retry: result => result.Outcome == ToolOutcome.Timeout));
+    }
+
+    [Test]
+    public async Task ConcurrentCancelledAndExpiredRestartRequestsDoNotAuthorizeShutdown(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var confirmations = new RestartConfirmations(clock);
+        var key = RestartConfirmations.Key("project", null, null, default);
+        var target = new RestartTarget(new(42, clock.GetUtcNow()));
+        var reply = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = confirmations.RunAsync(key, ct, _ => reply.Task);
+        var concurrent = confirmations.RunAsync(key, ct, approved =>
+        {
+            if (approved.HasValue)
+                throw new InvalidOperationException("An overlapping request cannot authorize shutdown.");
+            return reply.Task;
+        });
+        reply.SetResult(new() { RestartPrompt = new(target) });
+        await Task.WhenAll(first, concurrent);
+        clock.Advance(RestartConfirmations.Window + TimeSpan.FromSeconds(1));
+        using var cancelled = new CancellationTokenSource();
+        RestartTarget? expired = null;
+        await confirmations.RunAsync(key, cancelled.Token, approved =>
+        {
+            expired = approved;
+            cancelled.Cancel();
+            return Task.FromResult(new ToolExecutionResult { RestartPrompt = new(target) });
+        });
+        await Assert.That(expired).IsNull();
+        var result = await confirmations.RunAsync(key, ct, approved =>
+            Task.FromResult(new ToolExecutionResult { Outcome = approved.HasValue ? ToolOutcome.Success : ToolOutcome.NotConnected }));
+        await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
+    }
+
+    [Test]
     public async Task PrepareRestartLogPathClearsExistingLogContent()
     {
         var projectPath = CreateTempProject();
@@ -267,13 +358,14 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
-    [Arguments(true, true)]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, false, false)]
+    [Arguments(false, false, false)]
+    [Arguments(true, true, true)]
     [Timeout(60_000)]
-    public async Task ReleasedLockAllowsRecoveryOnlyAfterReplacementStartupStalls(
-        bool recordedByObserver, bool stalled, CancellationToken ct)
+    public async Task ReleasedLockRequiresConfirmationOfAnUnchangedStalledReplacement(
+        bool recordedByObserver, bool stalled, bool resumed, CancellationToken ct)
     {
         var project = CreateRestartProject();
         Process? editor = null;
@@ -297,20 +389,40 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
                     LastSeenUtc = runtime.StartedAtUtc.AddMinutes(-1),
                 }, ct);
 
-            var log = stalled ? "Starting\n" : "## Script Compilation Error\nAssets/Broken.cs(1,1): error CS0001: Broken\n";
+            const string errors = "## Script Compilation Error\nAssets/Broken.cs(1,1): error CS0001: Broken\n";
+            var log = stalled ? "Starting\n" : errors;
             File.WriteAllText(logPath, log);
             if (!stalled)
                 File.SetLastWriteTimeUtc(logPath, clock.GetUtcNow().UtcDateTime);
 
             // another owner still holds the project when the stalled process exits
             using var projectClaim = File.Create(Path.Combine(project, "Temp", "UnityLockfile"));
-            var result = await controller.RestartAsync(project, false, null, null, ct);
-
-            await Assert.That(editor.HasExited).IsEqualTo(stalled);
-            await Assert.That(result.Outcome).IsEqualTo(stalled ? ToolOutcome.NotConnected : ToolOutcome.CompileError);
+            var confirmations = new RestartConfirmations(clock);
+            var key = RestartConfirmations.Key(project, null, null, default);
+            var result = await Call();
+            await Assert.That(editor.HasExited).IsFalse();
             if (stalled)
+            {
+                await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
+                await Assert.That(result.Diagnostic!).Contains("unity.restart");
+                if (resumed)
+                {
+                    log += errors;
+                    File.WriteAllText(logPath, log);
+                    File.SetLastWriteTimeUtc(logPath, clock.GetUtcNow().UtcDateTime);
+                }
+                result = await Call();
+            }
+
+            var replaced = stalled && !resumed;
+            await Assert.That(editor.HasExited).IsEqualTo(replaced);
+            await Assert.That(result.Outcome).IsEqualTo(replaced ? ToolOutcome.NotConnected : ToolOutcome.CompileError);
+            if (replaced)
                 await Assert.That(result.Diagnostic!).Contains("duplicate");
             await Assert.That(File.ReadAllText(logPath)).IsEqualTo(log);
+
+            Task<ToolExecutionResult> Call() => confirmations.RunAsync(key, ct,
+                confirmed => controller.RestartAsync(project, false, null, null, ct, confirmed: confirmed));
         }
         finally
         {
@@ -324,7 +436,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         }
     }
 
-    static Process StartWaitingEditor(string project, string logPath)
+    internal static Process StartWaitingEditor(string project, string logPath)
     {
         var windows = OperatingSystem.IsWindows();
         var executable = Path.Combine(project, windows ? "Unity.exe" : "Unity");
@@ -342,7 +454,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         return Process.Start(info)!;
     }
 
-    static string CreateRestartProject()
+    internal static string CreateRestartProject()
     {
         var project = CreateTempProject();
         Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));

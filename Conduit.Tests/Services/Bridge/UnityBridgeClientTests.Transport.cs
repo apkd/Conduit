@@ -11,9 +11,88 @@ namespace Conduit;
 public sealed partial class UnityBridgeClientTests
 {
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task RestartChecksUnsavedScenesEvenWhenOnlyTheBridgeIdentifiesTheEditor(bool cached, CancellationToken ct)
+    public async Task RestartRequiresTheSameCallerAndOptionsAndRechecksDirtyScenes(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = UnityRestartAndPreflightPolicyTests.CreateRestartProject();
+        using var editor = UnityRestartAndPreflightPolicyTests.StartWaitingEditor(project, UnityEditorLogProbe.GetRestartLogPath(project));
+        try
+        {
+            // Block a real launch after the authorized shutdown of the stand-in Editor.
+            using var claimed = File.Create(Path.Combine(project, "Temp", "UnityLockfile"));
+            await using var client = await McpClient.CreateAsync(new StdioClientTransport(new()
+            {
+                Command = "dotnet",
+                Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project, "server.log"), "--client-side-timeout", "60"],
+                EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project },
+            }), cancellationToken: ct);
+            await using var bridge = await FakeFifoBridge.StartAsync(project, editor.Id);
+            var schema = (await client.ListToolsAsync(cancellationToken: ct))
+                .Single(tool => tool.Name == BridgeCommandTypes.Restart).ProtocolTool.InputSchema;
+            await Assert.That(schema.GetProperty("properties").TryGetProperty("request", out _)).IsFalse();
+
+            var dirty = false;
+            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success(dirty
+                ? """{"unity_version":"test","dirty_scenes":["Unsaved"]}""" : """{"unity_version":"test"}""");
+            await ExpectPrompt("a", "s");
+            await ExpectPrompt("b", "s");
+            await ExpectPrompt("a", "other");
+            await ExpectPrompt("a", "s", "-different");
+            await ExpectPrompt("a", "s", value: null);
+            dirty = true;
+            var blocked = await Call("a", "s");
+            await Assert.That(blocked.IsError).IsTrue();
+            await Assert.That(((TextContentBlock)blocked.Content.Single()).Text).Contains("Unsaved");
+            await Assert.That(editor.HasExited).IsFalse();
+            dirty = false;
+            await ExpectPrompt("a", "s");
+            var replaced = await Call("a", "s", reverse: true);
+            await Assert.That(editor.HasExited).IsTrue();
+            await Assert.That(((TextContentBlock)replaced.Content.Single()).Text).Contains("duplicate");
+
+            async Task ExpectPrompt(string thread, string session, string arg = "-batchmode", string? value = "")
+            {
+                var response = await Call(thread, session, arg, value);
+                var text = ((TextContentBlock)response.Content.Single()).Text;
+                await Assert.That(response.IsError == true).IsFalse().Because(text);
+                await Assert.That(text).Contains(BridgeCommandTypes.RefreshAssetDatabase);
+                await Assert.That(editor.HasExited).IsFalse();
+            }
+
+            async Task<CallToolResult> Call(string thread, string session, string arg = "-batchmode", string? value = "", bool reverse = false)
+                => await client.CallToolAsync(new CallToolRequestParams
+                {
+                    Name = BridgeCommandTypes.Restart,
+                    Meta = new() { ["threadId"] = thread, ["sessionId"] = session },
+                    Arguments = new Dictionary<string, JsonElement>
+                    {
+                        ["projectPath"] = JsonSerializer.SerializeToElement(project),
+                        ["editorArguments"] = JsonSerializer.SerializeToElement(new[] { arg }),
+                        ["environmentVariables"] = JsonSerializer.SerializeToElement(reverse
+                            ? new Dictionary<string, string?> { ["B"] = null, ["A"] = value }
+                            : new Dictionary<string, string?> { ["A"] = value, ["B"] = null }),
+                    },
+                }, ct);
+        }
+        finally
+        {
+            if (!editor.HasExited)
+            {
+                editor.Kill();
+                editor.WaitForExit();
+            }
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task RestartProtectsUnidentifiedEditorsEvenWithoutAnActiveProjectLock(bool cached, bool dirty, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
             return;
@@ -31,7 +110,8 @@ public sealed partial class UnityBridgeClientTests
             var client = new UnityBridgeClient(NullLogger<UnityBridgeClient>.Instance);
             await Assert.That(await client.IsEditorOfflineAsync(project, ct)).IsTrue();
             await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue);
-            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success("""{"unity_version":"test","dirty_scenes":["Unsaved"]}""");
+            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success(dirty
+                ? """{"unity_version":"test","dirty_scenes":["Unsaved"]}""" : """{"unity_version":"test"}""");
             if (cached)
                 await client.ProbeAsync(project, null, ct);
 
@@ -41,7 +121,8 @@ public sealed partial class UnityBridgeClientTests
                 TimeProvider.System, NullLogger<UnityProjectRegistry>.Instance);
             var controller = new UnityEditorProcessController(client, inspector, registry, TimeProvider.System);
             var result = await controller.RestartAsync(project, false, null, null, ct);
-            await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.DirtyScene);
+            await Assert.That(result.Outcome).IsEqualTo(dirty ? ToolOutcome.DirtyScene : ToolOutcome.NotConnected);
+            await Assert.That(result.RestartPrompt).IsNull();
             await Assert.That(bridge.ConnectionCount).IsEqualTo(1);
         }
         finally { root.Delete(recursive: true); }

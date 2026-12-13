@@ -102,13 +102,15 @@ public sealed class UnityTools
     [McpServerTool(Name = "restart", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description(
         """
-        Starts or restarts the Unity editor.
-        Never kill the Unity process manually - simply use the `restart` tool to recover from any error state.
+        Starts an offline Unity Editor or waits for startup. For code changes use `refresh_asset_database`.
+        If prompted, repeat with the same arguments within 20 seconds to restart that Editor.
+        Never kill the Unity process manually.
         """
     )]
     public static Task<CallToolResult> Restart(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
+        RequestContext<CallToolRequestParams> request,
         [Description("Additional editor launch arguments")]
         string[]? editorArguments = null,
         [Description("Launch env overrides; a null value removes an inherited variable")]
@@ -119,7 +121,8 @@ public sealed class UnityTools
             projectPath,
             editorArguments,
             environmentVariables,
-            ct
+            ct,
+            new(request.Params?.Meta?["threadId"]?.ToString(), request.Params?.Meta?["sessionId"]?.ToString())
         )
     );
 

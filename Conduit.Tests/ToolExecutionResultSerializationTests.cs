@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Reflection;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 namespace Conduit;
 
@@ -260,6 +262,7 @@ public sealed class ToolExecutionResultSerializationTests
             .Select(parameter => Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType)
             .Where(type => type != typeof(UnityProjectOperations)
                            && type != typeof(UnityProjectRegistry)
+                           && type != typeof(RequestContext<CallToolRequestParams>)
                            && type != typeof(CancellationToken))
             .Distinct()
             .Where(type => ConduitJsonContext.Default.GetTypeInfo(type) == null)
