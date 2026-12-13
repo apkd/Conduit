@@ -41,6 +41,7 @@ public sealed partial class UnityProjectOperations(
     readonly ProjectCommandQueues queues = new(timeProvider);
 
     readonly ProjectSingleFlight<ToolExecutionResult> restartOperations = new();
+    OperationTiming? StartTiming(string tool) => options.Timings is { } writer ? new(writer, tool) : null;
     readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout
         ? new(timeout, timeProvider, applicationLifetime.ApplicationStopping) : null;
 
@@ -81,7 +82,8 @@ public sealed partial class UnityProjectOperations(
             ct, retry: result => result.Outcome == ToolOutcome.Timeout);
 
         Task<ToolExecutionResult> Start(CT token) => restartOperations.RunAsync(target,
-            (path, lifetime) => processController.RestartAsync(path, true, editorArguments, environmentVariables, lifetime),
+            (path, lifetime) => processController.RestartAsync(path, true, editorArguments, environmentVariables, lifetime,
+                StartTiming(BridgeCommandTypes.Restart)),
             applicationLifetime.ApplicationStopping, token);
     }
 

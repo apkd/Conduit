@@ -47,16 +47,20 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
     internal async Task<SnippetCompilation> CompileAsync(
         string target,
         string snippet,
-        CancellationToken ct)
+        CancellationToken ct,
+        OperationTiming? timing = null)
     {
-        var references = await GetReferencePathsAsync(target, ct);
+        CompilationReferencePaths references;
+        using (timing?.Measure("references"))
+            references = await GetReferencePathsAsync(target, ct);
         if (references.Failure is { } referenceFailure)
             return SnippetCompilation.FromFailure(referenceFailure);
 
         var snippetRoot = GetSnippetRoot(target, references.PreserveSnippets);
         var sessionCache = references.ReferenceSet!;
         var cache = sessionCache.Scripts.GetCompilationCache(snippetRoot);
-        await cache.Gate.WaitAsync(ct);
+        using (timing?.Measure("compiler_queue"))
+            await cache.Gate.WaitAsync(ct);
         try
         {
             var source = snippet;
@@ -69,7 +73,11 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                         CompileError($"Snippet '{snippet}' was not found in the current target session.")
                     );
                 if (loadedScript.ExecuteCodeCompilation is { } namedCompilation)
+                {
+                    if (timing != null)
+                        timing.Category = "cached";
                     return SnippetCompilation.Success(namedCompilation);
+                }
 
                 script = loadedScript;
                 source = script.Source;
@@ -77,7 +85,14 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             }
 
             if (requestedFileName is null && cache.BySource.TryGetValue(source, out var cached))
+            {
+                if (timing != null)
+                    timing.Category = "cached";
                 return SnippetCompilation.Success(cached);
+            }
+
+            if (timing != null)
+                timing.Category = Interlocked.Exchange(ref sessionCache.Scripts.Measured, 1) == 0 ? "session_first" : "warm";
 
             var artifactId = GetNextArtifactId(cache, snippetRoot);
             var sourceFileName = requestedFileName ?? artifactId + ".cs";
@@ -89,6 +104,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 cache.ScriptsByName[sourceFileName] = script;
                 if (snippetRoot is not null)
                 {
+                    using var write = timing?.Measure("artifacts");
                     Directory.CreateDirectory(snippetRoot);
                     await File.WriteAllTextAsync(Path.Combine(snippetRoot, sourceFileName), source, ct);
                 }
@@ -97,6 +113,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             SnippetParseResult parsed;
             try
             {
+                using var parse = timing?.Measure("parse");
                 parsed = ConduitCodeParser.Parse(source);
             }
             catch (SnippetParseException exception)
@@ -120,7 +137,8 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 GetDefaultUsingDirectives(target),
                 inferredNamespaces,
                 sessionCache.NamespaceCandidates,
-                ct
+                ct,
+                timing
             );
 
             if (compile.AssemblyBytes is null)
@@ -142,6 +160,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 compile.Diagnostics,
                 DiagnosticSeverity.Warning
             );
+            using var artifacts = timing?.Measure("artifacts");
             var compiled = new CompiledSnippet(
                 references.SessionInstanceId,
                 sourceFileName,
@@ -194,6 +213,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
 
     internal sealed class ScriptCache
     {
+        internal int Measured;
         readonly ConcurrentDictionary<string, TargetCompilationCache> compilationCaches
             = new(StringComparer.Ordinal);
 

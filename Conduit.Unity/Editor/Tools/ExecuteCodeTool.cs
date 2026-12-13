@@ -17,7 +17,7 @@ namespace Conduit
                 operation.Target,
                 operation.DisplayName,
                 static artifact => artifact.Decode(),
-                ct
+                ct, operation.Timings
             );
             if (usingOldDomain)
             {

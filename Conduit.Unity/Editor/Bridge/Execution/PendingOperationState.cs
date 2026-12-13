@@ -29,6 +29,7 @@ namespace Conduit
         internal string? ProjectSettingPrevious;
         // session state preserves this timestamp across play-mode and compilation domain reloads.
         internal long ToolUsageStartedUtcTicks;
+        internal BridgeTimings? Timings;
         internal string[] Args = Array.Empty<string>();
         internal BridgeArtifact[] Artifacts = Array.Empty<BridgeArtifact>();
         internal string[] ReimportAssetPaths = Array.Empty<string>();

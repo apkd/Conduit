@@ -151,7 +151,15 @@ namespace Conduit
             {
                 var operation = schedule.Operations[index];
                 if (operation == activeOperation && OperationPersistence.CanRestore(operation.Kind))
+                {
+                    if (operation.Timings is { } timings)
+                    {
+                        // the monotonic clock survives a domain reload in the same Editor process
+                        timings.reload = System.Diagnostics.Stopwatch.GetTimestamp();
+                        OperationPersistence.SaveActiveOperation(operation, operation.Kind);
+                    }
                     continue;
+                }
 
                 var diagnostic = ConduitToolRunner.BuildAssemblyReloadInterruptionDiagnostic(operation.CommandType);
                 var result = BridgeCommandResult.Error(diagnostic);

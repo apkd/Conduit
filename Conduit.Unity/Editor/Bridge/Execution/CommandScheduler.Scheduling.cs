@@ -38,6 +38,11 @@ namespace Conduit
                 return;
             }
 
+            if (restoredOperation.Timings is { } timings)
+            {
+                timings.Record(BridgePhase.Reload, timings.reload);
+                timings.started = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
             schedule.RestoreExclusive(restoredOperation);
             UpdateSnapshot();
             ResumeRestoredOperation();
@@ -201,6 +206,7 @@ namespace Conduit
         PendingOperationState CreateOperation(int clientId, BridgeMessage message, BridgeCommandKind commandKind)
         {
             var command = message.command!;
+            command.Timings?.Split(BridgePhase.Pickup);
             // queueing is Unity-side latency, so timing starts when the editor accepts the request.
             long usageStartedUtcTicks = command.track_usage
                 ? ConduitToolUsage.BeginCall(command.command_type)
@@ -208,6 +214,7 @@ namespace Conduit
             var operation = new PendingOperationState
             {
                 RequestID = message.request_id!,
+                Timings = command.Timings,
                 CommandType = command.command_type,
                 Kind = commandKind,
                 Cancellation = commandKind == BridgeCommandKind.ExecuteCode
@@ -296,6 +303,7 @@ namespace Conduit
         {
             while (schedule.StartNext() is { } operation)
             {
+                operation.Timings?.BeginExecution();
                 UpdateSnapshot();
                 if (BridgeCommandKinds.CanRunAlongsideSnippets(operation.Kind))
                     _ = ExecuteSharedAsync(operation);

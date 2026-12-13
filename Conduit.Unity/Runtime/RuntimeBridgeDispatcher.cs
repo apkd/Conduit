@@ -72,6 +72,7 @@ namespace Conduit.Runtime
 
         async Task ExecuteAsync(Request request)
         {
+            request.Command.Timings?.BeginExecution();
             var backgroundLogs = request.Command.include_background_logs ? BridgeLogs.TakeBackground() : null;
             using var logs = new BridgeLogCapture(
                 scoped: request.Kind == BridgeCommandKind.Status || BridgeCommandKinds.CanRunAlongsideSnippets(request.Kind)
@@ -100,6 +101,7 @@ namespace Conduit.Runtime
                 running--;
                 exclusive = false;
             }
+            result.timings = request.Command.Timings?.Finish();
             result.background_logs = backgroundLogs;
             result.logs = logs.Drain();
             await request.Session.CompleteAsync(request, result);

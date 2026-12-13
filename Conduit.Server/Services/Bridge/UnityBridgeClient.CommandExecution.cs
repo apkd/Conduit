@@ -50,7 +50,8 @@ public sealed partial class UnityBridgeClient
         bool waitForCompletion,
         TaskCompletionSource? admitted,
         bool resumeOnly,
-        Action<string>? onCompilationErrors
+        Action<string>? onCompilationErrors,
+        OperationTiming? timing
     )
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -70,10 +71,13 @@ public sealed partial class UnityBridgeClient
 
         try
         {
+            var dispatch = timing?.Measure("dispatch");
             if (await connection.SendCommandAsync(requestId, command, timeoutCts.Token, resumeOnly,
                     cancelBeforeSend: !resumeOnly && (admitted is not null || discard) ? commandCancellation : default) is { } notSent)
                 return notSent;
 
+            dispatch?.Dispose();
+            var acknowledgement = timing?.Measure("acknowledgement");
             commandSent = true;
             pending.MarkSent();
             if (cancellationMonitorCts is not null)
@@ -95,6 +99,7 @@ public sealed partial class UnityBridgeClient
             }
 
             var startOutcome = await startWaitTask;
+            acknowledgement?.Dispose();
             if (startOutcome.Failure is { } startFailure)
                 return await PreferProcessExitAsync(startFailure, processExitTask);
 
@@ -102,6 +107,7 @@ public sealed partial class UnityBridgeClient
             if (startOutcome.FinalResult is { } earlyResult)
                 return earlyResult;
 
+            using var response = timing?.Measure("response");
             var waitForResultTask = connection.WaitForResultAsync(pending, timeout, resultToken, ct);
             if (processExitTask is not null)
             {

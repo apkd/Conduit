@@ -43,6 +43,8 @@ namespace Conduit
                     case BridgeMessageTypes.Command:
                         message.project = null;
                         message.result = null;
+                        if (message.command is { include_timings: true } command)
+                            command.Timings = new();
                         return message;
                     case BridgeMessageTypes.ResumeCommand:
                     case BridgeMessageTypes.CancelCommand:

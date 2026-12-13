@@ -50,6 +50,7 @@ namespace Conduit
             else
                 AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
 
+            operation.Timings?.Split(BridgePhase.Refresh);
             refreshReturned = true;
             TryFinish(countIdleUpdate: false);
         }
@@ -71,6 +72,11 @@ namespace Conduit
             {
                 hooksInstalled = false;
                 CompilationPipeline.assemblyCompilationFinished -= OnAssemblyCompilationFinished;
+                if (operation?.Timings != null)
+                {
+                    CompilationPipeline.compilationStarted -= OnCompilationStarted;
+                    CompilationPipeline.compilationFinished -= OnCompilationFinished;
+                }
                 EditorApplication.update -= OnUpdate;
             }
 
@@ -223,9 +229,20 @@ namespace Conduit
                 return;
 
             hooksInstalled = true;
+            if (operation?.Timings != null)
+            {
+                CompilationPipeline.compilationStarted += OnCompilationStarted;
+                CompilationPipeline.compilationFinished += OnCompilationFinished;
+            }
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
             EditorApplication.update += OnUpdate;
         }
+
+        void OnCompilationStarted(object context)
+            => operation!.Timings!.compilation = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        void OnCompilationFinished(object context)
+            => operation!.Timings!.Record(BridgePhase.Compilation, operation.Timings.compilation);
 
         void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
@@ -269,6 +286,8 @@ namespace Conduit
 
             if (ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, idleUpdateCount))
                 return;
+
+            operation.Timings?.Split(BridgePhase.Settlement);
 
             if (commandKind == BridgeCommandKind.ReimportAssets
                 && GetImportFailures(operation.ReimportAssetPaths) is { } failures)

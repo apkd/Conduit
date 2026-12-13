@@ -4,6 +4,7 @@ namespace Conduit;
 
 public sealed class ToolExecutionResult
 {
+    internal double[]? UnityTimings { get; init; }
     public string Outcome { get; init; } = ToolOutcome.Success;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

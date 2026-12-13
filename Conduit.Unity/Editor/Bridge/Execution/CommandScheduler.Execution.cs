@@ -250,6 +250,7 @@ namespace Conduit
 
         void FinishOperation(PendingOperationState operation, BridgeCommandResult result)
         {
+            result.timings = operation.Timings?.Finish();
             var exclusive = activeOperation == operation;
             var capture = exclusive ? logCapture : operation.SnippetLogs;
             schedule.Remove(operation);

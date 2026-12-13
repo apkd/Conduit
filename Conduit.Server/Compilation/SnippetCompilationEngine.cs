@@ -23,10 +23,16 @@ static class SnippetCompilationEngine
         IReadOnlyList<string> defaultUsingDirectives,
         List<string> inferredNamespaces,
         ConcurrentDictionary<string, string[]>? namespaceCache = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        OperationTiming? timing = null)
     {
-        var entry = SnippetEntryPoint.Analyze(parsed.Body, parseOptions);
-        var tree = Parse();
+        SnippetEntryPoint entry;
+        SyntaxTree tree;
+        using (timing?.Measure("parse"))
+        {
+            entry = SnippetEntryPoint.Analyze(parsed.Body, parseOptions);
+            tree = Parse();
+        }
         var compilation = CreateCompilation(
             "ConduitSnippet_",
             tree,
@@ -34,10 +40,12 @@ static class SnippetCompilationEngine
             debugCompilationOptions
         );
         int retries = 0;
+        int attempt = 0;
         Output output;
         while (true)
         {
-            output = Emit(compilation, ct);
+            using (timing?.Measure($"emit_{++attempt}"))
+                output = Emit(compilation, ct);
             if (output.AssemblyBytes is not null)
                 return output;
 
@@ -47,6 +55,7 @@ static class SnippetCompilationEngine
             {
                 if (retries == 2)
                     break;
+                using var inference = timing?.Measure("namespace_inference");
                 var inferred = SnippetNamespaceInference.InferNamespaces(
                     output.Diagnostics,
                     references,
@@ -59,11 +68,13 @@ static class SnippetCompilationEngine
                 retries++;
             }
 
+            using var reparse = timing?.Measure("parse");
             var nextTree = Parse();
             compilation = compilation.ReplaceSyntaxTree(tree, nextTree);
             tree = nextTree;
         }
 
+        using var hints = timing?.Measure("diagnostics");
         return output with
         {
             Errors = FormatDiagnostics(

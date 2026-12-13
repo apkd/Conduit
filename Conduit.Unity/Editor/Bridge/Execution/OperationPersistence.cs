@@ -35,6 +35,7 @@ namespace Conduit
                         ModeChangeRequested = operation.ModeChangeRequested,
                         IncludeBackgroundLogs = operation.IncludeBackgroundLogs,
                         ToolUsageStartedUtcTicks = operation.ToolUsageStartedUtcTicks,
+                        Timings = operation.Timings == null ? null : JsonUtility.ToJson(operation.Timings),
                         ReimportAssetPaths = operation.ReimportAssetPaths,
                         ProjectSettingPrevious = operation.ProjectSettingPrevious,
                     }
@@ -86,6 +87,7 @@ namespace Conduit
                 ModeChangeRequested = restoredState.ModeChangeRequested,
                 IncludeBackgroundLogs = restoredState.IncludeBackgroundLogs,
                 ToolUsageStartedUtcTicks = restoredState.ToolUsageStartedUtcTicks,
+                Timings = string.IsNullOrEmpty(restoredState.Timings) ? null : JsonUtility.FromJson<BridgeTimings>(restoredState.Timings),
                 Args = restoredState.Args ?? Array.Empty<string>(),
                 IsAcknowledged = true,
                 IsRestored = true,
@@ -188,6 +190,7 @@ namespace Conduit
             public bool ModeChangeRequested;
             public bool IncludeBackgroundLogs;
             public long ToolUsageStartedUtcTicks;
+            public string? Timings;
             public string[] ReimportAssetPaths = Array.Empty<string>();
             public string? ProjectSettingPrevious;
         }

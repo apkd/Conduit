@@ -84,7 +84,8 @@ public sealed partial class UnityBridgeClient
         TaskCompletionSource? admitted = null,
         bool resumeOnly = false,
         string? expectedSessionId = null,
-        Action<string>? onCompilationErrors = null
+        Action<string>? onCompilationErrors = null,
+        OperationTiming? timing = null
     )
     {
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
@@ -107,6 +108,9 @@ public sealed partial class UnityBridgeClient
         {
             if (!cacheEntry.TryGetActive(out var activeConnection, out var activeHandshake))
             {
+                using var connect = timing?.Measure(resumeOnly ? "reconnect" : "connect");
+                if (timing is { Category: "other" })
+                    timing.Category = "cold";
                 await cacheEntry.DisposeConnectionAsync();
 
                 var connectResult = await ConnectAsync();
@@ -132,7 +136,14 @@ public sealed partial class UnityBridgeClient
                 handshake, BridgeRuntimeFailureKind.SessionChanged,
                 "Unity reloaded after compilation, before the command could be sent.", commandSent: false);
 
+        if (timing != null)
+        {
+            command.IncludeTimings = true;
+            if (timing.Category == "other")
+                timing.Category = "warm";
+        }
         var result = await ExecuteAsync(connection, handshake);
+        timing?.IncludeUnity(result.Result?.UnityTimings);
 
         // A request deadline says nothing about other requests on the multiplexed connection.
         if (!connection.IsConnected || result.FailureKind == BridgeRuntimeFailureKind.ProcessExited)
@@ -152,7 +163,7 @@ public sealed partial class UnityBridgeClient
 
         Task<BridgeClientResult> ExecuteAsync(BridgeClientConnection peer, BridgeProjectHandshake identity)
             => WaitForCommandResultAsync(peer, identity, requestId, command.CommandType, timeout, command,
-                commandCancellation, ct, waitForCompletion, admitted, resumeOnly, onCompilationErrors);
+                commandCancellation, ct, waitForCompletion, admitted, resumeOnly, onCompilationErrors, timing);
 
         async Task<(BridgeClientConnection? Connection, BridgeClientResult Result)> ConnectAsync()
         {

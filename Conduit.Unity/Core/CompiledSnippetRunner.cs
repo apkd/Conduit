@@ -19,7 +19,8 @@ namespace Conduit
             string? typeName,
             string? requestedDisplayName,
             Func<BridgeArtifact, byte[]> decode,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            BridgeTimings? timings = null)
         {
             var displayName = requestedDisplayName;
             try
@@ -55,13 +56,19 @@ namespace Conduit
                 }
 
                 displayName = snippet.DisplayName;
+                timings?.Split(BridgePhase.Load);
                 ct.ThrowIfCancellationRequested();
                 var value = snippet.Method.Invoke(null, new object[] { ct });
+                timings?.Split(BridgePhase.Invoke);
                 if (value is Task<object> resultTask)
+                {
                     value = await resultTask;
+                    timings?.Split(BridgePhase.Await);
+                }
                 else if (value is Task task)
                 {
                     await task;
+                    timings?.Split(BridgePhase.Await);
                     value = task.GetType()
                         .GetProperty("Result", BindingFlags.Instance | BindingFlags.Public)
                         ?.GetValue(task, null);

@@ -6,6 +6,8 @@ public sealed class ConduitHostConfiguration
 
     public string? StateDirectoryPath { get; init; }
 
+    public string? TimingDirectory { get; init; }
+
     public int? RecentProjectRetentionDays { get; init; }
 
     public int? ClientSideTimeoutSeconds { get; init; }

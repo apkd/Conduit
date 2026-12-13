@@ -6,7 +6,8 @@ sealed class ProjectCommandQueues(TimeProvider clock)
     readonly Dictionary<string, Target> active = new(StringComparer.OrdinalIgnoreCase);
 
     internal Task<ToolExecutionResult> EnqueueAsync(string path, ProjectSession? editor, BridgeCommand command,
-        CancellationToken ct, Func<ProjectCommandQueue> createQueue, TimeSpan? dispatchTimeout = null)
+        CancellationToken ct, Func<ProjectCommandQueue> createQueue, TimeSpan? dispatchTimeout = null,
+        OperationTiming? timing = null)
     {
         Target target;
         lock (gate)
@@ -18,7 +19,7 @@ sealed class ProjectCommandQueues(TimeProvider clock)
         }
 
         Task<ToolExecutionResult> Enqueue(CancellationToken token, Action? onDispatch = null) =>
-            target.Queue.EnqueueAsync(new(target.Session, command, token, Release, onDispatch), token);
+            target.Queue.EnqueueAsync(new(target.Session, command, token, Release, onDispatch, timing), token);
 
         async Task<ToolExecutionResult> WaitForDispatchAsync(TimeSpan timeout)
         {

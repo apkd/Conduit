@@ -17,7 +17,7 @@ public sealed partial class UnityProjectOperations
         var execution = await bridgeClient.ExecuteCommandAsync(
             queuedCommand.Session.ProjectPath, requestId, command, timeout, processIdHint: null, ct,
             queuedCommand.RequestCancellation,
-            admitted: queuedCommand.Started, expectedSessionId: expectedSessionId
+            admitted: queuedCommand.Started, expectedSessionId: expectedSessionId, timing: queuedCommand.Timing
         );
         if (execution.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
             return null;

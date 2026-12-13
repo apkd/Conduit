@@ -6,6 +6,7 @@ static class BridgeCommandResultExtensions
         new()
         {
             Outcome = result.Outcome,
+        UnityTimings = result.Timings,
             Logs = ConduitText.NormalizeOptionalUserFacingText(result.Logs),
             BackgroundLogs = ConduitText.NormalizeOptionalUserFacingText(result.BackgroundLogs),
             DisplayName = ConduitText.NormalizeOptionalUserFacingText(result.DisplayName),

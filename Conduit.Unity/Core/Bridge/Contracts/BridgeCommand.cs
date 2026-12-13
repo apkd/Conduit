@@ -17,6 +17,8 @@ namespace Conduit
         public bool rebuild_cache;
         public bool track_usage;
         public bool include_background_logs;
+        public bool include_timings;
+        internal BridgeTimings? Timings { get; set; }
         public string[] args = Array.Empty<string>();
         public BridgeArtifact[] artifacts = Array.Empty<BridgeArtifact>();
 
@@ -30,6 +32,7 @@ namespace Conduit
         public bool? RebuildCache { get => rebuild_cache ? true : null; set => rebuild_cache = value == true; }
         public bool? TrackUsage { get => track_usage ? true : null; set => track_usage = value == true; }
         public bool? IncludeBackgroundLogs { get => include_background_logs ? true : null; set => include_background_logs = value == true; }
+        public bool? IncludeTimings { get => include_timings ? true : null; set => include_timings = value == true; }
         public string[] Args { get => args; set => args = value; }
         public BridgeArtifact[] Artifacts { get => artifacts; set => artifacts = value; }
     }

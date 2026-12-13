@@ -2,6 +2,8 @@ namespace Conduit;
 
 public sealed class ConduitOptions
 {
+    internal TimingWriter? Timings { get; set; }
+
     public TimeSpan? ClientSideTimeout { get; set; }
 
     public string PipeName { get; set; }

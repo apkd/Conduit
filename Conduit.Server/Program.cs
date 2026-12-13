@@ -263,7 +263,14 @@ static void ConfigureCommon(
 
     var hostConfiguration = configuration.Get<ConduitHostConfiguration>() ?? new();
     services.AddSingleton(hostConfiguration);
-    services.AddSingleton(hostConfiguration.ToOptions(clientTimeout));
+    var options = hostConfiguration.ToOptions(clientTimeout);
+    if (hostConfiguration.TimingDirectory is { Length: > 0 } directory)
+        services.AddSingleton(_ => new TimingWriter(directory));
+    services.AddSingleton(provider =>
+    {
+        options.Timings = provider.GetService<TimingWriter>();
+        return options;
+    });
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<RecentProjectStore>();
     services.AddSingleton<UnityProjectRegistry>();

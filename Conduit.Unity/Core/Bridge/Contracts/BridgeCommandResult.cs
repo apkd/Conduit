@@ -15,6 +15,7 @@ namespace Conduit
         public BridgeExceptionInfo? exception;
         public string? diagnostic;
         public BridgeArtifact[] artifacts = Array.Empty<BridgeArtifact>();
+        public double[]? timings;
 
         public string Outcome { get => outcome; set => outcome = value; }
         public string Logs { get => logs; set => logs = value; }
@@ -24,6 +25,7 @@ namespace Conduit
         public BridgeExceptionInfo? Exception { get => exception; set => exception = value; }
         public string? Diagnostic { get => diagnostic; set => diagnostic = value; }
         public BridgeArtifact[] Artifacts { get => artifacts; set => artifacts = value; }
+        public double[]? Timings { get => timings; set => timings = value; }
 
         public static BridgeCommandResult Success(string? value = null)
             => new() { return_value = value };

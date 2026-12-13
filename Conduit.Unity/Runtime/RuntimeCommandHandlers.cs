@@ -53,7 +53,7 @@ namespace Conduit.Runtime
                 command.target,
                 command.display_name,
                 static artifact => artifact.ReadVerified(),
-                ct
+                ct, command.Timings
             );
 
         internal static BridgeCommandResult Detour(BridgeCommand command)

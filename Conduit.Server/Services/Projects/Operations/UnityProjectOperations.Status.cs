@@ -8,6 +8,7 @@ public sealed partial class UnityProjectOperations
 {
     public async Task<string> StatusAsync(string projectPath, CT ct)
     {
+        using var timing = StartTiming(BridgeCommandTypes.Status);
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
         if (PlayerSelector.TryParse(normalizedProjectPath, out var playerSelector))
             return await StatusPlayerAsync(playerSelector, ct);

@@ -34,7 +34,8 @@ public sealed partial class UnityProjectOperations
 
         Task<ToolExecutionResult> Submit(CT token) => queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
             () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping),
-            dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null);
+            dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null,
+            timing: StartTiming(command.CommandType));
 
         string Describe()
         {
@@ -81,6 +82,8 @@ public sealed partial class UnityProjectOperations
         var session = queuedCommand.Session;
         var target = session.ProjectPath;
         var requestId = session.StartCommand(queuedCommand.Command);
+        using var timing = queuedCommand.Timing;
+        timing?.Dispatched(requestId);
         try
         {
             var player = PlayerSelector.TryParse(target, out var selector);
@@ -92,6 +95,7 @@ public sealed partial class UnityProjectOperations
                 string? warning = null;
                 using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation))
                 {
+                    using var prepare = timing?.Measure("prepare");
                     var token = preparation.Token;
                     if (!player && await TryPrepareProjectAsync(target, session, command.CommandType, token) is { } blocked)
                         return blocked;
@@ -100,7 +104,7 @@ public sealed partial class UnityProjectOperations
 
                     if (command.CommandType is BridgeCommandTypes.ExecuteCode or BridgeCommandTypes.Detour)
                     {
-                        var prepared = await CompileCommandAsync(target, command, token);
+                        var prepared = await CompileCommandAsync(target, command, token, timing);
                         if (prepared.Failure is { } failure)
                             return ResolveCompilationFailure(target, failure);
                         command = prepared.Command!;
@@ -157,7 +161,7 @@ public sealed partial class UnityProjectOperations
                 path, requestId, command,
                 UnityToolTimeouts.RefreshAssetDatabaseActivation, UnityToolTimeouts.StatusCommand, timeout,
                 UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, observation?.Token ?? ct,
-                refresh ? queuedCommand.ReportCompilationErrors : null
+                refresh ? queuedCommand.ReportCompilationErrors : null, queuedCommand.Timing
             );
             session.MarkReachable(recovery.Reachable);
             return recovery.Result;
@@ -189,7 +193,8 @@ public sealed partial class UnityProjectOperations
                 path, requestId, command, timeout, monitoredProcessId, ct,
                 BridgeCommandKinds.SupportsCancellation(kind) ? queuedCommand.RequestCancellation : default,
                 waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind) && command.Async != true,
-                admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId
+                admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId,
+                timing: queuedCommand.Timing
             );
             if (response.Handshake is { } handshake)
             {
