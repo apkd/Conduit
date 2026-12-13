@@ -1,5 +1,7 @@
 #nullable enable
 
+using System;
+
 namespace Conduit
 {
     enum EditorIdleOwnership { User, Agent }
@@ -8,11 +10,13 @@ namespace Conduit
     // input ownership survives reloads; elapsed idle time starts fresh after a reload
     sealed class EditorIdleCloseState
     {
+        readonly Func<double?>? readAgentIdleSeconds;
         EditorIdleOwnership ownership;
         double lastActivity;
 
-        internal EditorIdleCloseState(EditorIdleOwnership ownership, double now)
+        internal EditorIdleCloseState(EditorIdleOwnership ownership, double now, Func<double?>? readAgentIdleSeconds = null)
         {
+            this.readAgentIdleSeconds = readAgentIdleSeconds;
             this.ownership = ownership;
             lastActivity = now;
         }
@@ -37,7 +41,16 @@ namespace Conduit
                 return false;
             }
 
-            return minutes > 0d && now - lastActivity >= minutes * 60d;
+            var timeout = minutes * 60d;
+            if (!(timeout > 0 && now - lastActivity >= timeout))
+                return false;
+
+            // only consult the hook at expiry. Credit the time of the activity, not the time we noticed it.
+            if (readAgentIdleSeconds?.Invoke() is not double age || age < 0 || age >= timeout)
+                return true;
+
+            Postpone(now - age);
+            return false;
         }
     }
 }

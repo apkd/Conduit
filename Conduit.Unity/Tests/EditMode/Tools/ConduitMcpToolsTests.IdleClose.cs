@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections;
+using System.IO;
 using Conduit;
 using NUnit.Framework;
 using UnityEditor;
@@ -22,6 +23,77 @@ public sealed partial class ConduitMcpToolsTests
         state.RecordAgentInteraction(1000);
         Assert.That(state.ShouldClose(1029, 0.5, EditorIdleAvailability.Idle), Is.False);
         Assert.That(state.ShouldClose(1030, 0.5, EditorIdleAvailability.Idle), Is.True);
+    }
+
+    [Test]
+    public void IdleClose_UpdatesTheDeadlineFromEachActivityTimeOnlyAtExpiry()
+    {
+        var now = 0d;
+        var lastTouch = 240d;
+        var reads = 0;
+        var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now, () =>
+        {
+            reads++;
+            return now - lastTouch;
+        });
+
+        Assert.That(Due(299), Is.False);
+        Assert.That(reads, Is.Zero);
+        Assert.That(Due(300), Is.False);
+        lastTouch = 480;
+        Assert.That(Due(539), Is.False);
+        Assert.That(reads, Is.EqualTo(1));
+        Assert.That(Due(540), Is.False);
+        Assert.That(Due(779), Is.False);
+        Assert.That(Due(780), Is.True);
+
+        bool Due(double seconds)
+        {
+            now = seconds;
+            return state.ShouldClose(now, 5, EditorIdleAvailability.Idle);
+        }
+    }
+
+    [Test]
+    public void IdleClose_HooksCannotClaimUserSessionsOrOverrideBusyWork()
+    {
+        var state = new EditorIdleCloseState(EditorIdleOwnership.User, 0,
+            () => throw new AssertionException("Activity should be checked only when ready to close."));
+        Assert.That(state.ShouldClose(120, 1, EditorIdleAvailability.Idle), Is.False);
+        Assert.That(state.Ownership, Is.EqualTo(EditorIdleOwnership.User));
+        state.RecordAgentInteraction(120);
+        Assert.That(state.ShouldClose(200, 1, EditorIdleAvailability.Busy), Is.False);
+        Assert.That(state.ShouldClose(259, 1, EditorIdleAvailability.Idle), Is.False);
+    }
+
+    [Test]
+    public void IdleClose_OnlyRecentActivityInThisProjectPostponesClosing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"conduit-idle-{Guid.NewGuid():N}");
+        var marker = ConduitEditorIdleClose.ActivityFile(root);
+        var other = ConduitEditorIdleClose.ActivityFile(Path.Combine(root, "other"));
+        marker.Directory!.Create();
+        try
+        {
+            var state = Session(marker, 0);
+            Assert.That(state.ShouldClose(60, 1, EditorIdleAvailability.Idle), Is.True);
+            // a touch during the final save must be visible to the second check.
+            File.WriteAllText(marker.FullName, "");
+            File.SetLastWriteTimeUtc(marker.FullName, DateTime.UtcNow.AddSeconds(-5));
+            Assert.That(state.ShouldClose(60, 1, EditorIdleAvailability.Idle), Is.False);
+            Assert.That(Session(other, 0).ShouldClose(60, 1, EditorIdleAvailability.Idle), Is.True);
+
+            var reloaded = Session(marker, 100);
+            File.SetLastWriteTimeUtc(marker.FullName, DateTime.UtcNow.AddMinutes(-2));
+            Assert.That(reloaded.ShouldClose(159, 1, EditorIdleAvailability.Idle), Is.False);
+            Assert.That(reloaded.ShouldClose(160, 1, EditorIdleAvailability.Idle), Is.True);
+            File.SetLastWriteTimeUtc(marker.FullName, DateTime.UtcNow.AddMinutes(2));
+            Assert.That(reloaded.ShouldClose(160, 1, EditorIdleAvailability.Idle), Is.True);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+
+        static EditorIdleCloseState Session(FileInfo file, double now)
+            => new(EditorIdleOwnership.Agent, now, () => ConduitEditorIdleClose.ReadAgentIdleSeconds(file));
     }
 
     [Test]

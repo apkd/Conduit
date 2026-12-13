@@ -10,11 +10,13 @@ namespace Conduit
     static class ConduitEditorIdleClose
     {
         const string UserProtectedKey = "Conduit.IdleClose.UserProtected";
+        static readonly string projectPath = Path.GetDirectoryName(Application.dataPath)!;
+        static readonly FileInfo activity = ActivityFile(projectPath);
         static readonly EditorIdleCloseState state = new(
             SessionState.GetBool(UserProtectedKey, true) ? EditorIdleOwnership.User : EditorIdleOwnership.Agent,
-            EditorApplication.timeSinceStartup
+            EditorApplication.timeSinceStartup,
+            () => ReadAgentIdleSeconds(activity)
         );
-        static readonly string projectPath = Path.GetDirectoryName(Application.dataPath)!;
         static IDisposable? inputSubscription;
         static bool initialized;
         static bool closing;
@@ -28,11 +30,13 @@ namespace Conduit
 
             try
             {
+                if (!Application.isBatchMode)
+                    activity.Directory!.Create(); // hooks can touch the file even before the first snippet
                 BridgeIdleCloseMarker.Clear(projectPath);
             }
             catch (Exception exception)
             {
-                ConduitDiagnostics.Warn($"Could not clear the previous idle-close marker: {exception.Message}");
+                ConduitDiagnostics.Warn($"Could not prepare idle-close markers: {exception.Message}");
             }
 
             if (Application.isBatchMode || initialized)
@@ -53,6 +57,22 @@ namespace Conduit
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             if (launchOwnership == EditorIdleOwnership.Agent)
                 RecordAgentInteraction();
+        }
+
+        internal static FileInfo ActivityFile(string project)
+            => new(Path.Combine(project, "Library", "Conduit", "agent-activity"));
+
+        internal static double? ReadAgentIdleSeconds(FileInfo marker)
+        {
+            try
+            {
+                marker.Refresh();
+                return marker.Exists ? (DateTime.UtcNow - marker.LastWriteTimeUtc).TotalSeconds : null;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return null;
+            }
         }
 
         internal static void RecordCommand(BridgeMessage message)
@@ -130,16 +150,16 @@ namespace Conduit
             closing = true; // save callbacks must not start another close attempt
             try
             {
-                if (!ConduitEditorSaveUtility.TrySave())
-                    return;
+                if (ConduitEditorSaveUtility.TrySave())
+                {
+                    // saving can run callbacks or accept another command before shutdown commits
+                    if (!ShouldClose(EditorApplication.timeSinceStartup))
+                        return;
 
-                // saving can run callbacks or accept another command before shutdown commits
-                if (!ShouldClose(EditorApplication.timeSinceStartup))
-                    return;
-
-                BridgeIdleCloseMarker.Write(projectPath);
-                ConduitDiagnostics.Info("Closing Unity after a long idle period. Changes have been saved.");
-                EditorApplication.Exit(0);
+                    BridgeIdleCloseMarker.Write(projectPath);
+                    ConduitDiagnostics.Info("Closing Unity after a long idle period. Changes have been saved.");
+                    EditorApplication.Exit(0);
+                }
             }
             catch (Exception exception)
             {
@@ -155,9 +175,11 @@ namespace Conduit
             }
             finally
             {
-                state.Postpone(EditorApplication.timeSinceStartup);
                 closing = false;
             }
+
+            // back off after a failed save or exit, without overwriting activity noticed during the save.
+            state.Postpone(EditorApplication.timeSinceStartup);
         }
 
         static void OnFocusChanged(bool focused) => state.Postpone(EditorApplication.timeSinceStartup);

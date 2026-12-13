@@ -13,8 +13,8 @@ namespace Conduit
     {
         const string SettingsPath = "Preferences/Conduit";
         const string IdleCloseDescription =
-            "When Unity Editor is idle for a long time without agent interaction, it will be automatically " +
-            "closed to conserve resources. User actions cancel the shutdown. The agent will restart Unity if necessary.";
+            "After an agent uses Unity, Conduit can save and close the idle Editor. Using the Editor yourself cancels the timer. " +
+            "Agent hooks can reset the timer by updating the timestamp of Library/Conduit/agent-activity in this project.";
         const string IncludeBackgroundLogsDescription =
             "Adds a small, lossy summary of Unity logs between tool calls. Messages may be merged or " +
             "discarded. The capture resets on script reload. Development players always keep logs enabled.";
