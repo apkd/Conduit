@@ -19,14 +19,18 @@ namespace Conduit
         internal const int IdleSettleUpdates = 8;
         readonly StringBuilder compilerMessageBuffer = new();
         readonly Func<BridgeCommandResult, Task> complete;
+        readonly Action<int, string, string> reportCompilationErrors;
         PendingOperationState? operation;
         BridgeCommandKind commandKind;
         bool hooksInstalled;
         bool refreshReturned;
         int idleUpdateCount;
 
-        internal AssetImportMonitor(Func<BridgeCommandResult, Task> complete)
-            => this.complete = complete;
+        internal AssetImportMonitor(Func<BridgeCommandResult, Task> complete, Action<int, string, string> reportCompilationErrors)
+        {
+            this.complete = complete;
+            this.reportCompilationErrors = reportCompilationErrors;
+        }
 
         internal void Start(PendingOperationState operation, BridgeCommandKind commandKind)
         {
@@ -225,13 +229,24 @@ namespace Conduit
 
         void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
+            if (AppendCompilerErrors(compilerMessageBuffer, assemblyPath, messages) is { } firstBatch
+                && commandKind == BridgeCommandKind.RefreshAssetDatabase && operation is { ClientID: > 0 } current)
+                reportCompilationErrors(current.ClientID, current.RequestID, firstBatch);
+        }
+
+        internal static string? AppendCompilerErrors(StringBuilder buffer, string assemblyPath, CompilerMessage[] messages)
+        {
+            var first = buffer.Length == 0;
             foreach (var message in messages)
             {
                 if (message.type != CompilerMessageType.Error)
                     continue;
 
-                compilerMessageBuffer.AppendLine($"{assemblyPath}: {message.message} ({message.file}:{message.line})");
+                buffer.AppendLine($"{assemblyPath}: {message.message} ({message.file}:{message.line})");
             }
+
+            // Later assemblies still contribute to the terminal result.
+            return first && buffer.Length > 0 ? buffer.ToString().TrimEnd() : null;
         }
 
         void OnUpdate() => TryFinish(countIdleUpdate: true);

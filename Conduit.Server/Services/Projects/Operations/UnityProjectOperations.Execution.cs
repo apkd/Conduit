@@ -150,12 +150,14 @@ public sealed partial class UnityProjectOperations
         int? monitoredProcessId = null;
         if (BridgeCommandKinds.IsAssetImport(kind))
         {
-            // stop observing when the caller cancels; Unity owns any import already in progress.
-            using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation);
+            // After dispatch a refresh owns the barrier, even if its caller cancels or receives early diagnostics.
+            var refresh = kind == BridgeCommandKind.RefreshAssetDatabase;
+            using var observation = refresh ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation);
             var recovery = await refreshAssetDatabaseRecoveryCoordinator.ExecuteAsync(
                 path, requestId, command,
                 UnityToolTimeouts.RefreshAssetDatabaseActivation, UnityToolTimeouts.StatusCommand, timeout,
-                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, observation.Token
+                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, observation?.Token ?? ct,
+                refresh ? queuedCommand.ReportCompilationErrors : null
             );
             session.MarkReachable(recovery.Reachable);
             return recovery.Result;

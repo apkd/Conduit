@@ -79,6 +79,13 @@ namespace Conduit
                 commandType
             );
 
+        internal static void ReportCompilationErrors(int clientId, string requestId, string diagnostic)
+            => _ = TrySendMessageAsync(
+                clientId,
+                BridgeMessage.CreateCommandProgress(requestId, new() { outcome = ToolOutcome.CompileError, diagnostic = diagnostic }),
+                BridgeCommandTypes.RefreshAssetDatabase
+            );
+
         internal static Task<bool> TrySendResultAsync(
             int clientId,
             string requestId,

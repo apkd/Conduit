@@ -18,7 +18,8 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
         TimeSpan statusTimeout,
         TimeSpan progressWindow,
         TimeSpan reconnectDelay,
-        CancellationToken ct
+        CancellationToken ct,
+        Action<string>? onCompilationErrors = null
     )
     {
         var snapshot = environmentInspector.Inspect(projectPath);
@@ -100,7 +101,7 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
             for (bool resume = false; ; resume = true)
             {
                 var execution = await bridgeClient.ExecuteCommandAsync(projectPath, requestId, command, activationTimeout,
-                    processId, token, admitted: acknowledged, resumeOnly: resume);
+                    processId, token, admitted: acknowledged, resumeOnly: resume, onCompilationErrors: onCompilationErrors);
                 if (execution.Result != null)
                 {
                     if (resume && execution.Result.Outcome == ToolOutcome.Exception)

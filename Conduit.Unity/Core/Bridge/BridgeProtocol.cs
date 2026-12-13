@@ -17,7 +17,8 @@ namespace Conduit
                 BridgeMessageTypes.Command        => JsonUtility.ToJson(new BridgeCommandEnvelope(message)),
                 BridgeMessageTypes.ResumeCommand or BridgeMessageTypes.CancelCommand or BridgeMessageTypes.CommandStarted
                     => JsonUtility.ToJson(new RequestIdEnvelope(message)),
-                BridgeMessageTypes.CommandResult  => JsonUtility.ToJson(new BridgeCommandResultEnvelope(message)),
+                BridgeMessageTypes.CommandProgress or BridgeMessageTypes.CommandResult
+                    => JsonUtility.ToJson(new BridgeCommandResultEnvelope(message)),
                 _                                 => JsonUtility.ToJson(message),
             };
 
@@ -50,6 +51,7 @@ namespace Conduit
                         message.command = null;
                         message.result = null;
                         return message;
+                    case BridgeMessageTypes.CommandProgress:
                     case BridgeMessageTypes.CommandResult:
                         message.project = null;
                         message.command = null;

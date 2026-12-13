@@ -59,6 +59,7 @@ public sealed partial class ConduitMcpToolsTests
             BridgeMessage.CreateCancelCommand("cancel"),
             BridgeMessage.CreateResumeCommand("resume"),
             BridgeMessage.CreateCommandStarted("started"),
+            BridgeMessage.CreateCommandProgress("progress", new() { outcome = ToolOutcome.CompileError }),
             BridgeMessage.CreateCommandResult(
                 "result",
                 BridgeCommandResult.Success("done")

@@ -49,7 +49,8 @@ public sealed partial class UnityBridgeClient
         CancellationToken ct,
         bool waitForCompletion,
         TaskCompletionSource? admitted,
-        bool resumeOnly
+        bool resumeOnly,
+        Action<string>? onCompilationErrors
     )
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -65,7 +66,7 @@ public sealed partial class UnityBridgeClient
         var commandSent = false;
         var cancellationTask = Task.CompletedTask;
         Task<BridgeClientResult?>? processExitTask = null;
-        var pending = connection.RegisterRequest(requestId, commandType);
+        var pending = connection.RegisterRequest(requestId, commandType, onCompilationErrors);
 
         try
         {

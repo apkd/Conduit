@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Conduit;
 using UnityEditor;
+using UnityEditor.Compilation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -21,6 +22,26 @@ using UnityEngine.TestTools;
 
 public sealed partial class ConduitMcpToolsTests
 {
+    [Test]
+    public void RefreshReportsOnlyTheFirstErrorBatchAndRetainsLaterErrorsForCompletion()
+    {
+        var buffer = new System.Text.StringBuilder();
+        var warning = new CompilerMessage { type = CompilerMessageType.Warning, message = "warning" };
+        var error = new CompilerMessage { type = CompilerMessageType.Error, message = "first error", file = "A.cs", line = 3 };
+        var other = new CompilerMessage { type = CompilerMessageType.Error, message = "second error" };
+        var later = new CompilerMessage { type = CompilerMessageType.Error, message = "later assembly" };
+
+        Assert.That(Append(warning), Is.Null);
+        var first = Append(error, warning, other);
+        Assert.That(first, Does.Contain(error.message).And.Contain(other.message).And.Contain(error.file));
+        Assert.That(Append(later), Is.Null);
+        Assert.That(buffer.ToString(), Does.Contain(first).And.Contain(later.message).And.Not.Contain(warning.message));
+        buffer.Clear();
+        Assert.That(Append(later), Does.Contain(later.message).And.Not.Contain(error.message));
+
+        string? Append(params CompilerMessage[] messages) => AssetImportMonitor.AppendCompilerErrors(buffer, "Project", messages);
+    }
+
     [Test]
     public void ReimportAssetsCommand_Parses()
     {

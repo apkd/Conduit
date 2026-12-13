@@ -44,7 +44,7 @@ namespace Conduit
             this.executeSnippet = executeSnippet;
             this.isClientConnected = isClientConnected;
             editorModeTransition = new(CompleteCurrentAsync);
-            assetImportMonitor = new(CompleteCurrentAsync);
+            assetImportMonitor = new(CompleteCurrentAsync, ConduitConnection.ReportCompilationErrors);
             testRunMonitor = new(logCapture, CompleteCurrentAsync, CheckpointTestCompletion);
         }
 

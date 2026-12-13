@@ -103,6 +103,7 @@ public sealed partial class UnityBridgeClientTests
         public int CommandCount => Volatile.Read(ref commandCount);
 
         public Func<JsonNode, BridgeCommandResult?>? ReplyAfterAck { get; set; }
+        public Func<JsonNode, IEnumerable<BridgeMessage>>? ProgressAfterAck { get; set; }
         public Action<JsonObject>? RefreshHello { get; set; }
         public bool WithholdFirstResult { get; set; }
         public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
@@ -350,6 +351,10 @@ public sealed partial class UnityBridgeClientTests
                         }
                         await WritePayloadAsync(output, commandStarted, cts.Token);
                         this.commandStarted.TrySetResult();
+                        if (ProgressAfterAck is { } progress)
+                            foreach (var update in progress(commandJson!))
+                                await WritePayloadAsync(output, JsonSerializer.SerializeToNode(update,
+                                    ConduitJsonContext.Default.BridgeMessage)!.AsObject(), cts.Token);
                         if (holdCommand && currentCommand == 1)
                             await releaseFirstCommand.Task.WaitAsync(cts.Token);
                         if (ReplyAfterAck is { } reply)

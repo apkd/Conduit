@@ -1,10 +1,59 @@
 using Clock = Microsoft.Extensions.Time.Testing.FakeTimeProvider;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Conduit;
 
 [Timeout(15_000)]
 public sealed class ClientOperationWaitsTests
 {
+    [Test]
+    public async Task EarlyErrorsReleaseAttachedWaitersButNotTheProjectQueue(CancellationToken ct)
+    {
+        var clock = new Clock();
+        var waits = new ClientOperationWaits(TimeSpan.FromSeconds(4), clock, ct);
+        var queues = new ProjectCommandQueues(clock);
+        var started = new TaskCompletionSource<QueuedProjectCommand>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var terminal = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var key = new OperationKey("project", BridgeCommandTypes.RefreshAssetDatabase);
+        int created = 0, imports = 0;
+        using var cancel = new CancellationTokenSource();
+
+        var detached = Call(ct);
+        var refresh = await started.Task.WaitAsync(ct);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That((await detached).ReturnValue).IsNotNullOrWhiteSpace();
+        var attached = Call(ct);
+        var concurrent = Call(ct);
+        var cancelled = Call(cancel.Token);
+        cancel.Cancel();
+        await Assert.That(async () => await cancelled).Throws<OperationCanceledException>();
+
+        refresh.ReportCompilationErrors("first batch");
+        var first = await attached;
+        await Assert.That(first.Outcome).IsEqualTo(ToolOutcome.CompileError);
+        await Assert.That(await concurrent).IsSameReferenceAs(first);
+        var corrected = Call(ct);
+        await Assert.That(created).IsEqualTo(1);
+        await Assert.That(corrected.IsCompleted).IsFalse();
+        terminal.SetResult(new() { Outcome = ToolOutcome.CompileError, Diagnostic = "all errors" });
+        await Assert.That((await corrected).Outcome).IsEqualTo(ToolOutcome.Success);
+        await Assert.That(imports).IsEqualTo(2);
+
+        Task<ToolExecutionResult> Call(CancellationToken token) => waits.RunAsync(key,
+            work => queues.EnqueueAsync(key.Project, null, new() { CommandType = key.Tool }, work, CreateQueue),
+            () => "Importing", token, cancelWork: true);
+
+        ProjectCommandQueue CreateQueue()
+        {
+            created++;
+            return new(NullLogger<ProjectCommandQueue>.Instance, (command, _) =>
+            {
+                imports++;
+                return started.TrySetResult(command) ? terminal.Task : Task.FromResult(ToolExecutionResult.Success(""));
+            }, ct);
+        }
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]

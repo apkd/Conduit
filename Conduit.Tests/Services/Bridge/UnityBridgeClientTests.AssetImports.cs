@@ -1,9 +1,82 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace Conduit;
 
 public sealed partial class UnityBridgeClientTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task FirstRefreshErrorsReachMcpBeforeSettlementAndDoNotPoisonTheNextEdit(bool reload, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-refresh-errors-");
+        try
+        {
+            var settings = project.CreateSubdirectory("ProjectSettings");
+            File.WriteAllText(Path.Combine(settings.FullName, "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+            await using var client = await McpClient.CreateAsync(new StdioClientTransport(new()
+            {
+                Command = "dotnet",
+                Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log"),
+                    "--client-side-timeout", "60"],
+                EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project.FullName },
+            }), cancellationToken: ct);
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0, holdCommand: true);
+            string? originalId = null;
+            var firstError = $"Assets/Script.cs(4): error CS0103: {Guid.NewGuid():N}";
+            var imports = 0;
+            var resumes = 0;
+            bridge.ProgressAfterAck = request =>
+            {
+                if ((string?)request["command"]?["command_type"] != BridgeCommandTypes.RefreshAssetDatabase || ++imports != 1)
+                    return [];
+
+                originalId = (string)request["request_id"]!;
+                return
+                [
+                    Error("wrong-request", "unrelated"),
+                    BridgeMessage.CreateCommandProgress(originalId, BridgeCommandResult.Success()),
+                    Error(originalId, "  "),
+                    Error(originalId, firstError),
+                    Error(originalId, "another assembly"),
+                ];
+            };
+            bridge.ReplyAfterAck = request =>
+            {
+                if ((string?)request["request_id"] != originalId)
+                    return BridgeCommandResult.Success("corrected");
+                if ((string?)request["message_type"] == BridgeMessageTypes.ResumeCommand)
+                    resumes++;
+                else if (reload)
+                    return null;
+                return new() { Outcome = ToolOutcome.CompileError, Diagnostic = "terminal diagnostics" };
+            };
+
+            var failure = await Refresh().WaitAsync(TimeSpan.FromSeconds(15), ct);
+            await Assert.That(failure.IsError).IsTrue();
+            await Assert.That(((TextContentBlock)failure.Content.Single()).Text).Contains(firstError);
+            var corrected = Refresh();
+            bridge.ReleaseFirstCommand();
+            var success = await corrected.WaitAsync(TestTimeout, ct);
+            await Assert.That(success.IsError == true).IsFalse();
+            await Assert.That(((TextContentBlock)success.Content.Single()).Text).Contains("corrected");
+            await Assert.That(imports).IsEqualTo(2);
+            await Assert.That(resumes).IsEqualTo(reload ? 1 : 0);
+
+            Task<CallToolResult> Refresh() => client.CallToolAsync(BridgeCommandTypes.RefreshAssetDatabase,
+                new Dictionary<string, object?> { ["projectPath"] = project.FullName }, cancellationToken: ct).AsTask();
+
+            static BridgeMessage Error(string id, string text) => BridgeMessage.CreateCommandProgress(id,
+                new() { Outcome = ToolOutcome.CompileError, Diagnostic = text });
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
     [Test]
     [Arguments(BridgeCommandTypes.ReimportAssets, false)]
     [Arguments(BridgeCommandTypes.ReimportAssets, true)]

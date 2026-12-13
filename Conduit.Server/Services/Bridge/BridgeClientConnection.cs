@@ -42,9 +42,9 @@ sealed class BridgeClientConnection : IAsyncDisposable
     string DescribeRequest(string requestId, string commandType, string phase)
         => $"{phase} for request '{requestId}' ({commandType}) on pid {handshake.EffectiveProcessId}, session {handshake.SessionInstanceId}";
 
-    internal PendingRequest RegisterRequest(string requestId, string commandType)
+    internal PendingRequest RegisterRequest(string requestId, string commandType, Action<string>? onCompilationErrors = null)
     {
-        var pending = new PendingRequest(handshake, commandType);
+        var pending = new PendingRequest(handshake, commandType, onCompilationErrors);
         if (!pendingRequests.TryAdd(requestId, pending))
             throw new InvalidOperationException($"Bridge request '{requestId}' is already pending.");
 
@@ -219,6 +219,12 @@ sealed class BridgeClientConnection : IAsyncDisposable
                     continue;
                 }
 
+                if (message is { MessageType: BridgeMessageTypes.CommandProgress, Result: { } progress })
+                {
+                    pending.ReportProgress(progress);
+                    continue;
+                }
+
                 if (message is not { MessageType: BridgeMessageTypes.CommandResult, Result: not null })
                     continue;
 
@@ -311,7 +317,8 @@ sealed class BridgeClientConnection : IAsyncDisposable
 
     internal sealed class PendingRequest(
         BridgeProjectHandshake handshake,
-        string commandType)
+        string commandType,
+        Action<string>? onCompilationErrors)
     {
         readonly TaskCompletionSource<CommandStartOutcome> started
             = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -331,6 +338,14 @@ sealed class BridgeClientConnection : IAsyncDisposable
         {
             Volatile.Write(ref commandStarted, 1);
             started.TrySetResult(new(null, null));
+        }
+
+        internal void ReportProgress(BridgeCommandResult progress)
+        {
+            if (CommandType == BridgeCommandTypes.RefreshAssetDatabase && Volatile.Read(ref commandStarted) != 0
+                && progress.Outcome == ToolOutcome.CompileError
+                && ConduitText.NormalizeOptionalUserFacingText(progress.Diagnostic) is { } diagnostic)
+                onCompilationErrors?.Invoke(diagnostic);
         }
 
         internal void Complete(BridgeClientResult finalResult)

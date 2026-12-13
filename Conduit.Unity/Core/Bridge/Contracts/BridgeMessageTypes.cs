@@ -9,6 +9,7 @@ namespace Conduit
         public const string ResumeCommand = "resume_command";
         public const string CancelCommand = "cancel_command";
         public const string CommandStarted = "command_started";
+        public const string CommandProgress = "command_progress";
         public const string CommandResult = "command_result";
     }
 }

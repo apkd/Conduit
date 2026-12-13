@@ -18,9 +18,17 @@ sealed class QueuedProjectCommand(
 
     internal void BeginDispatch() => onDispatch?.Invoke();
 
+    // The caller can act on diagnostics now. Only the terminal result releases the project queue.
+    internal void ReportCompilationErrors(string diagnostic)
+        => Completion.TrySetResult(new()
+        {
+            Outcome = ToolOutcome.CompileError,
+            Diagnostic = $"Unity is still finishing the refresh. More compilation errors may follow.\n\n{diagnostic}",
+        });
+
     public void SetResult(ToolExecutionResult result)
     {
         settled?.Invoke();
-        Completion.SetResult(result);
+        Completion.TrySetResult(result);
     }
 }

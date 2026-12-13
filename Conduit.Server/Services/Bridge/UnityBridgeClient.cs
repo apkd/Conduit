@@ -83,7 +83,8 @@ public sealed partial class UnityBridgeClient
         bool waitForCompletion = false,
         TaskCompletionSource? admitted = null,
         bool resumeOnly = false,
-        string? expectedSessionId = null
+        string? expectedSessionId = null,
+        Action<string>? onCompilationErrors = null
     )
     {
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
@@ -151,7 +152,7 @@ public sealed partial class UnityBridgeClient
 
         Task<BridgeClientResult> ExecuteAsync(BridgeClientConnection peer, BridgeProjectHandshake identity)
             => WaitForCommandResultAsync(peer, identity, requestId, command.CommandType, timeout, command,
-                commandCancellation, ct, waitForCompletion, admitted, resumeOnly);
+                commandCancellation, ct, waitForCompletion, admitted, resumeOnly, onCompilationErrors);
 
         async Task<(BridgeClientConnection? Connection, BridgeClientResult Result)> ConnectAsync()
         {
