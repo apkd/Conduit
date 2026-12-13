@@ -125,10 +125,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
 
             if (compile.AssemblyBytes is null)
             {
-                var errors = SnippetCompilationEngine.FormatDiagnostics(
-                    compile.Diagnostics,
-                    DiagnosticSeverity.Error
-                );
+                var errors = compile.Errors!;
                 if (inferredNamespaces.Count > 0)
                     errors = $"Retried with inferred namespaces: {string.Join(", ", inferredNamespaces)}.\n{errors}";
 

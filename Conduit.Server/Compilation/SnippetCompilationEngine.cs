@@ -32,9 +32,10 @@ static class SnippetCompilationEngine
             debugCompilationOptions
         );
         int retries = 0;
+        Output output;
         while (true)
         {
-            var output = Emit(compilation, ct);
+            output = Emit(compilation, ct);
             if (output.AssemblyBytes is not null)
                 return output;
 
@@ -43,7 +44,7 @@ static class SnippetCompilationEngine
             else
             {
                 if (retries == 2)
-                    return output;
+                    break;
                 var inferred = SnippetNamespaceInference.InferNamespaces(
                     output.Diagnostics,
                     references,
@@ -51,7 +52,7 @@ static class SnippetCompilationEngine
                     namespaceCache
                 );
                 if (inferred.Count == 0)
-                    return output;
+                    break;
                 inferredNamespaces.AddRange(inferred);
                 retries++;
             }
@@ -60,6 +61,15 @@ static class SnippetCompilationEngine
             compilation = compilation.ReplaceSyntaxTree(tree, nextTree);
             tree = nextTree;
         }
+
+        return output with
+        {
+            Errors = FormatDiagnostics(
+                output.Diagnostics,
+                DiagnosticSeverity.Error,
+                new SnippetDiagnosticHints(compilation, ct).Format
+            ),
+        };
 
         SyntaxTree Parse() => CSharpSyntaxTree.ParseText(
             SnippetSourceBuilder.BuildSource(
@@ -158,17 +168,19 @@ static class SnippetCompilationEngine
 
     internal static string FormatDiagnostics(
         IEnumerable<Diagnostic> diagnostics,
-        DiagnosticSeverity severity) =>
+        DiagnosticSeverity severity,
+        Func<Diagnostic, string>? format = null) =>
         string.Join(
             "\n",
             diagnostics
                 .Where(value => value.Severity == severity)
                 .OrderBy(static value => value.Location.SourceSpan.Start)
-                .Select(static value => value.ToString())
+                .Select(format ?? (static value => value.ToString()))
         );
 
     internal readonly record struct Output(
         IEnumerable<Diagnostic> Diagnostics,
         byte[]? AssemblyBytes,
-        byte[]? PdbBytes);
+        byte[]? PdbBytes,
+        string? Errors = null);
 }
