@@ -9,7 +9,9 @@ namespace Conduit;
 static class SnippetCompilationEngine
 {
     static readonly CSharpParseOptions parseOptions = new(LanguageVersion.Preview);
-    static readonly CSharpCompilationOptions debugCompilationOptions = CreateCompilationOptions(OptimizationLevel.Debug);
+    // a one-tree snippet spends more on worker scheduling than it saves in parallel binding
+    static readonly CSharpCompilationOptions debugCompilationOptions = CreateCompilationOptions(OptimizationLevel.Debug)
+        .WithConcurrentBuild(false);
     static readonly CSharpCompilationOptions releaseCompilationOptions = CreateCompilationOptions(OptimizationLevel.Release);
     static readonly EmitOptions emitOptions = new(debugInformationFormat: DebugInformationFormat.PortablePdb);
 
