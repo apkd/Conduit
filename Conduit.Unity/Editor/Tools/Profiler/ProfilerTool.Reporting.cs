@@ -12,11 +12,8 @@ namespace Conduit
         static double ReadColumn(HierarchyFrameDataView hierarchy, int itemId, int column)
             => hierarchy.GetItemColumnDataAsDouble(itemId, column);
 
-        static List<FrameStats> TopFrames(List<FrameStats> frames, Func<FrameStats, double> selector)
-        {
-            frames.Sort((left, right) => selector(right).CompareTo(selector(left)));
-            return frames;
-        }
+        static void SortFrames(List<FrameStats> frames, Func<FrameStats, double> selector)
+            => frames.Sort((left, right) => selector(right).CompareTo(selector(left)));
 
         static bool ShouldIncludeOverviewSample(SampleRow sample, string mode)
         {
@@ -42,7 +39,7 @@ namespace Conduit
 
         static bool IsOverviewContainerSample(SampleRow sample)
         {
-            var name = sample.Name.Trim();
+            var name = sample.Path.Name.Trim();
             if (string.Equals(name, "EditorLoop", StringComparison.Ordinal)
                 || string.Equals(name, "PlayerLoop", StringComparison.Ordinal)
                 || string.Equals(name, "Main Thread", StringComparison.Ordinal)

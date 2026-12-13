@@ -56,7 +56,7 @@ namespace Conduit
             internal List<SampleCall> Calls(HierarchyRow row)
             {
                 var result = new List<SampleCall>();
-                foreach (var source in row.Sources)
+                foreach (var source in row.Sources!)
                     result.Add(Call(Frame, source.Thread, source.Sample));
                 return result;
             }

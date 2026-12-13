@@ -18,9 +18,14 @@ namespace Conduit
             // also catches captures loaded or cleared through Unity's own profiler window.
             ProfilerDriver.profileLoaded += InvalidateReferences;
             ProfilerDriver.profileCleared += InvalidateReferences;
+            ProfilerDriver.NewProfilerFrameRecorded += (_, _) => historyChanged = true;
         }
 
-        static void InvalidateReferences() => captureId = Guid.NewGuid().ToString("N")[..12];
+        static void InvalidateReferences()
+        {
+            captureId = Guid.NewGuid().ToString("N")[..12];
+            analysis = null;
+        }
 
         internal readonly struct SampleReference
         {
@@ -73,16 +78,12 @@ namespace Conduit
 
         static (string Path, uint Identity) ResolveReferencedIdentity(SampleReference reference)
         {
-            if (!TryBuildBrowseHierarchy(reference.Frame, reference.Thread, "total_ms", out var root,
-                    out _, out _, out _, out var diagnostic, includeSamples: false))
+            if (!TryReadOverview(reference.Frame, reference.Thread, out var rows, out var diagnostic))
                 throw new InvalidOperationException(diagnostic);
-            using var pooledRows = ConduitPool.GetPooledList<HierarchyRow>(out var rows);
-            Flatten(root, rows);
-            AssignPublicIds(rows);
-            var selected = ResolveRoot(root, rows, reference.Key, new List<string>());
-            if (selected == null)
-                throw new InvalidOperationException("The referenced sample is no longer available.");
-            return (BuildDisplayPath(selected), selected.IdentityHash);
+            foreach (var row in rows)
+                if (row.PublicId == reference.Key)
+                    return (row.Path.FullName, row.Path.Identity);
+            throw new InvalidOperationException("The referenced sample is no longer available.");
         }
 
         static void AppendFrameIdentity(StringBuilder builder, int frame, string thread)

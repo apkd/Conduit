@@ -92,6 +92,7 @@ namespace Conduit
                     threshold = value;
                 }
                 var frames = ResolveFrameRange(frameRange, out var warnings, out var firstFrameOrdinal);
+                BeginAnalysis();
                 if (frames.Count == 0)
                     return BridgeCommandResult.Success("No profiler frames available. Use profiler_record action=capture first.");
 
@@ -102,11 +103,8 @@ namespace Conduit
                 long sampleCount = 0;
                 for (var frameOffset = 0; frameOffset < frames.Count; ++frameOffset)
                 {
-                    var stats = ReadFrameStats(
-                        frames[frameOffset],
-                        firstFrameOrdinal + frameOffset,
-                        threadLabels
-                    );
+                    var stats = ReadFrameStats(frames[frameOffset], threadLabels);
+                    stats.FrameOrdinal = firstFrameOrdinal + frameOffset;
                     frameStats.Add(stats);
                     sampleCount += stats.SampleCount;
                 }
@@ -142,6 +140,7 @@ namespace Conduit
                 var limit = options.GetInt("limit", 50, 1, MaxBrowseLimit);
                 var onlyNonTrivial = options.GetBool("only_non_trivial", true);
 
+                BeginAnalysis();
                 var hasReference = TryParseReference(rootSelector, out var reference);
                 var warnings = new List<string>();
                 var frame = hasReference ? reference.Frame : ResolveSingleFrame(frameSelector, out warnings);
@@ -155,22 +154,11 @@ namespace Conduit
                 if (frame < 0)
                     return BridgeCommandResult.Success("No profiler frames available. Use profiler_record action=capture first.");
 
-                if (!TryBuildBrowseHierarchy(
-                        frame,
-                        threadSelector,
-                        sort,
-                        out var root,
-                        out var frameTimeMs,
-                        out var aggregateWorkerCount,
-                        out var threadSummary,
-                        out var threadDiagnostic
-                    ))
+                if (!TryReadBrowseTree(frame, threadSelector, out var rows,
+                        out var frameTimeMs, out var aggregateWorkerCount, out var threadSummary, out var threadDiagnostic))
                     return Failure("Unable to browse profiler hierarchy.", threadDiagnostic, null);
 
-                using var pooledRows = ConduitPool.GetPooledList<HierarchyRow>(out var rows);
-                Flatten(root, rows);
-                AssignPublicIds(rows);
-                var selectedRoot = ResolveRoot(root, rows, rootSelector, warnings);
+                var selectedRoot = ResolveRoot(rows[0], rows, rootSelector, warnings);
                 if (selectedRoot == null)
                     return Failure("Unable to browse profiler hierarchy.", $"Root '{rootSelector}' was not found.", null);
 
@@ -199,6 +187,7 @@ namespace Conduit
                 var printed = 0;
                 var rowComparison = GetRowComparison(sort);
                 using var pooledPendingRows = ConduitPool.GetPooledList<HierarchyRow>(out var pendingRows);
+                using var pooledChildren = ConduitPool.GetPooledList<HierarchyRow>(out var children);
                 pendingRows.Add(selectedRoot);
                 while (pendingRows.Count > 0)
                 {
@@ -218,11 +207,14 @@ namespace Conduit
                         FormatReference(frameToken, frame, threadSelector, 'h', row.PublicId!));
                     printed++;
 
-                    if (aggregateWorkerCount > 0)
-                        row.Children.Sort(rowComparison);
-                    for (var index = row.Children.Count - 1; index >= 0; --index)
-                        if (visibleRows.Contains(row.Children[index]))
-                            pendingRows.Add(row.Children[index]);
+                    // presentation order must not change row identities or the next query's sort.
+                    children.Clear();
+                    foreach (var child in row.Children)
+                        if (visibleRows.Contains(child))
+                            children.Add(child);
+                    children.Sort(rowComparison);
+                    for (var index = children.Count - 1; index >= 0; --index)
+                        pendingRows.Add(children[index]);
                 }
 
                 if (!string.IsNullOrWhiteSpace(rootSelector))
@@ -325,7 +317,9 @@ namespace Conduit
 
         struct SampleRow
         {
-            internal string Name;
+            internal SamplePath Path;
+            internal int Occurrence;
+            internal string PublicId => FormatPublicId(Path.Identity, Occurrence);
             internal int ChildCount;
             internal double TotalMs;
             internal double SelfMs;
@@ -349,7 +343,7 @@ namespace Conduit
             internal double MaxTotalMs;
             internal List<HierarchyRow> Children { get; } = new();
             internal Dictionary<string, HierarchyRow>? MergedChildren;
-            internal List<(int Thread, int Sample)> Sources { get; } = new();
+            internal List<(int Thread, int Sample)>? Sources;
         }
 
     }

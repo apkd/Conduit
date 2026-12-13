@@ -65,44 +65,39 @@ namespace Conduit
             if (!IsThreadSelector(thread))
                 throw new ArgumentException($"Invalid thread '{thread}'. Use main, render, all_workers, or worker<N>.");
 
-            var samples = new Dictionary<(string Path, uint Identity), RangeSample>();
+            var samples = new Dictionary<SamplePath, RangeSample>();
+            var byName = selector.Length > 0 && !selectedIdentity.HasValue && selector.IndexOf('/') < 0;
             var available = 0;
             foreach (var frame in frames)
             {
-                if (!TryBuildBrowseHierarchy(frame.FrameIndex, thread, "total_ms", out var root,
-                        out var frameMs, out _, out _, out _, includeSamples: false))
+                if (!TryReadOverview(frame.FrameIndex, thread, out var rows, out _))
                     continue;
                 available++;
-                using var pooledRows = ConduitPool.GetPooledList<HierarchyRow>(out var rows);
-                Flatten(root, rows);
-                AssignPublicIds(rows);
-                foreach (var row in rows)
+                foreach (ref readonly var sample in rows.AsSpan())
                 {
-                    var path = BuildDisplayPath(row);
-                    if (selectedIdentity.HasValue
-                        ? (path, row.IdentityHash) != selectedIdentity.Value
-                        : !string.IsNullOrEmpty(selector) && !MatchesSample(row, path, selector))
-                        continue;
-                    var sample = new SampleRow
+                    var path = sample.Path;
+                    if (selector.Length == 0)
                     {
-                        Name = row.Name, TotalMs = row.TotalMs, SelfMs = row.SelfMs,
-                        GcBytes = row.GcBytes, ChildCount = row.Children.Count, FrameTimeMs = frameMs,
-                    };
-                    if (string.IsNullOrEmpty(selector) && (ReferenceEquals(row, root) || IsOverviewContainerSample(sample)))
-                        continue;
-                    if (!samples.TryGetValue((path, row.IdentityHash), out var entry))
-                    {
-                        entry = new() { Path = path };
-                        samples.Add((path, row.IdentityHash), entry);
+                        if (path.Parent == null || IsOverviewContainerSample(sample))
+                            continue;
                     }
-                    var value = mode == "gc_kb" ? row.GcBytes / 1024 : row.TotalMs;
+                    else if (selectedIdentity is { } identity
+                        ? path.Identity != identity.Identity || path.FullName != identity.Path
+                        : !path.Matches(selector, byName))
+                        continue;
+                    if (!samples.TryGetValue(path, out var entry))
+                    {
+                        entry = new() { Path = path.FullName };
+                        samples.Add(path, entry);
+                    }
+                    var value = mode == "gc_kb" ? sample.GcBytes / 1024 : sample.TotalMs;
                     if (entry.Distribution.Values.Count == 0 || value > entry.Distribution.Max)
                     {
                         entry.WorstFrame = frame.FrameOrdinal;
                         entry.WorstUnityFrame = frame.FrameIndex;
-                        entry.Reference = row.PublicId!;
+                        entry.Reference = sample.PublicId;
                     }
-                    entry.Distribution.Add(value, row.TotalMs, thresholdMs);
+                    entry.Distribution.Add(value, sample.TotalMs, thresholdMs);
                     entry.Interesting |= !string.IsNullOrEmpty(selector) || ShouldIncludeOverviewSample(sample, mode);
                     entry.Rank = Math.Max(entry.Rank, GetOverviewScore(sample, mode));
                 }
@@ -153,7 +148,13 @@ namespace Conduit
             {
                 builder.AppendLine();
                 builder.AppendLine(mode == "gc_kb" ? "Worst frames by GC:" : "Worst frames by CPU:");
-                AppendFrameTable(builder, TopFrames(frames, stats => mode == "gc_kb" ? stats.GcBytes : stats.CpuMs));
+                // only the frame table needs aggregate GC. CPU ranking needs it for the winners alone.
+                if (mode == "gc_kb")
+                    ReadFrameGc(frames, frames.Count);
+                SortFrames(frames, stats => mode == "gc_kb" ? stats.GcBytes : stats.CpuMs);
+                if (mode != "gc_kb")
+                    ReadFrameGc(frames, Math.Min(OverviewRowLimit, frames.Count));
+                AppendFrameTable(builder, frames);
             }
             AppendWarnings(builder, warnings);
         }
@@ -164,19 +165,24 @@ namespace Conduit
                || string.Equals(path, selector, StringComparison.OrdinalIgnoreCase)
                || string.Equals(ProfilerValueFormatter.FormatSamplePath(path), selector, StringComparison.OrdinalIgnoreCase);
 
-        static FrameStats ReadFrameStats(
-            int frameIndex,
-            int frameOrdinal,
-            HashSet<string> threadLabels)
+        static FrameStats ReadFrameStats(int frame, HashSet<string> threadLabels)
         {
-            var stats = new FrameStats { FrameIndex = frameIndex, FrameOrdinal = frameOrdinal };
-            for (var threadIndex = 0; ; threadIndex++)
+            if (analysis != null && analysis.Frames.TryGetValue(frame, out var cached))
             {
-                using var raw = ProfilerDriver.GetRawFrameDataView(frameIndex, threadIndex);
+                foreach (var thread in cached.Threads)
+                    AddLabel(thread);
+                return cached.Stats;
+            }
+
+            var stats = new FrameStats { FrameIndex = frame };
+            using var pooledThreads = ConduitPool.GetPooledList<ProfilerThreadInfo>(out var threads);
+            long bytes = 256;
+            for (var index = 0; ; index++)
+            {
+                using var raw = ProfilerDriver.GetRawFrameDataView(frame, index);
                 if (!raw.valid)
                     break;
-
-                if (threadIndex == 0)
+                if (index == 0)
                 {
                     stats.CpuMs = raw.frameTimeMs;
                     stats.GpuMs = raw.frameGpuTimeMs;
@@ -184,12 +190,61 @@ namespace Conduit
                 }
 
                 stats.SampleCount += raw.sampleCount;
-                stats.GcBytes += ReadGcAllocBytes(raw);
-                if (ProfilerThreadLabels.ClassifyThread(raw.threadName, raw.threadGroupName) is { } label)
-                    threadLabels.Add(label);
+                var thread = DescribeThread(raw);
+                threads.Add(thread);
+                AddLabel(thread);
+                bytes += 96L + 2L * (thread.Name.Length + thread.GroupName.Length);
             }
 
+            if (analysis != null && analysis.Reserve(bytes))
+                analysis.Frames.Add(frame, (stats, threads.ToArray()));
             return stats;
+
+            void AddLabel(ProfilerThreadInfo thread)
+            {
+                if (ProfilerThreadLabels.ClassifyThread(thread.Name, thread.GroupName) is { } label)
+                    threadLabels.Add(label);
+            }
+        }
+
+        static ProfilerThreadInfo DescribeThread(RawFrameDataView raw)
+            => new(raw.threadIndex, raw.threadName ?? $"Thread {raw.threadIndex.ToString(CultureInfo.InvariantCulture)}",
+                raw.threadGroupName ?? string.Empty);
+
+        static bool TryReadThread(int frame, int index, out ProfilerThreadInfo thread)
+        {
+            if (analysis != null && analysis.Frames.TryGetValue(frame, out var cached))
+            {
+                thread = index < cached.Threads.Length ? cached.Threads[index] : default;
+                return index < cached.Threads.Length;
+            }
+            using var raw = ProfilerDriver.GetRawFrameDataView(frame, index);
+            thread = raw.valid ? DescribeThread(raw) : default;
+            return raw.valid;
+        }
+
+        static void ReadFrameGc(List<FrameStats> frames, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var stats = frames[i];
+                var frame = stats.FrameIndex;
+                if (analysis == null || !analysis.FrameGc.TryGetValue(frame, out var bytes))
+                {
+                    bytes = 0;
+                    for (var index = 0; ; index++)
+                    {
+                        using var raw = ProfilerDriver.GetRawFrameDataView(frame, index);
+                        if (!raw.valid)
+                            break;
+                        bytes += ReadGcAllocBytes(raw);
+                    }
+                    if (analysis != null && analysis.Reserve(64))
+                        analysis.FrameGc.Add(frame, bytes);
+                }
+                stats.GcBytes = bytes;
+                frames[i] = stats;
+            }
         }
 
         static (double CpuMs, double GpuMs, double Fps) ReadFrameTiming(int frameIndex)

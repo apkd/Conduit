@@ -193,18 +193,9 @@ namespace Conduit
             }
 
             var hasThreads = false;
-            for (var threadIndex = 0; ; ++threadIndex)
+            for (var threadIndex = 0; TryReadThread(frameIndex, threadIndex, out var candidate); ++threadIndex)
             {
-                using var raw = ProfilerDriver.GetRawFrameDataView(frameIndex, threadIndex);
-                if (!raw.valid)
-                    break;
-
                 hasThreads = true;
-                var candidate = new ProfilerThreadInfo(
-                    threadIndex,
-                    raw.threadName ?? $"Thread {threadIndex.ToString(CultureInfo.InvariantCulture)}",
-                    raw.threadGroupName ?? string.Empty
-                );
                 if (matchIndex && threadIndex == requestedThreadIndex
                     || matchMain && ProfilerThreadLabels.IsMainThread(candidate)
                     || matchRender && ProfilerThreadLabels.IsRenderThread(candidate)

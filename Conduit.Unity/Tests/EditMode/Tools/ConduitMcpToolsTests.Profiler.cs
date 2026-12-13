@@ -358,6 +358,8 @@ public sealed partial class ConduitMcpToolsTests
     {
         var markerName = $"Conduit.ProfilerTest.{Guid.NewGuid():N}";
         var marker = new Unity.Profiling.ProfilerMarker(markerName);
+        var nestedName = $"{markerName}.Child";
+        var nested = new Unity.Profiling.ProfilerMarker(nestedName);
         EditorApplication.update += RecordSamples;
         try
         {
@@ -374,7 +376,15 @@ public sealed partial class ConduitMcpToolsTests
 
         var overview = ProfilerTool.Overview(new[] { $"root={markerName}", "threshold_ms=0" });
         var row = Reference(RequireText(overview), 'h');
+        var child = RequireText(ProfilerTool.Overview(new[] { $"root={nestedName}", "mode=gc_kb", "threshold_ms=100000" }));
+        Assert.That(child, Does.Contain(nestedName));
+        Assert.That(Reference(child, 'h'), Is.Not.EqualTo(row));
+        Assert.That(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}", "threshold_ms=0" })),
+            Is.EqualTo(overview.return_value));
         var selected = Browse(row);
+        Assert.That(Reference(selected, 'h'), Is.EqualTo(row));
+        Assert.That(Browse(row, "calls"), Does.Contain(markerName));
+        Assert.That(Browse(row), Is.EqualTo(selected));
         var calls = Browse(Reference(selected, 'c'), "start_ms");
         var invocations = System.Text.RegularExpressions.Regex.Matches(calls, @"p:[^\s:]+:\d+:t\d+:s\d+")
             .Cast<System.Text.RegularExpressions.Match>()
@@ -398,6 +408,11 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(loaded.outcome, Is.EqualTo(ToolOutcome.Success), loaded.diagnostic);
             Assert.That(ProfilerTool.Browse(new[] { $"root={row}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
             Assert.That(ProfilerTool.Browse(new[] { $"root={invocations[0]}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
+            var reloaded = Reference(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}" })), 'h');
+            Assert.That(Browse(reloaded), Does.Contain(markerName));
+            UnityEditorInternal.ProfilerDriver.ClearAllFrames();
+            Assert.That(ProfilerTool.Browse(new[] { $"root={reloaded}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
+            Assert.That(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}" })), Does.Not.Contain(markerName));
         }
         finally
         {
@@ -409,6 +424,7 @@ public sealed partial class ConduitMcpToolsTests
             // repeated markers exercise the hierarchy-to-raw mapping after the hierarchy view is disposed.
             for (var index = 0; index < 2; index++)
                 using (marker.Auto())
+                using (nested.Auto())
                     System.Threading.Thread.SpinWait(1000);
         }
 

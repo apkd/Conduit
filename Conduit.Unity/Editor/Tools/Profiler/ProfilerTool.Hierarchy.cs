@@ -10,51 +10,24 @@ namespace Conduit
 {
     static partial class ProfilerTool
     {
-        static bool TryBuildBrowseHierarchy(
-            int frameIndex,
-            string threadSelector,
-            string sort,
-            out HierarchyRow root,
-            out float frameTimeMs,
-            out int aggregateWorkerCount,
-            out string threadSummary,
-            out string diagnostic,
-            bool includeSamples = true
-        )
+        static HierarchyFrameDataView? OpenThreadHierarchy(int frame, string selector, out string diagnostic)
         {
-            if (string.Equals(threadSelector, "all_workers", StringComparison.OrdinalIgnoreCase))
-                return TryBuildWorkerHierarchy(frameIndex, sort, out root, out frameTimeMs, out aggregateWorkerCount, out threadSummary, out diagnostic, includeSamples);
+            if (!TryResolveThread(frame, selector, out var thread, out diagnostic))
+                return null;
 
-            root = null!;
-            frameTimeMs = 0;
-            aggregateWorkerCount = 0;
-            threadSummary = string.Empty;
-            if (!TryResolveThread(frameIndex, threadSelector, out var thread, out diagnostic))
-                return false;
+            var hierarchy = ProfilerDriver.GetHierarchyFrameDataView(
+                frame, thread.Index, HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
+                HierarchyFrameDataView.columnDontSort, false);
+            if (hierarchy.valid)
+                return hierarchy;
 
-            using var hierarchy = ProfilerDriver.GetHierarchyFrameDataView(
-                frameIndex,
-                thread.Index,
-                HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
-                HierarchyFrameDataView.columnDontSort,
-                false
-            );
-
-            if (!hierarchy.valid)
-            {
-                diagnostic = $"No hierarchy data is available for frame {frameIndex} thread {thread.Index}.";
-                return false;
-            }
-
-            root = BuildHierarchy(hierarchy, sort, includeSamples);
-            frameTimeMs = hierarchy.frameTimeMs;
-            diagnostic = string.Empty;
-            return true;
+            hierarchy.Dispose();
+            diagnostic = $"No hierarchy data is available for frame {frame} thread {thread.Index}.";
+            return null;
         }
 
         static bool TryBuildWorkerHierarchy(
             int frameIndex,
-            string sort,
             out HierarchyRow root,
             out float frameTimeMs,
             out int aggregateWorkerCount,
@@ -68,21 +41,8 @@ namespace Conduit
             aggregateWorkerCount = 0;
             threadSummary = string.Empty;
             using var pooledLabels = ConduitPool.GetPooledList<string>(out var labels);
-            for (var threadIndex = 0; ; ++threadIndex)
+            for (var threadIndex = 0; TryReadThread(frameIndex, threadIndex, out var thread); ++threadIndex)
             {
-                ProfilerThreadInfo thread;
-                using (var raw = ProfilerDriver.GetRawFrameDataView(frameIndex, threadIndex))
-                {
-                    if (!raw.valid)
-                        break;
-
-                    thread = new(
-                        threadIndex,
-                        raw.threadName ?? $"Thread {threadIndex.ToString(CultureInfo.InvariantCulture)}",
-                        raw.threadGroupName ?? string.Empty
-                    );
-                }
-
                 if (!ProfilerThreadLabels.TryParseJobWorkerIndex(thread, out var workerIndex))
                     continue;
 
@@ -100,7 +60,7 @@ namespace Conduit
                 if (labels.Count == 0)
                     frameTimeMs = hierarchy.frameTimeMs;
 
-                MergeWorkerHierarchy(root, BuildHierarchy(hierarchy, sort, includeSamples));
+                MergeWorkerHierarchy(root, BuildHierarchy(hierarchy, includeSamples));
                 labels.Add(ProfilerThreadLabels.FormatWorkerLabel(workerIndex));
             }
 
@@ -111,9 +71,10 @@ namespace Conduit
             }
 
             aggregateWorkerCount = labels.Count;
-            threadSummary =
-                $"Threads: {ProfilerThreadLabels.FormatThreadLabels(labels)}\n" +
-                $"Aggregation: {labels.Count.ToString(CultureInfo.InvariantCulture)} Job Worker threads; total/self/GC/calls are summed, mean/min/max use workers containing each path.";
+            if (includeSamples)
+                threadSummary =
+                    $"Threads: {ProfilerThreadLabels.FormatThreadLabels(labels)}\n" +
+                    $"Aggregation: {labels.Count.ToString(CultureInfo.InvariantCulture)} Job Worker threads; total/self/GC/calls are summed, mean/min/max use workers containing each path.";
             diagnostic = string.Empty;
             return true;
         }
@@ -172,108 +133,67 @@ namespace Conduit
             target.SelfMs += source.SelfMs;
             target.GcBytes += source.GcBytes;
             target.Calls += source.Calls;
-            target.Sources.AddRange(source.Sources);
+            if (source.Sources != null)
+                (target.Sources ??= new()).AddRange(source.Sources);
         }
 
-        static HierarchyRow BuildHierarchy(HierarchyFrameDataView hierarchy, string sort, bool includeSamples)
-            => BuildHierarchyRow(
-                hierarchy,
-                hierarchy.GetRootItemID(),
-                parent: null,
-                depth: 0,
-                identityHash: 0,
-                GetRowComparison(sort),
-                knownName: null,
-                includeSamples
-            );
-
-        static HierarchyRow BuildHierarchyRow(
-            HierarchyFrameDataView hierarchy,
-            int itemId,
-            HierarchyRow? parent,
-            int depth,
-            uint identityHash,
-            Comparison<HierarchyRow> rowComparison,
-            string? knownName,
-            bool includeSamples
-        )
-        {
-            var name = knownName ?? hierarchy.GetItemName(itemId) ?? "<unnamed>";
-            if (parent == null)
-                identityHash = AppendIdentitySegment(
-                    2166136261,
-                    NormalizeIdentitySegment(name),
-                    1,
-                    includeSeparator: false
-                );
-
-            var row = new HierarchyRow
+        static HierarchyRow BuildHierarchy(HierarchyFrameDataView hierarchy, bool includeSamples)
+            => ReadHierarchy<HierarchyRow>(hierarchy, (parent, name, identity, item, childCount) =>
             {
-                Parent = parent,
-                Name = name,
-                Depth = depth,
-                IdentityHash = identityHash,
-                TotalMs = ReadColumn(hierarchy, itemId, HierarchyFrameDataView.columnTotalTime),
-                SelfMs = ReadColumn(hierarchy, itemId, HierarchyFrameDataView.columnSelfTime),
-                GcBytes = ReadColumn(hierarchy, itemId, HierarchyFrameDataView.columnGcMemory),
-                Calls = ReadColumn(hierarchy, itemId, HierarchyFrameDataView.columnCalls),
-            };
-            if (includeSamples)
-            {
-                // hierarchy item IDs belong to this view; only raw sample indices survive its disposal.
-                using var pooledSamples = ConduitPool.GetPooledList<int>(out var samples);
-                hierarchy.GetItemRawFrameDataViewIndices(itemId, samples);
-                foreach (var sample in samples)
-                    row.Sources.Add((hierarchy.threadIndex, sample));
-            }
-
-            using var pooledChildren = ConduitPool.GetPooledList<int>(out var children);
-            hierarchy.GetItemChildren(itemId, children);
-            if (children.Count > 0)
-            {
-                using var pooledOccurrences = ConduitPool.GetPooledDictionary<string, int>(out var occurrences);
-                foreach (var childId in children)
+                var row = new HierarchyRow
                 {
-                    var childName = hierarchy.GetItemName(childId) ?? "<unnamed>";
+                    Parent = parent, Name = name, Depth = parent == null ? 0 : parent.Depth + 1,
+                    IdentityHash = identity,
+                    TotalMs = ReadColumn(hierarchy, item, HierarchyFrameDataView.columnTotalTime),
+                    SelfMs = ReadColumn(hierarchy, item, HierarchyFrameDataView.columnSelfTime),
+                    GcBytes = ReadColumn(hierarchy, item, HierarchyFrameDataView.columnGcMemory),
+                    Calls = ReadColumn(hierarchy, item, HierarchyFrameDataView.columnCalls),
+                };
+                row.Children.Capacity = childCount;
+                parent?.Children.Add(row);
+                if (includeSamples)
+                {
+                    // item IDs belong to this view; only raw sample indices survive its disposal.
+                    using var pooledSamples = ConduitPool.GetPooledList<int>(out var samples);
+                    hierarchy.GetItemRawFrameDataViewIndices(item, samples);
+                    row.Sources = new(samples.Count);
+                    foreach (var sample in samples)
+                        row.Sources.Add((hierarchy.threadIndex, sample));
+                }
+                return row;
+            });
+
+        // use the same native traversal and identity order for compact measurements and detailed trees.
+        static T ReadHierarchy<T>(HierarchyFrameDataView hierarchy, Func<T?, string, uint, int, int, T> visit)
+            where T : class
+        {
+            var root = hierarchy.GetRootItemID();
+            var name = hierarchy.GetItemName(root) ?? "<unnamed>";
+            return Read(root, null, name, AppendIdentitySegment(2166136261, NormalizeIdentitySegment(name), 1, false));
+
+            T Read(int item, T? parent, string itemName, uint identity)
+            {
+                using var pooledChildren = ConduitPool.GetPooledList<int>(out var children);
+                hierarchy.GetItemChildren(item, children);
+                var row = visit(parent, itemName, identity, item, children.Count);
+                if (children.Count == 0)
+                    return row;
+
+                using var pooledOccurrences = ConduitPool.GetPooledDictionary<string, int>(out var occurrences);
+                foreach (var child in children)
+                {
+                    var childName = hierarchy.GetItemName(child) ?? "<unnamed>";
                     var segment = NormalizeIdentitySegment(childName);
                     occurrences.TryGetValue(segment, out var occurrence);
                     occurrences[segment] = ++occurrence;
-
-                    row.Children.Add(
-                        BuildHierarchyRow(
-                            hierarchy,
-                            childId,
-                            row,
-                            depth + 1,
-                            AppendIdentitySegment(
-                                row.IdentityHash,
-                                segment,
-                                occurrence,
-                                includeSeparator: true
-                            ),
-                            rowComparison,
-                            childName,
-                            includeSamples
-                        )
-                    );
+                    Read(child, row, childName, AppendIdentitySegment(identity, segment, occurrence, true));
                 }
-            }
-
-            row.Children.Sort(rowComparison);
-            return row;
-        }
-
-        static void AssignPublicIds(IReadOnlyList<HierarchyRow> rows)
-        {
-            using var pooledUsed = ConduitPool.GetPooledDictionary<string, int>(out var used);
-            foreach (var row in rows)
-            {
-                var baseId = StableId(row.IdentityHash);
-                used.TryGetValue(baseId, out var count);
-                used[baseId] = ++count;
-                row.PublicId = count == 1 ? baseId : $"{baseId}-{count.ToString(CultureInfo.InvariantCulture)}";
+                return row;
             }
         }
+
+        static string FormatPublicId(uint identity, int occurrence)
+            => occurrence == 1 ? StableId(identity) : $"{StableId(identity)}-{occurrence.ToString(CultureInfo.InvariantCulture)}";
 
         static HierarchyRow? ResolveRoot(
             HierarchyRow root,

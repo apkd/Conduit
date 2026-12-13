@@ -70,7 +70,7 @@ namespace Conduit
             => ShouldIncludeOverviewSample(
                 new()
                 {
-                    Name = name,
+                    Path = new(null, name, 0),
                     TotalMs = totalMs,
                     SelfMs = selfMs,
                     GcBytes = gcBytes,
