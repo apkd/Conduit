@@ -34,6 +34,17 @@ public sealed partial class ConduitMcpEndToEndTests
         return dictionary;
     }
 
+    // the server learns preference changes from a hello on the bridge connection.
+    // a bridge response queued behind that hello orders the change before the next compile.
+    async Task SetPreserveSnippetsAsync(bool preserve)
+    {
+        ConduitSnippetStorage.PreserveSnippets = preserve;
+        AssertSuccessful(await client.CallToolAsync(
+            BridgeCommandTypes.Reflect,
+            Args(("projectPath", projectPath), ("mode", "classes"), ("type", nameof(ConduitMcpEndToEndTests)))
+        ));
+    }
+
     static void AssertSuccessful(McpToolCallResult result, params string[] expectedSubstrings)
     {
         Assert.That(result.IsError, Is.False, result.Text);

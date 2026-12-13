@@ -227,7 +227,7 @@ public sealed partial class ConduitMcpEndToEndTests
         var storageRoot = Path.Combine(editorProjectPath, "Library", "Conduit");
         try
         {
-            ConduitSnippetStorage.PreserveSnippets = true;
+            await SetPreserveSnippetsAsync(true);
             var marker = Guid.NewGuid().ToString("N");
             var result = await client.CallToolAsync(
                 BridgeCommandTypes.ExecuteCode,
@@ -252,13 +252,9 @@ public sealed partial class ConduitMcpEndToEndTests
         }
         finally
         {
-            if (hadPreference)
-                ConduitSnippetStorage.PreserveSnippets = previousPreference;
-            else
-            {
-                ConduitSnippetStorage.PreserveSnippets = false;
+            await SetPreserveSnippetsAsync(hadPreference && previousPreference);
+            if (!hadPreference)
                 EditorPrefs.DeleteKey(ConduitSnippetStorage.PreservePreferenceKey);
-            }
 
             if (snippetFileName is not null)
                 foreach (var extension in new[] { ".cs", ".dll", ".pdb" })
