@@ -21,12 +21,6 @@ namespace Conduit
             BurstOutputKind.OptimizedLlvmIr => "Optimized LLVM IR",
             _                               => "Assembly",
         };
-        internal string CodeFence => OutputKind switch
-        {
-            BurstOutputKind.Cil             => "cil",
-            BurstOutputKind.OptimizedLlvmIr => "llvm",
-            _                               => "asm",
-        };
         internal string FileExtension => OutputKind switch
         {
             BurstOutputKind.Cil             => ".il",

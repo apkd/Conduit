@@ -7,28 +7,11 @@ namespace Conduit
 {
     static class BurstSymbolFormatter
     {
-        static readonly Regex tempLabel = new(@"^\s*\.Ltmp\d+:\s*(?:[#;].*)?$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         static readonly Regex sourceLocation = new(@"^(?<prefix>\s*[#;]\s+)(?<file>.+?)\((?<line>\d+),\s*\d+\)(?<rest>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         static readonly Regex assemblyQualifier = new(@",\s*[^,\]\)>]+,\s*Version=[0-9.]+,\s*Culture=[^,\]\)>\s]+,\s*PublicKeyToken=(?:null|[0-9a-fA-F]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         static readonly Regex fromAssemblyQualifier = new(@"\s+from\s+[^,\]\)>]+,\s*Version=[0-9.]+,\s*Culture=[^,\]\)>\s]+,\s*PublicKeyToken=(?:null|[0-9a-fA-F]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         static readonly Regex hashSuffix = new(@"(?<=[A-Za-z0-9_])_[0-9a-fA-F]{32}(?=\b)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         static readonly Regex guidId = new(@"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        internal static bool IsTemporarySuffixLine(string line, out bool isLabel)
-        {
-            isLabel = tempLabel.IsMatch(line);
-            if (isLabel)
-                return true;
-
-            var text = line.Trim();
-            return text.Length == 0
-                   || text.StartsWith("#", StringComparison.Ordinal)
-                   || text.StartsWith("//", StringComparison.Ordinal)
-                   || text.StartsWith(";", StringComparison.Ordinal)
-                   || text.StartsWith(".", StringComparison.Ordinal) && text.IndexOf(':') < 0;
-        }
-
-        internal static bool IsTemporaryLabel(string line) => tempLabel.IsMatch(line);
 
         internal static string CleanLine(string line)
         {
@@ -56,7 +39,7 @@ namespace Conduit
             return LimitGuidIds(line);
         }
 
-        static string NormalizeSourceLocation(string line)
+        internal static string NormalizeSourceLocation(string line)
         {
             var trimmed = line.AsSpan().TrimStart();
             if (trimmed.Length == 0
@@ -161,7 +144,7 @@ namespace Conduit
             return symbol;
         }
 
-        static string RemoveBurstLabelSuffix(string symbol)
+        internal static string RemoveBurstLabelSuffix(string symbol)
         {
             var fromIndex = symbol.LastIndexOf(" from ", StringComparison.Ordinal);
             if (fromIndex < 0)

@@ -32,4 +32,5 @@ namespace Conduit;
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(double?))]
 [JsonSerializable(typeof(float))]
+[JsonSerializable(typeof(int?))]
 partial class ConduitJsonContext : JsonSerializerContext { }

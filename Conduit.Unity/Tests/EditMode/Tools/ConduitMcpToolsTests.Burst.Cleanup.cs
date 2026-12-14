@@ -33,46 +33,6 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void ViewBurstAsmCleanup_StripsOnlyTrailingTemporaryDirectiveBlocks()
-    {
-        var input = string.Join("\n",
-            "mov eax, ecx",
-            "ret",
-            "    .size BurstMethod, .-BurstMethod",
-            ".Ltmp99:",
-            "    .quad 1",
-            ".Ltmp100:",
-            "    .asciz \"debug\"");
-
-        var result = BurstOutputFormatter.StripTrailingTemporaryLabelBlocks(input);
-
-        Assert.That(result, Is.EqualTo(string.Join("\n",
-            "mov eax, ecx",
-            "ret",
-            "    .size BurstMethod, .-BurstMethod")));
-    }
-
-    [Test]
-    public void ViewBurstAsmCleanup_PreservesMiddleAndInstructionTemporaryLabels()
-    {
-        var middleLabel = string.Join("\n",
-            "mov eax, ecx",
-            ".Ltmp99:",
-            "add eax, 1",
-            "ret");
-        var instructionSuffix = string.Join("\n",
-            "mov eax, ecx",
-            ".Ltmp100:",
-            "ret");
-
-        Assert.That(BurstOutputFormatter.StripTrailingTemporaryLabelBlocks(middleLabel), Is.EqualTo(middleLabel));
-        Assert.That(
-            BurstOutputFormatter.StripTrailingTemporaryLabelBlocks(instructionSuffix),
-            Is.EqualTo(instructionSuffix)
-        );
-    }
-
-    [Test]
     public void ViewBurstAsmCleanup_JoinsSplitSourceFileDirectives()
     {
         var input = string.Join("\n",
@@ -131,7 +91,7 @@ public sealed partial class ConduitMcpToolsTests
             "        jmp               \"" + jumpSymbol + "\"",
             "        lea               rcx, [rip + \"" + stringReferenceSymbol + "\"+2]");
 
-        var result = BurstOutputFormatter.CleanDisassembly(input);
+        var result = string.Join("\n", input.Split('\n').Select(l => BurstSymbolFormatter.CleanLine(l.Trim())));
 
         Assert.That(result, Is.EqualTo(string.Join("\n",
             "# BurstString.cs:797                while (digPos < 0)",
@@ -152,72 +112,7 @@ public sealed partial class ConduitMcpToolsTests
             ""
         );
 
-        var output = BurstOutputFormatter.BuildOutput(target, "ret");
-
-        Assert.That(output, Is.EqualTo(
-            "# Summary\n\n" +
-            "**Function:** `GenerateInteriorMesh(NativeArray<ShadowMeshVertex>&, NativeArray<int>&, ShadowEdge&, int&)`\n\n" +
-            "- Instructions: 1\n" +
-            "- Control flow: 1 return\n" +
-            "- Natural loops: 0\n" +
-            "- Calls: direct 0, indirect 0\n" +
-            "- Top instructions: ret=1\n\n" +
-            "# Asm\n\n" +
-            "```asm\nret\n```"));
-    }
-
-    [Test]
-    public void ViewBurstAsmOutput_FormatsCilAsRawCompilerOutput()
-    {
-        var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
-        Assert.That(ViewBurstAsmTool.TryParseOutputTarget("cil", out var outputTarget), Is.True);
-
-        var output = BurstOutputFormatter.BuildRawOutput(target, ".method Execute", outputTarget);
-
-        Assert.That(output, Is.EqualTo(
-            "**Function:** `Execute()`\n\n" +
-            "## CIL\n\n" +
-            "```cil\n.method Execute\n```"));
-        Assert.That(output, Does.Not.Contain("# Summary"));
-        Assert.That(output, Does.Not.Contain("Compilation"));
-    }
-
-    [Test]
-    public void ViewBurstAsmOutput_FormatsOptimizedLlvmIrWithCompilerRemarks()
-    {
-        var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
-        Assert.That(ViewBurstAsmTool.TryParseOutputTarget("llvmir", out var outputTarget), Is.True);
-        const string remarks =
-            "--- !Passed\n" +
-            "Remark Type: Passed\n" +
-            "Pass: inline\n" +
-            "Function: Example.Execute\n" +
-            "Message: inlined entry work\n" +
-            "--- !Analysis\n" +
-            "Remark Type: Analysis\n" +
-            "Pass: loop-vectorize\n" +
-            "Function: Example.Helper\n" +
-            "Message: /src/Example.cs:12:0: loop not vectorized";
-        var context = BurstCompilationParser.ParseCompilationContext(
-            "--target=Auto\n--opt-level=2\n--float-mode=Default",
-            "llvmir"
-        );
-
-        var output = BurstOutputFormatter.BuildRawOutput(
-            target,
-            "define void @Execute() { ret void }",
-            outputTarget,
-            context,
-            remarks
-        );
-
-        Assert.That(output, Does.Contain(
-            "**Compilation:** target `Compiler default` · `Balanced` · floats `Strict/Standard`"));
-        Assert.That(output, Does.Contain("- `Passed` · `inline` — inlined entry work"));
-        Assert.That(output, Does.Not.Contain("function `Example.Execute`"));
-        Assert.That(output, Does.Contain(
-            "- `Analysis` · `loop-vectorize` · function `Helper` · `Example.cs:12` — loop not vectorized"));
-        Assert.That(output, Does.Contain("## Optimized LLVM IR\n\n```llvm\ndefine void @Execute()"));
-        Assert.That(output, Does.Not.Contain("# Summary"));
+        var output = BurstDetails(target, "ret");
+        Assert.That(output, Does.Contain("GenerateInteriorMesh(NativeArray<ShadowMeshVertex>&, NativeArray<int>&, ShadowEdge&, int&)"));
     }
 }

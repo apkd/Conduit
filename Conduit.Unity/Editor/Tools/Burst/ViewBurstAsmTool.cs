@@ -12,11 +12,16 @@ namespace Conduit
     {
         static readonly Regex splitSourceFileDirective = new(@"^(?<prefix>\s*\.file\s+\d+\s+)""(?<directory>[^""]*)""\s+""(?<file>[^""]+)""(?<rest>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
-        internal static BridgeCommandResult ViewBurstAsm(string targetName, string cpu = "x86")
+        internal static BridgeCommandResult ViewBurstAsm(string targetName, string[]? args = null)
         {
 #if MODULE_BURST
             try
             {
+                var query = new BurstQuery(args);
+                if (targetName.StartsWith("b:", StringComparison.Ordinal))
+                    return BridgeCommandResult.Success(BurstListing.Browse(targetName, query));
+
+                var cpu = query.Cpu;
                 if (!TryParseOutputTarget(cpu, out var outputTarget))
                     return BridgeCommandResult.Error($"Unknown Burst output target '{cpu}'. Expected x86, wasm32, armv8, armv9, cil, or llvmir.");
 
@@ -27,7 +32,7 @@ namespace Conduit
                 var match = BurstTargetMatcher.MatchTarget(targetName, targets);
                 return match.Kind switch
                 {
-                    BurstAsmTargetMatchKind.Matched   => Compile(targets[match.SelectedIndex], outputTarget),
+                    BurstAsmTargetMatchKind.Matched   => Compile(targets[match.SelectedIndex], outputTarget, query),
                     BurstAsmTargetMatchKind.Ambiguous => BurstTargetMatcher.Ambiguous(targetName, targets, match),
                     _                                 => BurstTargetMatcher.NoMatch(targetName, targets, match),
                 };
@@ -40,7 +45,7 @@ namespace Conduit
             }
 #else
             _ = targetName;
-            _ = cpu;
+            _ = args;
             return BridgeCommandResult.Error("Burst is not installed or not available in this Unity project. Install com.unity.burst to use view_burst_asm.");
 #endif
         }
@@ -95,47 +100,34 @@ namespace Conduit
             );
         }
 
-        static BridgeCommandResult Compile(BurstTarget target, BurstOutputTarget outputTarget)
+        static BridgeCommandResult Compile(BurstTarget target, BurstOutputTarget outputTarget, BurstQuery query)
         {
             DirtyBurstAssemblyCache();
-            var options = BuildOptions(target, outputTarget);
-            var rawOutput = GetInspectorDisassembly(target.Method!, options.Output);
-            if (BurstOutputFormatter.IsBurstError(rawOutput))
-                return BridgeCommandResult.Error(rawOutput.Trim());
+            var (rawDump, rawListing, rawRemarks, context) = RequestDump(
+                GetDefaultOptions(target),
+                outputTarget,
+                options => GetInspectorDisassembly(target.Method!, options)
+            );
+            var listing = NormalizeInspectorOutput(rawListing);
+            if (BurstOutputFormatter.IsBurstError(listing))
+                return BridgeCommandResult.Error(listing.Trim());
 
-            if (string.IsNullOrWhiteSpace(rawOutput))
+            if (string.IsNullOrWhiteSpace(listing))
                 return BridgeCommandResult.Error(
                     BurstOutputFormatter.BuildEmptyOutputDiagnostic(target, outputTarget.DisplayName)
                 );
 
-            if (outputTarget.OutputKind != BurstOutputKind.Assembly)
-            {
-                var rawStats = new BurstAsmStats { Context = options.Context };
-                if (outputTarget.OutputKind == BurstOutputKind.OptimizedLlvmIr)
-                    ReadOptimizationRemarks(target, options.OptimizationRemarks, rawStats);
-
-                return BurstOutputFormatter.CompleteRawOutput(target, rawOutput.Trim(), outputTarget, rawStats);
-            }
-
-            var disassembly = BurstOutputFormatter.StripTrailingTemporaryLabelBlocks(
-                BurstOutputFormatter.CleanDisassembly(
-                    RenderEnhancedDisassembly(rawOutput, outputTarget.AsmKind).TrimStart('\n')
-                )
-            );
-
-            if (string.IsNullOrWhiteSpace(disassembly))
+            // Preserve the original symbols until references and source evidence have been indexed.
+            if (outputTarget.OutputKind == BurstOutputKind.Assembly)
+                listing = RenderEnhancedDisassembly(listing, outputTarget.AsmKind);
+            if (string.IsNullOrWhiteSpace(listing))
                 return BridgeCommandResult.Error(BurstOutputFormatter.BuildEmptyDisassemblyDiagnostic(target));
 
-            var stats = BurstAssemblyAnalyzer.Analyze(target, disassembly, options.Context.Cpu);
-            stats.Context = options.Context;
-            ReadOptimizationRemarks(target, options.OptimizationRemarks, stats);
-
-            return BurstOutputFormatter.CompleteOutput(target, disassembly, stats);
+            var result = new BurstListing(target, outputTarget, context, listing.Trim('\r', '\n'), rawDump, rawRemarks);
+            return BridgeCommandResult.Success(result.Publish(query));
         }
 
-        static (string Output, string OptimizationRemarks, BurstCompilationContext Context) BuildOptions(
-            BurstTarget target,
-            BurstOutputTarget outputTarget)
+        static string GetDefaultOptions(BurstTarget target)
         {
             var options = target.Options!;
             ApplyInspectorOptionOverrides(options);
@@ -155,55 +147,14 @@ namespace Conduit
             if (tryGetOptions.Invoke(options, args) is not true)
                 throw new InvalidOperationException($"Burst compiler options were not available for '{target.DisplayName}'.");
 
-            var defaultOptions = (string?)args[1] ?? string.Empty;
-            var output = BuildInspectorOptions(
-                defaultOptions,
-                outputTarget.CompilerTarget,
-                outputTarget.DebugLevel,
-                outputTarget.Dump
-            );
-            return new(
-                output,
-                BuildInspectorOptions(defaultOptions, outputTarget.CompilerTarget, "1", "IRPassAnalysis"),
-                BurstCompilationParser.ParseCompilationContext(output, outputTarget.Name)
-            );
+            return (string?)args[1] ?? string.Empty;
         }
 
-        static void ReadOptimizationRemarks(BurstTarget target, string options, BurstAsmStats stats)
-        {
-            // remarks use a separate Burst dump and may be unsupported even when the requested output succeeds.
-            var rawRemarks = GetInspectorDisassembly(target.Method!, options);
-            stats.RemarksError = BurstOutputFormatter.IsBurstError(rawRemarks)
-                ? BurstOutputFormatter.FirstLine(BurstOutputFormatter.SimplifyBurstDiagnostic(rawRemarks))
-                : string.Empty;
-            if (stats.RemarksError.Length == 0)
-                BurstCompilationParser.ParseOptimizationRemarks(rawRemarks, stats.OptimizationRemarks);
-        }
-
-        static string GetInspectorDisassembly(MethodInfo method, string options)
-        {
-            try
-            {
-                var result = (string?)Type.GetType("Unity.Burst.LowLevel.BurstCompilerService, UnityEngine.CoreModule", true)!
-                    .GetMethod("GetDisassembly", BindingFlags.Static | BindingFlags.Public)!
-                    .Invoke(null, new object[] { method, options })
-                    ?? string.Empty;
-
-                if (result.IndexOf('\t') >= 0)
-                    result = result.Replace("\t", "        ");
-
-                if (!result.Contains("Burst timings"))
-                    return result;
-
-                var index = result.IndexOf("While compiling", StringComparison.Ordinal);
-                return index > 0 ? result[index..] : result;
-            }
-            catch (Exception exception)
-            {
-                return "Failed to compile:\n"
-                       + BridgeExceptionFormatter.UnwrapTargetInvocationException(exception);
-            }
-        }
+        static string GetInspectorDisassembly(MethodInfo method, string options) =>
+            (string?)Type.GetType("Unity.Burst.LowLevel.BurstCompilerService, UnityEngine.CoreModule", true)!
+                .GetMethod("GetDisassembly", BindingFlags.Static | BindingFlags.Public)!
+                .Invoke(null, new object[] { method, options })
+            ?? string.Empty;
 
         static void DirtyBurstAssemblyCache()
         {
@@ -242,6 +193,104 @@ namespace Conduit
                    ?? disassembly;
         }
 #endif
+
+        internal static (string RawDump, string RawListing, string RawRemarks, BurstCompilationContext Context) RequestDump(
+            string defaultOptions,
+            BurstOutputTarget target,
+            Func<string, string> getDisassembly)
+        {
+            var output = BuildInspectorOptions(defaultOptions, target.CompilerTarget, target.DebugLevel, target.Dump);
+            var context = BurstCompilationParser.ParseCompilationContext(output, target.Name);
+            if (target.OutputKind == BurstOutputKind.Cil)
+            {
+                var cil = Read(output);
+                return (cil, cil, string.Empty, context);
+            }
+
+            var dump = Read(output + ",IRPassAnalysis");
+            if (TrySplitDump(dump, target, out var listing, out var remarks))
+                return (dump, listing, remarks, context);
+
+            // Older Burst versions may reject combined flags or omit the requested listing.
+            listing = Read(output);
+            if (string.IsNullOrWhiteSpace(listing) || BurstOutputFormatter.IsBurstError(listing))
+                return (listing, listing, string.Empty, context);
+
+            remarks = Read(BuildInspectorOptions(defaultOptions, target.CompilerTarget, "1", "IRPassAnalysis"));
+            return (remarks + listing, listing, remarks, context);
+
+            string Read(string options)
+            {
+                try
+                {
+                    return getDisassembly(options);
+                }
+                catch (Exception exception)
+                {
+                    return "Failed to compile: " + BridgeExceptionFormatter.UnwrapTargetInvocationException(exception);
+                }
+            }
+        }
+
+        static bool TrySplitDump(string dump, BurstOutputTarget target, out string listing, out string remarks)
+        {
+            listing = dump;
+            remarks = string.Empty;
+            var readingRemarks = false;
+            for (int start = 0, end; start < dump.Length; start = end + 1)
+            {
+                end = dump.IndexOf('\n', start);
+                if (end < 0)
+                    end = dump.Length;
+                var line = dump.AsSpan(start, end - start).Trim();
+                if (!readingRemarks)
+                {
+                    if (line.IsEmpty || line.StartsWith("---", StringComparison.Ordinal))
+                        continue;
+                    if (line.StartsWith("Failed to compile:", StringComparison.Ordinal)
+                        || line.StartsWith("Invalid value ", StringComparison.Ordinal))
+                        return !dump.Contains($"Invalid value `{target.Dump},IRPassAnalysis` for option `dump=`", StringComparison.Ordinal);
+
+                    // A listing without any optimization remarks is normal.
+                    if (!line.StartsWith("Remark Type:", StringComparison.Ordinal))
+                        return true;
+                    readingRemarks = true;
+                }
+
+                // There is no closing separator. Match the directive, not text inside a remark.
+                if (target.OutputKind == BurstOutputKind.Assembly
+                        ? line.SequenceEqual(".text".AsSpan())
+                        : line.StartsWith("; ModuleID = ", StringComparison.Ordinal))
+                {
+                    listing = dump[start..];
+                    remarks = dump[..start];
+                    return true;
+                }
+            }
+
+            return dump.Contains("Failed to compile:", StringComparison.Ordinal)
+                   || BurstOutputFormatter.IsBurstDiagnostic(dump);
+        }
+
+        internal static void ReadOptimizationRemarks(string rawRemarks, BurstAsmStats stats)
+        {
+            var remarks = NormalizeInspectorOutput(rawRemarks);
+            if (BurstOutputFormatter.IsBurstError(remarks))
+                stats.RemarksError = BurstOutputFormatter.FirstLine(BurstOutputFormatter.SimplifyBurstDiagnostic(remarks));
+            else
+                BurstCompilationParser.ParseOptimizationRemarks(remarks, stats.OptimizationRemarks);
+        }
+
+        static string NormalizeInspectorOutput(string raw)
+        {
+            if (raw.Contains("Burst timings"))
+            {
+                var start = raw.IndexOf("While compiling", StringComparison.Ordinal);
+                if (start > 0)
+                    raw = raw[start..];
+            }
+            return raw.IndexOf('\t') < 0 ? raw : raw.Replace("\t", "        ");
+        }
 
         // Burst's renderer expects one quoted path and otherwise mistakes the directory for the filename.
         internal static string NormalizeSourceFileDirectives(string disassembly) =>

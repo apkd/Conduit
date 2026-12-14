@@ -7,8 +7,6 @@ namespace Conduit
 {
     static class BurstLoopReportFormatter
     {
-        const int MaxLoopRows = 16;
-
         internal static void AppendSummary(StringBuilder builder, BurstAsmStats stats)
         {
             if (stats.LoopAnalysisDiagnostic.Length > 0)
@@ -31,66 +29,42 @@ namespace Conduit
             );
         }
 
-        internal static void AppendDetails(StringBuilder builder, BurstAsmStats stats)
+        internal static string Describe(BurstLoopStats loop)
         {
-            if (!stats.LoopAnalysisCompleted || stats.Loops.Count == 0)
-                return;
+            using var pooled = ConduitPool.GetStringBuilder(out var builder);
+            builder.Append($"`{loop.Header}`");
+            if (loop.Source.Length > 0)
+                builder.Append($" @ `{loop.Source}`");
+            builder.Append($": {loop.ExclusiveInstructionCount} instr");
+            if (loop.NestedInstructionCount > 0)
+                builder.Append($" + {loop.NestedInstructionCount} nested");
 
-            using var pooledRows = ConduitPool.GetPooledList<(BurstLoopStats Loop, int Indent)>(out var rows);
-            foreach (var loop in stats.Loops)
-                if (loop.Parent == null)
-                    Visit(loop, 0);
+            builder.Append(" (");
+            var appendedDetail = false;
+            Add(loop.LoadCount, "loads");
+            Add(loop.StoreCount, "stores");
+            Add(loop.PackedComputeCount, "packed compute");
+            Add(loop.BranchCount, "branches");
+            Add(loop.DirectCallCount, "direct calls");
+            Add(loop.IndirectCallCount, "indirect calls");
+            if (appendedDetail)
+                builder.Append("; ");
+            builder.Append($"exits {loop.ExitCount}");
+            if (loop.BackedgeCount > 1)
+                builder.Append($"; backedges {loop.BackedgeCount}");
+            return builder.Append(')').ToString();
 
-            builder.Append("\n# Loops\n\n");
-            var count = Math.Min(rows.Count, MaxLoopRows);
-            for (var index = 0; index < count; ++index)
+            void Add(int value, string name)
             {
-                var (loop, indent) = rows[index];
-                builder.Append(' ', indent * 2);
-                builder.Append($"- `L{loop.Id}` `{loop.Header}`");
-                if (loop.Source.Length > 0)
-                    builder.Append($" @ `{loop.Source}`");
-                builder.Append($": {loop.ExclusiveInstructionCount} instr");
-                if (loop.NestedInstructionCount > 0)
-                    builder.Append($" + {loop.NestedInstructionCount} nested");
+                if (value <= 0)
+                    return;
 
-                builder.Append(" (");
-                var appendedDetail = false;
-                Add(loop.LoadCount, "loads");
-                Add(loop.StoreCount, "stores");
-                Add(loop.PackedComputeCount, "packed compute");
-                Add(loop.BranchCount, "branches");
-                Add(loop.DirectCallCount, "direct calls");
-                Add(loop.IndirectCallCount, "indirect calls");
                 if (appendedDetail)
-                    builder.Append("; ");
-                builder.Append($"exits {loop.ExitCount}");
-                if (loop.BackedgeCount > 1)
-                    builder.Append($"; backedges {loop.BackedgeCount}");
-                builder.Append(")\n");
-
-                void Add(int value, string name)
-                {
-                    if (value <= 0)
-                        return;
-
-                    if (appendedDetail)
-                        builder.Append(", ");
-                    builder.Append(name)
-                        .Append(' ')
-                        .Append(value);
-                    appendedDetail = true;
-                }
-            }
-
-            if (rows.Count > count)
-                builder.Append($"- {rows.Count - count} more loops omitted.\n");
-
-            void Visit(BurstLoopStats loop, int indent)
-            {
-                rows.Add((loop, indent));
-                foreach (var child in loop.Children)
-                    Visit(child, indent + 1);
+                    builder.Append(", ");
+                builder.Append(name)
+                    .Append(' ')
+                    .Append(value);
+                appendedDetail = true;
             }
         }
     }

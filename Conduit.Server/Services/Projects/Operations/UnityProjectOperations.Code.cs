@@ -1,3 +1,4 @@
+using System.Globalization;
 using CT = System.Threading.CancellationToken;
 
 namespace Conduit;
@@ -49,10 +50,23 @@ public sealed partial class UnityProjectOperations
             ? ToolExecutionResult.NotConnected(target, diagnostic)
             : failure;
 
-    public Task<ToolExecutionResult> ViewBurstAsmAsync(string projectPath, string target, string cpu, CT ct)
+    public Task<ToolExecutionResult> ViewBurstAsmAsync(
+        string projectPath, string target, string? cpu, string? view, string? find, bool regex, int? limit, CT ct)
         => EnqueueAsync(
             projectPath: projectPath,
-            command: new() { CommandType = BridgeCommandTypes.ViewBurstAsm, Target = target, Args = [cpu] },
+            command: new()
+            {
+                CommandType = BridgeCommandTypes.ViewBurstAsm,
+                Target = target,
+                Args =
+                [
+                    cpu ?? string.Empty,
+                    view ?? string.Empty,
+                    find ?? string.Empty,
+                    regex ? "true" : "false",
+                    limit?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                ],
+            },
             ct: ct
         );
 

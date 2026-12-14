@@ -15,32 +15,15 @@ namespace Conduit
             return FormatStats(stats, function);
         }
 
-        internal static string FormatRawReport(BurstTarget target, BurstOutputTarget outputTarget, BurstAsmStats stats)
-        {
-            var function = BurstSymbolFormatter.CleanDisplayName(target.DisplayName);
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.Append($"**Function:** `{function}`");
-            if (outputTarget.OutputKind == BurstOutputKind.OptimizedLlvmIr)
-            {
-                builder.Append("\n\n");
-                AppendCompilation(builder, stats.Context, false);
-                BurstOptimizationReportFormatter.AppendRemarks(builder, stats, function);
-            }
-
-            return builder.ToTrimmedString();
-        }
-
         static string ReportFunction(BurstTarget target, BurstAsmStats stats) =>
-            stats.EntryForwarders.Count > 0 ? stats.EntryForwarders[0]
-            : stats.AnalyzedFunction.Length > 0 ? stats.AnalyzedFunction
+            stats.AnalyzedFunction.Length > 0 ? stats.AnalyzedFunction
             : BurstSymbolFormatter.CleanDisplayName(target.DisplayName);
 
         static string FormatStats(BurstAsmStats stats, string function)
         {
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.Append("# Summary\n\n");
             builder.Append($"**Function:** `{function}`\n\n");
-            AppendCompilation(builder, stats.Context, true);
+            AppendCompilation(builder, stats.Context);
             builder.Append($"- Instructions: {stats.InstructionCount}\n");
             AppendControlFlow(builder, stats);
             BurstLoopReportFormatter.AppendSummary(builder, stats);
@@ -51,25 +34,21 @@ namespace Conduit
             BurstMemoryReportFormatter.AppendNotableOpcodes(builder, stats);
 
             BurstOptimizationReportFormatter.AppendMnemonicHistogram(builder, stats);
-            BurstLoopReportFormatter.AppendDetails(builder, stats);
-            BurstOptimizationReportFormatter.AppendSourceAttribution(builder, stats);
+            if (stats.MappedInstructionCount > 0)
+                builder.AppendLine($"- Coverage: {stats.MappedInstructionCount}/{stats.InstructionCount} instructions mapped; {stats.UnmappedInstructionCount} unmapped/compiler-generated");
             BurstOptimizationReportFormatter.AppendNotes(builder, stats);
-            BurstOptimizationReportFormatter.AppendRemarks(builder, stats, function);
             return builder.ToTrimmedString();
         }
 
         static void AppendCompilation(
             StringBuilder builder,
-            BurstCompilationContext context,
-            bool includeArchitecture)
+            BurstCompilationContext context)
         {
             if (context.IsEmpty)
                 return;
 
             builder.Append("**Compilation:** ");
-            builder.Append(includeArchitecture
-                ? $"`{context.Cpu}/{context.CompilerTarget}` · "
-                : "target `Compiler default` · ");
+            builder.Append($"`{context.Cpu}/{context.CompilerTarget}` · ");
             builder.Append($"`{context.Optimization}` · ");
             builder.Append($"floats `{context.FloatMode}/{context.FloatPrecision}` · ");
             builder.Append($"safety checks `{context.SafetyChecks}`\n\n");
@@ -86,7 +65,7 @@ namespace Conduit
                 {
                     if (index > 0)
                         builder.Append(", ");
-                    builder.Append($"`{stats.DirectCallTargets[index]}`");
+                    builder.Append($"`{BurstSymbolFormatter.CleanDisplayName(stats.DirectCallTargets[index])}`");
                 }
                 if (stats.DirectCallTargets.Count > count)
                     builder.Append($"; {stats.DirectCallTargets.Count - count} more");

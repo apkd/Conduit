@@ -15,7 +15,14 @@ namespace Conduit
         {
             var lines = BurstOutputFormatter.SplitLines(disassembly);
             using var pooledBlocks = ConduitPool.GetPooledList<BurstAsmFunctionBlock>(out var blocks);
+            return Analyze(target, lines, cpu, blocks, out _);
+        }
+
+        internal static BurstAsmStats Analyze(BurstTarget target, string[] lines, string cpu,
+            List<BurstAsmFunctionBlock> blocks, out BurstAsmFunctionBlock selected)
+        {
             BurstFunctionSelector.GetFunctionBlocks(lines, blocks);
+            selected = default;
             if (blocks.Count == 0)
                 return AnalyzeLines(
                     lines,
@@ -24,7 +31,7 @@ namespace Conduit
                     BurstLoopAnalyzer.SupportsNativeLoopAnalysis(cpu, lines, 0, lines.Length)
                 );
 
-            var selected = BurstFunctionSelector.SelectMainBlock(target, blocks);
+            selected = BurstFunctionSelector.SelectMainBlock(target, blocks);
             using var pooledForwarders = ConduitPool.GetPooledList<string>(out var forwarders);
             // burst sometimes exposes the managed entry as a tiny thunk; follow only direct, scaffolding-only
             // forwarders; names such as $Invoke are useful evidence but do not establish which block holds the body.
@@ -45,12 +52,12 @@ namespace Conduit
                 selected.End,
                 BurstLoopAnalyzer.SupportsNativeLoopAnalysis(cpu, lines, selected.Start, selected.End)
             );
-            stats.AnalyzedFunction = selected.Label.Trim('"');
+            stats.AnalyzedFunction = BurstSymbolFormatter.CleanDisplayName(selected.Label.Trim('"'));
             stats.EntryForwarders.AddRange(forwarders);
             return stats;
         }
 
-        static BurstAsmStats AnalyzeLines(string[] lines, int start, int end, bool analyzeLoops)
+        internal static BurstAsmStats AnalyzeLines(string[] lines, int start, int end, bool analyzeLoops)
         {
             var stats = new BurstAsmStats();
             var labels = analyzeLoops
@@ -112,6 +119,7 @@ namespace Conduit
                         branchTarget = BurstInstructionParser.CleanTransferTarget(directBranchTarget);
 
                     instructions!.Add(new(
+                        index,
                         mnemonic,
                         branchTarget,
                         currentSource,
@@ -126,7 +134,7 @@ namespace Conduit
                     stats.MappedInstructionCount++;
                     if (!stats.SourceAttribution.TryGetValue(currentSource, out var sourceStats))
                     {
-                        sourceStats = new(currentSource, stats.SourceAttribution.Count);
+                        sourceStats = new();
                         stats.SourceAttribution.Add(currentSource, sourceStats);
                     }
                     sourceStats.Add(facts, isConditionalBranch || isUnconditionalBranch);
@@ -141,7 +149,7 @@ namespace Conduit
             return stats;
         }
 
-        static bool TryReadRenderedSourceLocation(string line, out string source)
+        internal static bool TryReadRenderedSourceLocation(string line, out string source)
         {
             source = string.Empty;
             var trimmed = line.AsSpan().TrimStart();

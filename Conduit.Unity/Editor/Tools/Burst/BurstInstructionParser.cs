@@ -55,17 +55,40 @@ namespace Conduit
 
         internal static bool TryParseCodeLabel(string line, out string label)
         {
-            label = string.Empty;
-            var text = line.AsSpan().Trim();
-            if (text.Length == 0 || text[^1] != ':')
-                return false;
+            label = ReadLabel(line.AsSpan()).Trim('"').ToString();
+            return label.Length > 0;
+        }
 
-            var labelSpan = text[..^1].Trim().Trim('"');
-            if (labelSpan.Length == 0)
-                return false;
+        static ReadOnlySpan<char> ReadLabel(ReadOnlySpan<char> text)
+        {
+            if (text.IndexOf(':') < 0)
+                return default;
 
-            label = labelSpan.ToString();
-            return true;
+            text = WithoutComment(text.Trim());
+            return text.Length > 0 && text[^1] == ':' ? text[..^1].Trim() : default;
+        }
+
+        static ReadOnlySpan<char> WithoutComment(ReadOnlySpan<char> text)
+        {
+            if (text.IndexOfAny('#', ';', '/') < 0)
+                return text;
+
+            var quoted = false;
+            for (var i = 0; i < text.Length; ++i)
+            {
+                var ch = text[i];
+                if (ch == '"' && (i == 0 || text[i - 1] != '\\'))
+                    quoted = !quoted;
+                if (quoted)
+                    continue;
+
+                // ARM immediates such as #0 and #-16 are operands, not comments.
+                var next = i + 1 < text.Length ? text[i + 1] : '\0';
+                if (ch == ';' || ch == '/' && next == '/'
+                    || ch == '#' && (i == 0 || next is '#' or '\0' || char.IsWhiteSpace(next)))
+                    return text[..i].TrimEnd();
+            }
+            return text;
         }
 
         internal static bool TryGetDirectBranchTarget(IReadOnlyList<string> operands, out string target)
@@ -79,7 +102,7 @@ namespace Conduit
                 value = value[6..].TrimStart();
             if (value.StartsWith("near ", StringComparison.OrdinalIgnoreCase))
                 value = value[5..].TrimStart();
-            if (HasMemorySyntax(value) || IsRegisterOperand(value))
+            if (!value.StartsWith("\"", StringComparison.Ordinal) && (HasMemorySyntax(value) || IsRegisterOperand(value)))
                 return false;
 
             target = value.Trim('"');
@@ -90,12 +113,8 @@ namespace Conduit
         {
             mnemonic = string.Empty;
             operands = string.Empty;
-            var text = line.AsSpan().Trim();
-            if (text.Length == 0
-                || text[0] is '#' or ';'
-                || text.StartsWith("//", StringComparison.Ordinal)
-                || text[0] == '.'
-                || IsFunctionLabel(text, out _))
+            var text = WithoutComment(line.AsSpan().Trim());
+            if (text.Length == 0 || text[0] == '.' || text[^1] == ':')
                 return false;
 
             var firstEnd = ReadTokenEnd(text, 0);
@@ -263,10 +282,8 @@ namespace Conduit
         internal static bool IsFunctionLabel(ReadOnlySpan<char> line, out string label)
         {
             label = string.Empty;
-            if (line.Length == 0 || line[^1] != ':')
-                return false;
-
-            var labelSpan = line[..^1].Trim();
+            var raw = ReadLabel(line);
+            var labelSpan = raw.Trim('"');
             if (labelSpan.Length == 0 || labelSpan.StartsWith(".L", StringComparison.Ordinal))
                 return false;
 
@@ -274,7 +291,7 @@ namespace Conduit
                 || labelSpan.StartsWith(".cv", StringComparison.Ordinal))
                 return false;
 
-            label = labelSpan.ToString();
+            label = raw.ToString();
             return true;
         }
 
@@ -282,10 +299,8 @@ namespace Conduit
         {
             if (BaseMnemonic(mnemonic) is "blr" or "call_indirect")
                 return false;
-            if (operands.Count == 0 || HasMemorySyntax(operands[0]))
-                return false;
-
-            return !IsRegisterOperand(operands[0]);
+            return operands.Count > 0 && (operands[0].StartsWith("\"", StringComparison.Ordinal)
+                || !HasMemorySyntax(operands[0]) && !IsRegisterOperand(operands[0]));
         }
 
         internal static string CleanTransferTarget(string value)

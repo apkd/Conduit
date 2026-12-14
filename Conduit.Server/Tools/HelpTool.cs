@@ -85,6 +85,25 @@ static class HelpTool
                 - constructors: `view_il(projectPath, target: "Game.Agent::.ctor")` or `view_il(projectPath, target: "Game.Agent::.cctor")`
                 - property: `view_il(projectPath, target: "Game.Agent::get_Equipment")`
 
+                # `view_burst_asm` (Editor only)
+
+                A job or method name compiles a fresh listing. By default you get compact statistics, a function map
+                and the path to the exact raw dump. Paste a returned reference into `target` to browse the same
+                compilation in the current Unity domain. Omit `cpu` to use the reference's target.
+
+                - Locate a source line: `target: "MoveJob", find: "Move.cs:87"`
+                - Open a function: `target: "b:abc123/Execute"`; its first natural loop: `target: "b:abc123/Execute/L1"`
+                - Search a function: `target: "b:abc123/Execute", find: "GatherNeighbors"`
+                - Match instructions: `target: "b:abc123", regex: true, find: "v(add|mul)ps"`
+                - Search compiler notes only: `target: "b:abc123", view: "remarks", find: "vector"`
+                - Jump to absolute listing lines: `target: "b:abc123@315"` or `target: "b:abc123@310-320"`
+
+                The root reference (`b:abc123`) reopens the summary and map. Override `view: "auto"` with `stats` for
+                detailed statistics, `code` for instructions, `remarks` for compiler notes or `raw` for the numbered original dump.
+                Searches are case-insensitive literals unless you enable bounded regular expressions with `regex: true`.
+                Use `limit` to cap lines. For the next page, paste the continuation into `target` alone; it retains the search and view.
+                Loop numbers are local to each function. Names and loop numbers can change after recompiling.
+
                 # `detour`
 
                 Replace a managed method body at runtime without recompiling the Unity project.

@@ -4,6 +4,7 @@ namespace Conduit
 {
     readonly struct BurstAnalyzedInstruction
     {
+        internal readonly int Line;
         internal readonly string Mnemonic;
         internal readonly string BranchTarget;
         internal readonly string Source;
@@ -12,6 +13,7 @@ namespace Conduit
         internal readonly bool IsUnconditionalBranch;
 
         internal BurstAnalyzedInstruction(
+            int line,
             string mnemonic,
             string branchTarget,
             string source,
@@ -19,6 +21,7 @@ namespace Conduit
             bool isConditionalBranch,
             bool isUnconditionalBranch)
         {
+            Line = line;
             Mnemonic = mnemonic;
             BranchTarget = branchTarget;
             Source = source;

@@ -437,6 +437,67 @@ public sealed partial class UnityBridgeClientTests
         await Assert.That((await run).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
     }
 
+    static Task<McpClient> StartEditorClientAsync(DirectoryInfo project, CancellationToken ct)
+    {
+        var settings = project.CreateSubdirectory("ProjectSettings");
+        File.WriteAllText(Path.Combine(settings.FullName, "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
+        return McpClient.CreateAsync(new StdioClientTransport(new()
+        {
+            Command = "dotnet",
+            Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log")],
+            EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project.FullName },
+        }), cancellationToken: ct);
+    }
+
+    [Test]
+    public async Task BurstSearchAndContinuationReachTheEditorWithoutOverridingTheReferenceCpu(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-burst-");
+        try
+        {
+            await using var client = await StartEditorClientAsync(project, ct);
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0);
+            var function = $"b:{Guid.NewGuid():N}/Execute";
+            var continuation = function + "@315";
+            const string pattern = "f(add|mul)";
+            const int limit = 12;
+            bridge.ReplyAfterAck = request =>
+            {
+                var command = BridgeProtocol.Deserialize(request.ToJsonString())!.Command!;
+                // The Editor needs empty slots to distinguish omitted options from explicit overrides.
+                return (command.Target, command.Args) switch
+                {
+                    ("MoveJob", ["armv8", "", "Move.cs:87", "false", ""]) => BridgeCommandResult.Success(function),
+                    (_, ["", "code", pattern, "true", var lines]) when command.Target == function
+                        && int.TryParse(lines, out var count) && count == limit
+                        => BridgeCommandResult.Success(continuation),
+                    (_, ["", "", "", "false", ""]) when command.Target == continuation => BridgeCommandResult.Success("next page"),
+                    _ => BridgeCommandResult.Error("Unexpected Burst query."),
+                };
+            };
+
+            var reference = await Browse(new() { ["target"] = "MoveJob", ["cpu"] = "armv8", ["find"] = "Move.cs:87" });
+            var next = await Browse(new()
+            {
+                ["target"] = reference, ["view"] = "code", ["find"] = pattern, ["regex"] = true, ["limit"] = limit,
+            });
+            await Assert.That(await Browse(new() { ["target"] = next })).IsEqualTo("next page");
+
+            async Task<string> Browse(Dictionary<string, object?> args)
+            {
+                args["projectPath"] = project.FullName;
+                var result = await client.CallToolAsync(BridgeCommandTypes.ViewBurstAsm, args, cancellationToken: ct);
+                var text = ((TextContentBlock)result.Content.Single()).Text;
+                await Assert.That(result.IsError == true).IsFalse().Because(text);
+                return text;
+            }
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
     [Test]
     [Arguments(BridgeCommandTypes.PlayMode)]
     [Arguments(BridgeCommandTypes.EditMode)]
@@ -448,14 +509,7 @@ public sealed partial class UnityBridgeClientTests
         var project = Directory.CreateTempSubdirectory("conduit-v10-mode-");
         try
         {
-            var settings = project.CreateSubdirectory("ProjectSettings");
-            File.WriteAllText(Path.Combine(settings.FullName, "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
-            await using var client = await McpClient.CreateAsync(new StdioClientTransport(new()
-            {
-                Command = "dotnet",
-                Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log")],
-                EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project.FullName },
-            }), cancellationToken: ct);
+            await using var client = await StartEditorClientAsync(project, ct);
             await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0, handshakeProtocolVersion: 10);
             var completed = new Dictionary<string, BridgeCommandResult>();
             bridge.ReplyAfterAck = request =>

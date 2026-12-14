@@ -21,6 +21,10 @@ using UnityEngine.TestTools;
 
 public sealed partial class ConduitMcpToolsTests
 {
+    static string BurstDetails(BurstTarget target, string listing, string view = "stats")
+        => new BurstListing(target, new("", "", "Intel"), default, listing, listing, "")
+            .Read("", new(new[] { "", view }));
+
     [Test]
     public void ViewBurstAsmOutput_ReportsMainCodeOptimizationStats()
     {
@@ -53,11 +57,9 @@ public sealed partial class ConduitMcpToolsTests
             ".section        .debug$S,\"dr\"",
             ".long        4");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
-        Assert.That(output, Does.StartWith("# Summary\n\n**Function:** `JobStruct<MoveJob>.Execute(ref MoveJob data) -> void`\n\n- Instructions: 8\n"));
-        Assert.That(output, Does.Contain("\n\n# Asm\n\n```asm\n.text"));
-        Assert.That(output, Does.EndWith("```"));
+        Assert.That(output, Does.Contain("`JobStruct<MoveJob>.Execute(ref MoveJob data) -> void`").And.Contain("- Instructions: 8"));
         Assert.That(output, Does.Contain("- Control flow: 1 conditional branch, 1 return"));
         Assert.That(output, Does.Contain("- Calls: direct 1 (`helper`), indirect 0"));
         Assert.That(output, Does.Contain("- SIMD: packed compute 1, scalar compute 1, transfer 1; widest packed compute 256-bit"));
@@ -67,7 +69,7 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void ViewBurstAsmOutput_AttributesStaticInstructionsToTheTopSixteenSourceLines()
+    public void ViewBurstAsmOutput_AttributesInstructionsAtTheSourceRatherThanInATable()
     {
         var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
         var builder = new System.Text.StringBuilder();
@@ -86,15 +88,12 @@ public sealed partial class ConduitMcpToolsTests
             builder.AppendLine("add               eax, 1");
         }
 
-        var output = BurstOutputFormatter.BuildOutput(target, builder.ToString());
+        var output = BurstDetails(target, builder.ToString());
 
-        Assert.That(output, Does.Contain("# Source attribution"));
         Assert.That(output, Does.Contain("- Coverage: 23/25 instructions mapped; 2 unmapped/compiler-generated"));
-        Assert.That(output, Does.Contain(
-            "- `Example.cs:10`: 5 instr (loads 1, stores 1, packed compute 1, branches 1, calls 1)"));
-        Assert.That(output, Does.Contain("- `Example.cs:34`: 1 instr"));
-        Assert.That(output, Does.Not.Contain("- `Example.cs:35`:"));
-        Assert.That(output, Does.Contain("- 3 more source mappings omitted."));
+        var code = BurstDetails(target, builder.ToString(), "code");
+        Assert.That(code, Does.Contain("Example.cs:10 · line total: 5 instr, loads 1, stores 1, packed compute 1, branches 1, calls 1"));
+        Assert.That(code, Does.Contain("Example.cs:37"));
     }
 
     [Test]
@@ -102,7 +101,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
 
-        var output = BurstOutputFormatter.BuildOutput(target, "ret");
+        var output = BurstDetails(target, "ret");
 
         Assert.That(output, Does.Not.Contain("Source attribution"));
     }
@@ -122,7 +121,7 @@ public sealed partial class ConduitMcpToolsTests
             "cpuid",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain(
             "- Notable opcode classes: divide 1, square root 1, FMA 1, gather 1, scatter 1, atomic 1, fence 1, serializing 1"));
@@ -140,7 +139,7 @@ public sealed partial class ConduitMcpToolsTests
             "add               eax, ecx",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain(
             "- Top instructions: mov=2, add=1, ret=1, sub=1"));
@@ -160,7 +159,7 @@ public sealed partial class ConduitMcpToolsTests
             "isb",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Instructions: 7"));
         Assert.That(output, Does.Contain("- SIMD: packed compute 1, transfer 1; widest packed compute 128-bit"));
@@ -188,10 +187,10 @@ public sealed partial class ConduitMcpToolsTests
             "\"Collections.xxHash3.Hash64Long(byte* input, byte* dest, long length, byte* secret) -> ulong\":",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
-        Assert.That(output, Does.StartWith(
-            "# Summary\n\n**Function:** `Collections.xxHash3.Hash64Long(byte* input, byte* dest, long length, byte* secret) -> ulong`"));
+        Assert.That(output, Does.Contain(
+            "`Collections.xxHash3.Hash64Long(byte* input, byte* dest, long length, byte* secret) -> ulong`"));
         Assert.That(output, Does.Contain("- Instructions: 1"));
     }
 
@@ -214,11 +213,23 @@ public sealed partial class ConduitMcpToolsTests
             "pop               rbp",
             "jmp               \"Collections.xxHash3+Hash64Long_1234$Invoke(byte* input) -> ulong\"@PLT");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
-        Assert.That(output, Does.StartWith(
-            "# Summary\n\n**Function:** `Collections.xxHash3.Hash64Long(byte* input) -> ulong`"));
+        Assert.That(output, Does.Contain(
+            "Hash64Long_1234$Invoke(byte* input) -> ulong"));
         Assert.That(output, Does.Contain("- SIMD: packed compute 1; widest packed compute 256-bit"));
+    }
+
+    [Test]
+    public void BurstBrowse_FollowsBooleanMarshallingOnlyToAGeneratedBody()
+    {
+        string Overview(string callee) => BurstExample("x86", string.Join("\n",
+            "Example.Execute(bool flag):", "and edi, 1", $"jmp \"{callee}\"@PLT",
+            $"\"{callee}\":", "mov eax, 42", "inc eax", "ret")).Read("", new(null));
+
+        var generated = Overview("Example+Execute_1234$BurstDirectCall, Project.Invoke(System.Boolean, mscorlib)");
+        Assert.That(generated, Does.Contain("/Execute · 3 instructions").And.Contain("Entry:"));
+        Assert.That(Overview("Other(bool flag)"), Does.Contain("2 instructions").And.Not.Contain("Entry:"));
     }
 
     [Test]
@@ -236,7 +247,7 @@ public sealed partial class ConduitMcpToolsTests
             "jne               .Lloop",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- SIMD: transfer 1, lane/shuffle 1"));
         Assert.That(output, Does.Contain("- Memory access instructions: 1 load"));
@@ -269,14 +280,13 @@ public sealed partial class ConduitMcpToolsTests
             ".LBB0_3:",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Natural loops: 2; 2 backedges; max depth 2; 7/8 instr in loop regions"));
-        Assert.That(output, Does.Contain("# Loops\n\n- `L1`"));
         Assert.That(output, Does.Contain(
-            "- `L1` `.LBB0_0` @ `Example.cs:10`: 4 instr + 3 nested (branches 2; exits 2)"));
+            "`.LBB0_0` @ `Example.cs:10`: 4 instr + 3 nested (branches 2; exits 2)"));
         Assert.That(output, Does.Contain(
-            "  - `L2` `.LBB0_1` @ `Example.cs:20`: 3 instr (loads 1, packed compute 1, branches 1; exits 1)"));
+            "`.LBB0_1` @ `Example.cs:20`: 3 instr (loads 1, packed compute 1, branches 1; exits 1)"));
     }
 
     [Test]
@@ -296,7 +306,7 @@ public sealed partial class ConduitMcpToolsTests
             "jne               .LBB0_4",
             "jmp               rax");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Natural loops: 0"));
         Assert.That(output, Does.Not.Contain("Loop analysis suppressed"));
@@ -317,7 +327,7 @@ public sealed partial class ConduitMcpToolsTests
             "jne               .LBB0_0",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Natural loops: 1; 2 backedges"));
         Assert.That(output, Does.Contain("exits 1; backedges 2"));
@@ -335,9 +345,9 @@ public sealed partial class ConduitMcpToolsTests
             ".LBB0_2:",
             "ret");
 
-        var indirectOutput = BurstOutputFormatter.BuildOutput(target, indirectJump);
-        var missingTargetOutput = BurstOutputFormatter.BuildOutput(target, "jne .Lmissing\nret");
-        var missingJumpOutput = BurstOutputFormatter.BuildOutput(target, "jmp .Lmissing");
+        var indirectOutput = BurstDetails(target, indirectJump);
+        var missingTargetOutput = BurstDetails(target, "jne .Lmissing\nret");
+        var missingJumpOutput = BurstDetails(target, "jmp .Lmissing");
 
         Assert.That(indirectOutput, Does.Contain(
             "- Loop analysis suppressed: reachable indirect jump at `.LBB0_1`."));
@@ -352,7 +362,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
 
-        var output = BurstOutputFormatter.BuildOutput(target, "call rax\njmp helper");
+        var output = BurstDetails(target, "call rax\njmp helper");
 
         Assert.That(output, Does.Contain("- Natural loops: 0"));
         Assert.That(output, Does.Contain("- Calls: direct 0, indirect 1"));
@@ -371,15 +381,15 @@ public sealed partial class ConduitMcpToolsTests
             "b.ne              .LBB0_0",
             "ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Natural loops: 1; 1 backedge; max depth 1; 3/4 instr in loop regions"));
         Assert.That(output, Does.Contain(
-            "- `L1` `.LBB0_0` @ `Example.cs:42`: 3 instr (loads 1, branches 1; exits 1)"));
+            "`.LBB0_0` @ `Example.cs:42`: 3 instr (loads 1, branches 1; exits 1)"));
     }
 
     [Test]
-    public void ViewBurstAsmOutput_LimitsLoopDetailsToSixteenRows()
+    public void ViewBurstAsmOutput_ProvidesAllLoopDetailsThroughBrowsableStats()
     {
         var target = new BurstTarget("Example.Execute()", "Execute", "Example", "Example");
         var disassembly = new System.Text.StringBuilder();
@@ -390,12 +400,10 @@ public sealed partial class ConduitMcpToolsTests
         }
         disassembly.AppendLine("ret");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly.ToString());
+        var output = BurstDetails(target, disassembly.ToString());
 
         Assert.That(output, Does.Contain("- Natural loops: 17"));
-        Assert.That(output, Does.Contain("- `L16` `.LBB0_15`"));
-        Assert.That(output, Does.Not.Contain("- `L17` `.LBB0_16`"));
-        Assert.That(output, Does.Contain("- 1 more loops omitted."));
+        Assert.That(output, Does.Contain("/L17 ").And.Contain("`.LBB0_16`"));
     }
 
     [Test]
@@ -415,7 +423,7 @@ public sealed partial class ConduitMcpToolsTests
             "call_indirect     0",
             "end_function");
 
-        var output = BurstOutputFormatter.BuildOutput(target, disassembly);
+        var output = BurstDetails(target, disassembly);
 
         Assert.That(output, Does.Contain("- Control flow: 1 conditional branch, 1 return"));
         Assert.That(output, Does.Not.Contain("Natural loops"));

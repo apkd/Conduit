@@ -314,25 +314,53 @@ namespace Conduit
                 var loop = loops[index];
                 loop.Id = index + 1;
                 loop.Header = BlockLabel(blocks[loop.HeaderBlock], labelsByInstruction);
+                loop.HeaderLine = instructions[blocks[loop.HeaderBlock].Start].Line;
                 loop.Source = FindSource(loop, blocks, instructions);
+                var latches = latchesByHeader[loop.HeaderBlock];
+                loop.BackedgeLines = new int[latches.Count];
+                for (var i = 0; i < latches.Count; i++)
+                    loop.BackedgeLines[i] = instructions[blocks[latches[i]].End - 1].Line;
 
                 using var pooledNestedBlocks = ConduitPool.GetPooledSet<int>(out var nestedBlocks);
                 foreach (var child in loop.Children)
                     nestedBlocks.UnionWith(child.Blocks);
 
+                using var pooledOrdered = ConduitPool.GetPooledList<int>(out var orderedBlocks);
+                using var pooledExits = ConduitPool.GetPooledSet<int>(out var exitLines);
                 foreach (var blockIndex in loop.Blocks)
                 {
+                    orderedBlocks.Add(blockIndex);
                     var block = blocks[blockIndex];
                     loop.InclusiveInstructionCount += block.End - block.Start;
                     foreach (var successor in block.Successors)
                         if (!loop.Blocks.Contains(successor))
+                        {
                             loop.ExitCount++;
+                            exitLines.Add(instructions[blocks[successor].Start].Line);
+                        }
                     loop.ExitCount += block.ExitPathCount;
+                }
+                if (exitLines.Count > 0)
+                {
+                    loop.ExitLines = new int[exitLines.Count];
+                    exitLines.CopyTo(loop.ExitLines);
+                    Array.Sort(loop.ExitLines);
+                }
 
-                    if (nestedBlocks.Contains(blockIndex))
-                        continue;
+                loop.Lines = new int[loop.InclusiveInstructionCount];
+                var lineIndex = 0;
+                orderedBlocks.Sort();
+                foreach (var blockIndex in orderedBlocks)
+                {
+                    var block = blocks[blockIndex];
+                    var nested = nestedBlocks.Contains(blockIndex);
                     for (var instructionIndex = block.Start; instructionIndex < block.End; ++instructionIndex)
-                        loop.Add(instructions[instructionIndex]);
+                    {
+                        var instruction = instructions[instructionIndex];
+                        loop.Lines[lineIndex++] = instruction.Line;
+                        if (!nested)
+                            loop.Add(instruction);
+                    }
                 }
 
                 loop.NestedInstructionCount =

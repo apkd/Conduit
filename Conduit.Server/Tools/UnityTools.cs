@@ -350,21 +350,24 @@ public sealed class UnityTools
     ) => ToToolResponseAsync(operations.DetourAsync(projectPath, methodName, replacementBody, ct));
 
     [McpServerTool(Name = CMD.ViewBurstAsm, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description(
-        """
-        Shows assembly optimization statistics and view the output assembly of a Burst compilation target.
-        Use this for job optimization and for validating/debugging Burst output.
-        """
-    )]
+    [Description("Inspect Burst output and optimization statistics. Browse or search returned references without recompiling. See `help` for examples.")]
     public static Task<CallToolResult> ViewBurstAsm(
         [Description("Project path")] string projectPath,
-        [Description("Burst compilation target (job/method) name or partial name")]
+        [Description("Job or method name, partial name, or a returned b: reference")]
         string target,
         UnityProjectOperations operations,
-        [Description("Burst output target: x86, wasm32, armv8, armv9, cil, or llvmir")]
-        string cpu = "x86",
+        [Description("x86 (default), wasm32, armv8, armv9, cil, or llvmir. Omit for references.")]
+        string? cpu = null,
+        [Description("auto (default), stats, code, remarks, or raw")]
+        string? view = null,
+        [Description("Search source locations, symbols, instructions, or compiler remarks")]
+        string? find = null,
+        [Description("Treat find as a regular expression instead of a case-insensitive literal")]
+        bool regex = false,
+        [Description("Maximum output lines (1–500). Omit for an adaptive limit.")]
+        int? limit = null,
         CancellationToken ct = default
-    ) => ToToolResponseAsync(operations.ViewBurstAsmAsync(projectPath, target, cpu, ct));
+    ) => ToToolResponseAsync(operations.ViewBurstAsmAsync(projectPath, target, cpu, view, find, regex, limit, ct));
 
     [McpServerTool(Name = CMD.Reflect, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(

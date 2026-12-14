@@ -4,8 +4,6 @@ namespace Conduit
 {
     sealed class BurstSourceStats
     {
-        internal readonly string Source;
-        internal readonly int Ordinal;
         internal int InstructionCount;
         internal int LoadCount;
         internal int StoreCount;
@@ -13,10 +11,22 @@ namespace Conduit
         internal int BranchCount;
         internal int CallCount;
 
-        internal BurstSourceStats(string source, int ordinal)
+        internal string Describe()
         {
-            Source = source;
-            Ordinal = ordinal;
+            using var pooled = ConduitPool.GetStringBuilder(out var builder);
+            builder.Append(InstructionCount).Append(" instr");
+            Add(LoadCount, "loads");
+            Add(StoreCount, "stores");
+            Add(PackedComputeCount, "packed compute");
+            Add(BranchCount, "branches");
+            Add(CallCount, "calls");
+            return builder.ToString();
+
+            void Add(int count, string label)
+            {
+                if (count > 0)
+                    builder.Append(", ").Append(label).Append(' ').Append(count);
+            }
         }
 
         internal void Add(BurstInstructionFacts facts, bool isBranch)

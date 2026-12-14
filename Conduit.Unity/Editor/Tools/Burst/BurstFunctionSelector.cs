@@ -20,6 +20,7 @@ namespace Conduit
                 return false;
 
             var target = string.Empty;
+            bool normalizedBoolean = false;
             using var pooledOperands = ConduitPool.GetPooledList<string>(out var parsedOperands);
             for (int index = block.Start; index < block.End; ++index)
             {
@@ -42,11 +43,19 @@ namespace Conduit
                     continue;
                 }
 
+                // An unmanaged entry masks bool arguments before jumping to its generated body.
+                if (mnemonic == "and" && parsedOperands.Count == 2 && parsedOperands[1] == "1"
+                    && BurstInstructionParser.IsRegisterOperand(parsedOperands[0]))
+                {
+                    normalizedBoolean = true;
+                    continue;
+                }
+
                 if (!IsScaffolding(BurstInstructionParser.BaseMnemonic(mnemonic), parsedOperands))
                     return false;
             }
 
-            if (target.Length == 0)
+            if (target.Length == 0 || normalizedBoolean && !IsBooleanInvoke(target))
                 return false;
 
             foreach (var candidate in blocks)
@@ -59,6 +68,11 @@ namespace Conduit
             }
 
             return false;
+
+            static bool IsBooleanInvoke(string name) =>
+                name.Contains("$Invoke(bool ", StringComparison.Ordinal)
+                || name.Contains("$BurstDirectCall", StringComparison.Ordinal)
+                   && name.Contains(".Invoke(System.Boolean,", StringComparison.Ordinal);
 
             bool SetTarget(string value)
             {
@@ -74,6 +88,9 @@ namespace Conduit
             {
                 if (mnemonic is "ret" or "push" or "pop" or "nop" or "endbr64" or "vzeroupper")
                     return true;
+                if (mnemonic is "stp" or "ldp" && operands.Count >= 3)
+                    return operands[0] == "x29" && operands[1] == "x30"
+                           && operands[2].StartsWith("[sp", StringComparison.Ordinal);
                 if (mnemonic == "mov" && operands.Count == 2)
                     return BurstInstructionParser.IsRegisterOperand(operands[0])
                            && BurstInstructionParser.IsRegisterOperand(operands[1]);

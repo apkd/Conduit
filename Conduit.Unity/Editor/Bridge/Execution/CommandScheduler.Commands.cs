@@ -111,8 +111,7 @@ namespace Conduit
             BridgeCommandResult result;
             try
             {
-                var cpu = operation.Args is { Length: > 0 } ? operation.Args[0] : "x86";
-                result = ViewBurstAsmTool.ViewBurstAsm(operation.Target ?? string.Empty, cpu);
+                result = ViewBurstAsmTool.ViewBurstAsm(operation.Target ?? string.Empty, operation.Args);
             }
             catch (Exception exception)
             {

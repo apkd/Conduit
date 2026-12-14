@@ -1,5 +1,6 @@
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 
 namespace Conduit
@@ -13,6 +14,10 @@ namespace Conduit
         internal BurstLoopStats? Parent;
         internal string Header = string.Empty;
         internal string Source = string.Empty;
+        internal int HeaderLine;
+        internal int[] Lines = Array.Empty<int>();
+        internal int[] BackedgeLines = Array.Empty<int>();
+        internal int[] ExitLines = Array.Empty<int>();
         internal int Id;
         internal int Depth;
         internal int InclusiveInstructionCount;

@@ -9,7 +9,7 @@ namespace Conduit
 {
     static class BurstCompilationParser
     {
-        static readonly Regex remarkSourceLocation = new(@"^(?<file>.+?):(?<line>\d+):\d+:\s*(?<message>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        static readonly Regex remarkSourceLocation = new(@"^(?<location>(?<file>.+?):(?<line>\d+):\d+):\s*(?<message>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         internal static BurstCompilationContext ParseCompilationContext(string options, string cpu)
         {
@@ -95,7 +95,7 @@ namespace Conduit
             var function = string.Empty;
             var currentField = string.Empty;
             // structured IRPassAnalysis output can repeat the same remark within one compilation.
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var seen = new HashSet<(string, string, string, string, string)>();
             foreach (var line in BurstOutputFormatter.SplitLines(text))
             {
                 var trimmed = line.Trim();
@@ -155,7 +155,8 @@ namespace Conduit
 
             void Flush()
             {
-                if (message.Length == 0)
+                // compare the original location and symbol before shortening names for display.
+                if (message.Length == 0 || !seen.Add((type, message, pass, reason, function)))
                 {
                     Reset();
                     return;
@@ -173,17 +174,10 @@ namespace Conduit
                 message = BurstSymbolFormatter.CleanDiagnosticLine(message);
                 pass = BurstSymbolFormatter.CleanDiagnosticLine(pass);
                 reason = BurstSymbolFormatter.CleanDiagnosticLine(reason);
-                function = BurstSymbolFormatter.CleanDiagnosticLine(function);
-                var key = $"{type}\0{message}\0{pass}\0{reason}\0{function}";
-                if (seen.Add(key))
-                    destination.Add(new(
-                        type.Length == 0 ? "Remark" : type,
-                        message,
-                        pass,
-                        reason,
-                        function,
-                        source
-                    ));
+                destination.Add(new(
+                    type.Length == 0 ? "Remark" : type, message, pass, reason,
+                    function.Trim('"'), source, match.Groups["location"].Value
+                ));
                 Reset();
             }
 
