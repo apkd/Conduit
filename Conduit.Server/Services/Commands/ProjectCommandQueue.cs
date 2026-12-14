@@ -74,7 +74,6 @@ sealed class ProjectCommandQueue
             {
                 var diagnostic = commandKind switch
                 {
-                    BridgeCommandKind.Record => "The request was cancelled. Any active recording continues in the background.",
                     BridgeCommandKind.ExecuteCode => "The request was cancelled. A running snippet may continue until it observes cancellation.",
                     BridgeCommandKind.DiscardScenes => "Discard cancellation requested. Unity may still reload the scene. Check 'status' before retrying.",
                     _ => "The request was cancelled. Unity is stopping the test run.",

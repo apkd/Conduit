@@ -450,6 +450,54 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
+    public async Task RecordingAudioReachesOnlyStartWithoutCompilingASnippet(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-record-audio-");
+        try
+        {
+            await using var client = await StartEditorClientAsync(project, ct);
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0);
+            bridge.ReplyAfterAck = request =>
+            {
+                var command = BridgeProtocol.Deserialize(request.ToJsonString())!.Command!;
+                if (command is not { CommandType: BridgeCommandTypes.RecordSession, Snippet: null, Artifacts.Length: 0 })
+                    return BridgeCommandResult.Error("Expected a recording command without compiled code.");
+
+                return command.Args switch
+                {
+                    ["action=start", ..] when command.Args.Contains("audio=true") => BridgeCommandResult.Success("automatic"),
+                    ["action=start", ..] when command.Args.Contains("audio=false") => BridgeCommandResult.Success("silent"),
+                    ["action=status"] or ["action=stop"] => BridgeCommandResult.Success(),
+                    ["action=poll"] => BridgeCommandResult.Success("""{"id":"a","pending":false,"message":"done"}"""),
+                    _ => BridgeCommandResult.Error("Unexpected recording options."),
+                };
+            };
+
+            await Assert.That(await Record("start", true)).IsEqualTo("automatic");
+            await Record("stop", false);
+            await Assert.That(await Record("start", false)).IsEqualTo("silent");
+            await Record("status", true);
+            await Record("stop", true);
+            await Record("wait", false);
+
+            async Task<string> Record(string action, bool audio)
+            {
+                var result = await client.CallToolAsync(BridgeCommandTypes.Record, new Dictionary<string, object?>
+                {
+                    ["projectPath"] = project.FullName, ["action"] = action, ["audio"] = audio,
+                }, cancellationToken: ct);
+                var text = ((TextContentBlock)result.Content.Single()).Text;
+                await Assert.That(result.IsError == true).IsFalse().Because(text);
+                return text;
+            }
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task BurstSearchAndContinuationReachTheEditorWithoutOverridingTheReferenceCpu(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())

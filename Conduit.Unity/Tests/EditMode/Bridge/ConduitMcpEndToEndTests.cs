@@ -103,6 +103,7 @@ public sealed partial class ConduitMcpEndToEndTests
                      BridgeCommandTypes.PlayMode,
                      BridgeCommandTypes.EditMode,
                      BridgeCommandTypes.Screenshot,
+                     BridgeCommandTypes.Record,
                      BridgeCommandTypes.GetDependencies,
                      BridgeCommandTypes.FindReferencesTo,
                      BridgeCommandTypes.FindMissingScripts,

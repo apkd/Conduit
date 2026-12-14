@@ -2,94 +2,67 @@
 
 using System;
 using System.Threading.Tasks;
-using UnityEditor;
+using UnityEngine;
 
 namespace Conduit
 {
-    /// <summary>Coordinates recording sessions across asynchronous tool calls and domain reloads.</summary>
+    /// <summary>Translates bridge commands to the same Editor recording used by C# callers.</summary>
     static class RecordTool
     {
-        internal const string ReloadCompletionStateKey = "Conduit.Record.ReloadCompletion";
+        internal static bool IsRecording => ConduitRecorder.IsRecording;
 
-        static RecordingSession? active;
-        static string? completedUncollected;
-
-        internal static bool IsRecording => active != null;
-
-        internal static async Task<string> ExecuteAsync(string? target, string[] args)
+        internal static async Task<BridgeCommandResult> ExecuteAsync(PendingOperationState operation)
         {
-            RestoreReloadCompletion();
-            if (active != null)
-                return await active.WaitAsync();
-
-            var settings = RecordSettings.Parse(target, args);
-            var previousCompletion = completedUncollected;
-            RecordingSession? session = null;
-            try
+            var args = operation.Args;
+            switch (args.Length == 0 ? null : args[0])
             {
-                session = await RecordingSession.CreateAsync(settings, OnCompleted);
-                active = session;
-                session.Start();
-            }
-            catch (Exception exception)
-            {
-                active = null;
-                session?.Dispose();
-                if (previousCompletion != null)
-                {
-                    completedUncollected = null;
-                    SessionState.EraseString(ReloadCompletionStateKey);
-                    throw new InvalidOperationException(
-                        $"{previousCompletion}\n\nA new recording did not start: {exception.Message}",
-                        exception
-                    );
-                }
+                case "action=start":
+                    if (!string.IsNullOrEmpty(operation.Target))
+                        return BridgeCommandResult.Error("Use Conduit.RecordingProvider.ShouldCaptureFrame instead of captureWhen.");
+                    var settings = RecordSettings.Parse(args);
+                    return BridgeCommandResult.Success((await ConduitRecorder.StartAsync(settings)).ToString());
 
-                throw;
-            }
+                case "action=status":
+                    return BridgeCommandResult.Success(ConduitRecorder.Status.ToString());
 
-            completedUncollected = null;
-            SessionState.EraseString(ReloadCompletionStateKey);
-            var startedSession = session
-                                 ?? throw new InvalidOperationException("Recording initialization did not complete.");
-            return previousCompletion == null
-                ? startedSession.StartedMessage
-                : $"{previousCompletion}\n\n{startedSession.StartedMessage}";
+                case "action=stop":
+                    return Report(await ConduitRecorder.StopAsync());
+
+                case "action=poll":
+                    return Report(ConduitRecorder.Observe(operation.Target), poll: true);
+
+                default:
+                    return BridgeCommandResult.Error("Expected a recording action.");
+            }
         }
 
-        internal static bool CancelWait() => active?.CancelWait() == true;
+        static BridgeCommandResult Report(RecordingStatus status, bool poll = false)
+        {
+            var message = status.ToString();
+            if (status.State == RecordingState.Failed)
+                return BridgeCommandResult.Error(message);
+
+            return BridgeCommandResult.Success(poll
+                ? JsonUtility.ToJson(new Observation { id = status.Id!, pending = status.IsActive, message = message })
+                : message);
+        }
 
         internal static string? BuildStatusLine()
         {
-            RestoreReloadCompletion();
-            return active?.BuildStatusLine();
+            if (!IsRecording)
+                return null;
+
+            var status = ConduitRecorder.Status;
+            return FormattableString.Invariant(
+                $"Recording: {status.Target} -> {status.Path} ({status.State}, {status.OutputSeconds:0.0}s, skipped: {status.SkippedFrames})");
         }
 
-        static void OnCompleted(RecordingSession session, RecordCompletion completion)
+        [Serializable]
+        sealed class Observation
         {
-            if (ReferenceEquals(active, session))
-                active = null;
-
-            if (!session.ResultClaimed)
-            {
-                completedUncollected = completion.Message;
-                SessionState.SetString(ReloadCompletionStateKey, completion.Message);
-            }
+            public string id = string.Empty;
+            public bool pending;
+            public string message = string.Empty;
         }
-
-        static void RestoreReloadCompletion()
-        {
-            if (completedUncollected != null)
-                return;
-
-            var restored = SessionState.GetString(ReloadCompletionStateKey, string.Empty);
-            if (restored.Length == 0)
-                return;
-
-            completedUncollected = restored;
-        }
-
-        internal sealed class WaitCancelledException : OperationCanceledException { }
-
     }
 }

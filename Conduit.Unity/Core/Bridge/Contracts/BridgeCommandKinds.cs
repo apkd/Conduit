@@ -13,7 +13,7 @@ namespace Conduit
                 BridgeCommandTypes.PlayMode              => BridgeCommandKind.PlayMode,
                 BridgeCommandTypes.EditMode              => BridgeCommandKind.EditMode,
                 BridgeCommandTypes.Screenshot            => BridgeCommandKind.Screenshot,
-                BridgeCommandTypes.Record                => BridgeCommandKind.Record,
+                BridgeCommandTypes.RecordSession         => BridgeCommandKind.Record,
                 BridgeCommandTypes.GetDependencies       => BridgeCommandKind.GetDependencies,
                 BridgeCommandTypes.FindReferencesTo      => BridgeCommandKind.FindReferencesTo,
                 BridgeCommandTypes.FindMissingScripts    => BridgeCommandKind.FindMissingScripts,
@@ -61,11 +61,11 @@ namespace Conduit
                 or BridgeCommandKind.ProfilerBrowse;
 
         public static bool SupportsCancellation(BridgeCommandKind commandKind)
-            => IsTest(commandKind) || commandKind is BridgeCommandKind.Record or BridgeCommandKind.ExecuteCode or BridgeCommandKind.DiscardScenes;
+            => IsTest(commandKind) || commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.DiscardScenes;
 
         // Even a cached snippet asks its target for compiler metadata before admission.
         public static bool CanRunAlongsideSnippets(BridgeCommandKind commandKind)
-            => commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.Reflect or BridgeCommandKind.ViewIl
+            => commandKind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.Record or BridgeCommandKind.Reflect or BridgeCommandKind.ViewIl
                 or BridgeCommandKind.CompilationReferences or BridgeCommandKind.AssemblyBlob;
     }
 }

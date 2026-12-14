@@ -91,7 +91,7 @@ namespace Conduit
             try
             {
                 // wall-clock ticks remain meaningful across domain reloads and process replacement.
-                return Enabled && IsTrackedTool(toolName)
+                return Enabled && IsTrackedTool(PublicToolName(toolName))
                     ? DateTime.UtcNow.Ticks
                     : 0L;
             }
@@ -113,7 +113,7 @@ namespace Conduit
                 if (startedUtcTicks > completedUtcTicks)
                     return;
 
-                RecordDuration(toolName, TimeSpan.FromTicks(completedUtcTicks - startedUtcTicks).TotalMilliseconds);
+                RecordDuration(PublicToolName(toolName), TimeSpan.FromTicks(completedUtcTicks - startedUtcTicks).TotalMilliseconds);
             }
             catch (Exception exception)
             {
@@ -181,6 +181,9 @@ namespace Conduit
                 ConduitDiagnostics.Error("Failed to finish restart usage tracking.", exception);
             }
         }
+
+        static string PublicToolName(string commandType)
+            => commandType == BridgeCommandTypes.RecordSession ? BridgeCommandTypes.Record : commandType;
 
         internal static void RecordDuration(string toolName, double durationMilliseconds)
         {

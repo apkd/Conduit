@@ -11,42 +11,50 @@ namespace Conduit
         static readonly object cacheGate = new();
         static readonly Dictionary<string, ProbeResult> probeCache = new(StringComparer.Ordinal);
 
-        internal static ProbeResult Probe(FfmpegEncoderSpec spec)
+        internal static void RequireAudio(string codec)
+        {
+            var probe = Probe(codec, () => new[]
+            {
+                "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-frames:a", "1", "-c:a", codec,
+            });
+            if (!probe.Supported)
+                throw new InvalidOperationException($"FFmpeg audio encoder '{codec}' is unavailable: {probe.Diagnostic}");
+        }
+
+        internal static ProbeResult Probe(FfmpegEncoderSpec spec) =>
+            Probe(spec.ProbeKey, () =>
+            {
+                var arguments = new List<string>(spec.PreInputArguments)
+                {
+                    "-f", "lavfi",
+                    "-i", "color=c=black:s=256x256:r=1:d=1",
+                    "-frames:v", "1",
+                    "-an",
+                    "-vf", spec.ProbeFilter,
+                };
+                arguments.AddRange(spec.CodecArguments);
+                return arguments;
+            });
+
+        static ProbeResult Probe(string key, Func<IReadOnlyList<string>> arguments)
         {
             lock (cacheGate)
-                if (probeCache.TryGetValue(spec.ProbeKey, out var cached))
+                if (probeCache.TryGetValue(key, out var cached))
                     return cached;
 
-            var result = ProbeCore(spec);
+            var result = ProbeCore(arguments());
             if (result.Cacheable)
                 lock (cacheGate)
-                    probeCache[spec.ProbeKey] = result;
+                    probeCache[key] = result;
 
             return result;
         }
 
-        static ProbeResult ProbeCore(FfmpegEncoderSpec spec)
+        static ProbeResult ProbeCore(IReadOnlyList<string> arguments)
         {
             try
             {
-                var arguments = new List<string>
-                {
-                    "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-                };
-                arguments.AddRange(spec.PreInputArguments);
-                arguments.AddRange(
-                    new[]
-                    {
-                        "-f", "lavfi",
-                        "-i", "color=c=black:s=256x256:r=1:d=1",
-                        "-frames:v", "1",
-                        "-an",
-                        "-vf", spec.ProbeFilter,
-                    }
-                );
-                arguments.AddRange(spec.CodecArguments);
-                arguments.AddRange(new[] { "-f", "null", "-" });
-
                 var startInfo = new ProcessStartInfo
                 {
                     FileName = FfmpegExecutable.Path,
@@ -55,7 +63,11 @@ namespace Conduit
                     RedirectStandardError = true,
                     CreateNoWindow = true,
                 };
+                foreach (var argument in new[] { "-hide_banner", "-nostdin", "-loglevel", "error", "-y" })
+                    startInfo.ArgumentList.Add(argument);
                 foreach (var argument in arguments)
+                    startInfo.ArgumentList.Add(argument);
+                foreach (var argument in new[] { "-f", "null", "-" })
                     startInfo.ArgumentList.Add(argument);
 
                 using var process = Process.Start(startInfo)

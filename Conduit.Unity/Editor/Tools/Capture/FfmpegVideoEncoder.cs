@@ -20,7 +20,10 @@ namespace Conduit
         readonly StringBuilder diagnostic = new();
         readonly FfmpegEncoderSpec spec;
         readonly RecordOutputPath outputPath;
+        readonly bool fragmented;
+        readonly FfmpegAviPipe? avi;
         Process? process;
+        bool wroteFrame;
         bool aborted;
         bool finished;
 
@@ -29,25 +32,52 @@ namespace Conduit
             RecordOutputPath outputPath,
             int width,
             int height,
-            int frameRate)
+            RecordSettings settings,
+            int sampleRate,
+            int channels)
         {
             this.spec = spec;
             this.outputPath = outputPath;
-            process = StartPrimaryProcess(width, height, frameRate);
+            fragmented = settings.AdjustDeltaTime && outputPath.IsMp4;
+            var audioCodec = sampleRate > 0 ? outputPath.IsMp4 ? "aac" : "libopus" : null;
+            if (audioCodec != null)
+                FfmpegEncoderProbe.RequireAudio(audioCodec);
+
+            process = StartPrimaryProcess(width, height, settings.FrameRate, audioCodec);
+            if (audioCodec == null)
+                return;
+
+            try
+            {
+                avi = new(process.StandardInput.BaseStream, width, height, settings.FrameRate, sampleRate, channels);
+            }
+            catch
+            {
+                Abort();
+                process.Dispose();
+                throw;
+            }
         }
 
         internal string EncoderName => spec.DisplayName;
+        internal bool HasPartialOutput => fragmented && wroteFrame
+            && new FileInfo(outputPath.PartialPath) is { Exists: true, Length: > 0 };
 
         internal static FfmpegVideoEncoder Start(
             RecordSettings settings,
             RecordOutputPath outputPath,
             int width,
-            int height)
+            int height,
+            int sampleRate = 0,
+            int channels = 0)
         {
+            if (sampleRate > 0 && (channels is not (1 or 2) || settings.Format == "gif"))
+                throw new InvalidOperationException("FFmpeg recording audio requires mono or stereo input and MP4 or WebM output.");
+
             var spec = FfmpegEncoderSelector.Select(settings.Format, settings.Crf);
             try
             {
-                return new(spec, outputPath, width, height, settings.FrameRate);
+                return new(spec, outputPath, width, height, settings, sampleRate, channels);
             }
             catch
             {
@@ -56,32 +86,30 @@ namespace Conduit
             }
         }
 
-        internal void WriteFrame(NativeArray<byte> frame)
+        internal void WriteFrame(NativeArray<byte> frame, ReadOnlySpan<float> audio = default)
         {
             var runningProcess = GetRunningProcess();
-            runningProcess.StandardInput.BaseStream.Write(frame.AsReadOnlySpan());
+            if (avi != null)
+                avi.WriteFrame(frame.AsReadOnlySpan(), audio);
+            else
+                runningProcess.StandardInput.BaseStream.Write(frame.AsReadOnlySpan());
+            wroteFrame = true;
         }
 
-        internal void Finish()
+        internal void Finish(ReadOnlySpan<float> finalSamples = default)
         {
             var runningProcess = GetRunningProcess();
-            try
-            {
-                runningProcess.StandardInput.Close();
-                WaitForSuccessfulExit(runningProcess, "video encoding");
-                ClearProcess(runningProcess);
-                runningProcess.Dispose();
+            if (!finalSamples.IsEmpty)
+                avi!.WriteAudio(finalSamples);
+            runningProcess.StandardInput.Close();
+            WaitForSuccessfulExit(runningProcess, "video encoding");
+            ClearProcess(runningProcess);
+            runningProcess.Dispose();
 
-                if (spec.IsGif)
-                    FinishGif();
-                else
-                    CompleteOutput(outputPath.PartialPath);
-            }
-            catch
-            {
-                outputPath.DeleteTemporaryFiles();
-                throw;
-            }
+            if (spec.IsGif)
+                FinishGif();
+            else
+                CompleteOutput(outputPath.PartialPath);
         }
 
         internal void Abort()
@@ -99,9 +127,7 @@ namespace Conduit
             if (runningProcess == null)
                 return;
 
-            try { runningProcess.StandardInput.Close(); }
-            catch { }
-
+            // killing first unblocks a writer stuck in the stdin pipe during editor shutdown.
             try
             {
                 if (!runningProcess.HasExited)
@@ -121,10 +147,10 @@ namespace Conduit
             }
 
             runningProcess?.Dispose();
-            outputPath.DeleteTemporaryFiles();
+            outputPath.DeleteTemporaryFiles(preservePartial: HasPartialOutput);
         }
 
-        Process StartPrimaryProcess(int width, int height, int frameRate)
+        Process StartPrimaryProcess(int width, int height, int frameRate, string? audioCodec)
         {
             var arguments = new List<string>
             {
@@ -134,8 +160,8 @@ namespace Conduit
                 "-y",
             };
             arguments.AddRange(spec.PreInputArguments);
-            arguments.AddRange(
-                new[]
+            if (audioCodec == null)
+                arguments.AddRange(new[]
                 {
                     "-f", "rawvideo",
                     "-pixel_format", "rgba",
@@ -143,10 +169,30 @@ namespace Conduit
                     "-framerate", frameRate.ToString(),
                     "-i", "pipe:0",
                     "-an",
-                    "-vf", spec.InputFilter,
-                }
-            );
+                });
+            else
+                arguments.AddRange(new[]
+                {
+                    "-f", "avi", "-i", "pipe:0",
+                    "-c:a", audioCodec, "-b:a", outputPath.IsMp4 ? "192k" : "160k",
+                    "-ar", "48000", "-ac", "2",
+                });
+
+            arguments.AddRange(new[] { "-vf", spec.InputFilter });
             arguments.AddRange(spec.CodecArguments);
+            if (fragmented)
+            {
+                // publish self-contained keyframe groups instead of relying on a final MP4 index.
+                arguments.AddRange(new[]
+                {
+                    "-g", (frameRate * 2).ToString(),
+                    "-movflags", "+frag_keyframe+delay_moov+default_base_moof",
+                    "-flush_packets", "1",
+                });
+            }
+            else if (outputPath.IsMp4)
+                arguments.AddRange(new[] { "-movflags", "+faststart" });
+
             arguments.Add(spec.IsGif ? outputPath.IntermediatePath : outputPath.PartialPath);
 
             var startInfo = CreateStartInfo(arguments, redirectInput: true);
@@ -184,7 +230,6 @@ namespace Conduit
                 }
             );
             CompleteOutput(outputPath.PartialPath);
-            outputPath.DeleteTemporaryFiles();
         }
 
         void OnErrorDataReceived(object sender, DataReceivedEventArgs eventArgs)

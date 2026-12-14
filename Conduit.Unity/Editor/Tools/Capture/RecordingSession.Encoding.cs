@@ -2,14 +2,10 @@
 
 using System;
 using System.Globalization;
-using System.IO;
 using System.Threading;
-using System.Threading.Tasks;
 using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 namespace Conduit
 {
@@ -20,6 +16,15 @@ namespace Conduit
             CaptureSlot? retained = null;
             long expectedSequence = 0;
             long writtenFrameCount = 0;
+            void Write(CaptureSlot slot)
+            {
+                var samples = slot.SampleCount > 0
+                    ? slot.Samples.AsReadOnlySpan()[..slot.SampleCount]
+                    : audio.RealtimeFrame(writtenFrameCount);
+                encoder.WriteFrame(slot.Buffer, samples);
+                audio.FramesWritten(++writtenFrameCount);
+            }
+
             try
             {
                 while (true)
@@ -61,13 +66,9 @@ namespace Conduit
 
                     var repeatedFrame = retained ?? current;
                     for (var repeat = 0; repeat < current.RepeatPrevious; repeat++)
-                    {
-                        encoder.WriteFrame(repeatedFrame.Buffer);
-                        writtenFrameCount++;
-                    }
+                        Write(repeatedFrame);
 
-                    encoder.WriteFrame(current.Buffer);
-                    writtenFrameCount++;
+                    Write(current);
 
                     lock (gate)
                     {
@@ -83,24 +84,25 @@ namespace Conduit
                 }
 
                 if (retained == null)
-                    throw new InvalidOperationException(
-                        lastCaptureDiagnostic == null
-                            ? "No video frame was captured."
-                            : $"No video frame was captured: {lastCaptureDiagnostic}"
-                    );
-
-                for (var repeat = 0; repeat < trailingRepeatCount; repeat++)
                 {
-                    encoder.WriteFrame(retained.Buffer);
-                    writtenFrameCount++;
+                    if (scheduledFrameCount > 0)
+                        throw new InvalidOperationException(lastCaptureDiagnostic ?? "No video frame was captured.");
+
+                    // an open-ended recording can be stopped before the first accepted frame
+                    encoder.Abort();
+                    writerCompletion.TrySetResult(true);
+                    return;
                 }
 
-                if (writtenFrameCount != settings.FrameCount)
+                for (var repeat = 0; repeat < trailingRepeatCount; repeat++)
+                    Write(retained);
+
+                if (writtenFrameCount != scheduledFrameCount)
                     throw new InvalidOperationException(
-                        $"Video frame accounting failed: wrote {writtenFrameCount} of {settings.FrameCount} frames."
+                        $"Video frame accounting failed: wrote {writtenFrameCount} of {scheduledFrameCount} frames."
                     );
 
-                encoder.Finish();
+                encoder.Finish(finalSamples);
                 writerCompletion.TrySetResult(true);
             }
             catch (Exception exception)
@@ -126,55 +128,37 @@ namespace Conduit
                 return;
 
             completing = true;
-            RestoreCaptureDeltaTime();
             Unsubscribe();
             var exception = writerCompletion.Task.Exception?.GetBaseException();
             if (exception != null && !abortRequested)
                 Abort(exception.Message); // completes any GPU requests the failed writer left behind
 
             writerThread.Join();
-            var result = exception == null
-                ? RecordCompletion.Success(BuildSuccessMessage())
-                : RecordCompletion.Failure(
-                    $"Recording failed for {outputPath.RelativePath}: {exception.Message}"
-                );
+            var result = Snapshot();
+            result.State = exception != null || captureFailure != null ? RecordingState.Failed : RecordingState.Completed;
+            if (exception != null || scheduledFrameCount == 0)
+                result.Path = null;
+            result.PartialPath = encoder.HasPartialOutput ? outputPath.RelativePartialPath : null;
+            result.Reason = exception?.Message ?? captureFailure ??
+                (scheduledFrameCount == 0 ? "No frames were accepted; no file was created." : endReason);
 
             Dispose();
+            onCompleted(result);
             completion.TrySetResult(result);
-            onCompleted(this, result);
         }
 
-        void OnBeforeAssemblyReload()
+        void OnBeforeAssemblyReload() => FinishBeforeTeardown("Unity reloaded scripts.");
+
+        void OnEditorQuitting() => FinishBeforeTeardown("The Editor is quitting.");
+
+        void FinishBeforeTeardown(string reason)
         {
-            if (writerCompletion.Task.IsCompleted)
-            {
-                var exception = writerCompletion.Task.Exception?.GetBaseException();
-                if (exception != null && !abortRequested)
-                    Abort(exception.Message);
+            Stop(reason);
+            // the writer no longer needs Editor updates after Stop drains outstanding readbacks
+            if (!writerThread.Join(TimeSpan.FromSeconds(10)))
+                Abort("FFmpeg did not finish before Unity teardown.");
 
-                writerThread.Join();
-                var completedMessage = exception == null
-                    ? BuildSuccessMessage()
-                    : $"Previous recording failed for {outputPath.RelativePath}: {exception.Message}";
-                SessionState.SetString(RecordTool.ReloadCompletionStateKey, completedMessage);
-                Dispose();
-                return;
-            }
-
-            Abort("Recording was interrupted by a Unity domain reload.");
-            writerThread.Join();
-            var message = writerCompletion.Task.Status == TaskStatus.RanToCompletion
-                ? BuildSuccessMessage()
-                : $"Previous recording failed for {outputPath.RelativePath}: Unity reloaded scripts before capture completed.";
-            SessionState.SetString(RecordTool.ReloadCompletionStateKey, message);
-            Dispose();
-        }
-
-        void OnEditorQuitting()
-        {
-            Abort("Recording was interrupted because the Unity editor is quitting.");
-            writerThread.Join();
-            Dispose();
+            CompleteOnMainThread();
         }
 
         void RestoreCaptureDeltaTime()
@@ -189,30 +173,20 @@ namespace Conduit
         void Unsubscribe()
         {
             EditorApplication.update -= OnEditorUpdate;
+            EditorApplication.pauseStateChanged -= OnPauseStateChanged;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             EditorApplication.quitting -= OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeAssemblyReload;
         }
-
-        static string UnwrapCompletion(RecordCompletion result)
-        {
-            if (!result.Succeeded)
-                throw new InvalidOperationException(result.Message);
-
-            return result.Message;
-        }
-
-        string BuildSuccessMessage()
-            => $"Recording complete: {outputPath.RelativePath}\n"
-               + $"Encoder: {encoder.EncoderName}; frames: {settings.FrameCount}; held frames: {droppedFrameCount}.";
 
         static void ValidateAdjustedTime(RecordSettings settings)
         {
             if (!settings.AdjustDeltaTime)
                 return;
 
-            if (!EditorApplication.isPlaying || EditorApplication.isPaused)
+            if (!EditorApplication.isPlaying)
                 throw new InvalidOperationException(
-                    "adjustDeltaTime=true requires unpaused Play Mode."
+                    "adjustDeltaTime=true requires Play Mode."
                 );
 
             if (Math.Abs(Time.captureDeltaTime) > float.Epsilon)
@@ -227,13 +201,17 @@ namespace Conduit
             return scaled % 2 == 0 ? scaled : scaled - 1;
         }
 
-        static CaptureSlot[] CreateSlots(int byteCount)
+        static CaptureSlot[] CreateSlots(int byteCount, int audioCapacity)
         {
             var slots = new CaptureSlot[SlotCount];
             try
             {
                 for (var index = 0; index < slots.Length; index++)
-                    slots[index] = new(index, byteCount);
+                {
+                    var slot = slots[index] = new(index, byteCount);
+                    if (audioCapacity != 0)
+                        slot.Samples = new(audioCapacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+                }
 
                 return slots;
             }

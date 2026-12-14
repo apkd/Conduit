@@ -1,14 +1,10 @@
 #nullable enable
 
 using System;
-using System.Globalization;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Conduit
@@ -19,28 +15,38 @@ namespace Conduit
 
         readonly object gate = new();
         readonly RecordSettings settings;
+        readonly RecordingHooks hooks;
+        readonly bool playMode;
+        readonly string id;
         readonly EditorCaptureSource source;
         readonly RecordOutputPath outputPath;
         readonly RenderTexture staging;
         readonly CaptureSlot[] slots;
         readonly FfmpegVideoEncoder encoder;
+        readonly RecordingAudio audio;
         readonly Thread writerThread;
-        readonly TaskCompletionSource<RecordCompletion> completion = new(
+        readonly TaskCompletionSource<RecordingStatus> completion = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         readonly TaskCompletionSource<bool> writerCompletion = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        readonly Action<RecordingSession, RecordCompletion> onCompleted;
+        readonly Action<RecordingStatus> onCompleted;
 
-        TaskCompletionSource<bool>? waitCancellation;
-        double startedAt;
+        long skippedFrameCount;
+        string? endReason;
+        string? captureFailure;
+        bool paddedDelta;
+        double lastUpdate;
+        double elapsed;
+        bool frameExcluded;
         long scheduledFrameCount;
         long pendingFrameCount;
         long issuedSequenceCount;
         long droppedFrameCount;
         int lastGameFrame;
         int trailingRepeatCount;
+        float[]? finalSamples;
         float previousCaptureDeltaTime;
         bool ownsCaptureDeltaTime;
         bool captureEnded;
@@ -52,19 +58,26 @@ namespace Conduit
 
         RecordingSession(
             RecordSettings settings,
+            RecordingHooks hooks,
+            string id,
             EditorCaptureSource source,
             RecordOutputPath outputPath,
             RenderTexture staging,
             CaptureSlot[] slots,
             FfmpegVideoEncoder encoder,
-            Action<RecordingSession, RecordCompletion> onCompleted)
+            RecordingAudio audio,
+            Action<RecordingStatus> onCompleted)
         {
             this.settings = settings;
+            this.hooks = hooks;
+            playMode = EditorApplication.isPlaying;
+            this.id = id;
             this.source = source;
             this.outputPath = outputPath;
             this.staging = staging;
             this.slots = slots;
             this.encoder = encoder;
+            this.audio = audio;
             this.onCompleted = onCompleted;
             writerThread = new(WriteFrames)
             {
@@ -73,16 +86,37 @@ namespace Conduit
             };
         }
 
-        internal bool ResultClaimed { get; private set; }
+        internal Task<RecordingStatus> Completion => completion.Task;
 
-        internal string StartedMessage =>
-            $"Recording started: {outputPath.RelativePath}\n"
-            + $"Target: {settings.Target}; {staging.width}x{staging.height} at {settings.FrameRate} fps; encoder: {encoder.EncoderName}.\n"
-            + "Call `record` again to wait for completion, or perform editor actions before waiting.";
+        internal RecordingStatus Snapshot()
+        {
+            var state = captureEnded ? RecordingState.Finalizing
+                : playMode && EditorApplication.isPaused ? RecordingState.Paused
+                : RecordingState.Recording;
+            return new()
+            {
+                Id = id,
+                State = state,
+                Target = settings.Target,
+                Path = outputPath.RelativePath,
+                PartialPath = settings.AdjustDeltaTime && outputPath.IsMp4 ? outputPath.RelativePartialPath : null,
+                Width = staging.width,
+                Height = staging.height,
+                Encoder = encoder.EncoderName,
+                HasAudio = audio.SampleRate > 0,
+                Audio = audio.Description,
+                FrameRate = settings.FrameRate,
+                RecordedFrames = scheduledFrameCount,
+                SkippedFrames = skippedFrameCount,
+                HeldFrames = droppedFrameCount,
+                Reason = captureFailure ?? endReason,
+            };
+        }
 
         internal static async Task<RecordingSession> CreateAsync(
             RecordSettings settings,
-            Action<RecordingSession, RecordCompletion> onCompleted)
+            string id,
+            Action<RecordingStatus> onCompleted)
         {
             ValidateAdjustedTime(settings);
             if (!SystemInfo.supportsAsyncGPUReadback)
@@ -92,30 +126,37 @@ namespace Conduit
 
             var source = await EditorCaptureSource.CreateAsync(settings.Target);
             FfmpegVideoEncoder? encoder = null;
+            RecordingAudio? audio = null;
             RenderTexture? staging = null;
             CaptureSlot[]? slots = null;
             try
             {
+                ValidateAdjustedTime(settings); // showing a target can span a Play Mode transition
+                var hooks = EditorApplication.isPlaying ? RecordingHooks.Project : RecordingHooks.None;
                 var width = ScaleEven(source.Width, settings.ResolutionScale);
                 var height = ScaleEven(source.Height, settings.ResolutionScale);
                 var outputPath = RecordOutputPath.Allocate(
                     ConduitAssetPathUtility.GetProjectRootPath(),
                     settings.Format
                 );
-                encoder = FfmpegVideoEncoder.Start(settings, outputPath, width, height);
+                audio = RecordingAudio.Start(settings, hooks, EditorApplication.isPlaying);
+                encoder = FfmpegVideoEncoder.Start(settings, outputPath, width, height, audio.SampleRate, audio.Channels);
                 staging = GpuCapture.CreateStagingTexture(
                     width,
                     height,
                     readWrite: source.CaptureReadWrite
                 );
-                slots = CreateSlots(checked(width * height * 4));
+                slots = CreateSlots(checked(width * height * 4), audio.SlotCapacity);
                 var session = new RecordingSession(
                     settings,
+                    hooks,
+                    id,
                     source,
                     outputPath,
                     staging,
                     slots,
                     encoder,
+                    audio,
                     onCompleted
                 );
                 foreach (var slot in slots)
@@ -137,6 +178,7 @@ namespace Conduit
 
                 encoder?.Dispose();
                 source.Dispose();
+                audio?.Dispose();
                 throw;
             }
         }
@@ -149,10 +191,19 @@ namespace Conduit
                 // wait for a newly rendered game frame instead of sampling the partial frame in which capture starts
                 Time.captureDeltaTime = 1f / settings.FrameRate + 1e-7f;
                 ownsCaptureDeltaTime = true;
+                paddedDelta = true;
                 lastGameFrame = Time.frameCount;
             }
+            else
+                lastGameFrame = -1;
 
-            startedAt = EditorApplication.timeSinceStartup;
+            if (playMode)
+            {
+                EditorApplication.pauseStateChanged += OnPauseStateChanged;
+                EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+            }
+
+            lastUpdate = EditorApplication.timeSinceStartup;
             EditorApplication.update += OnEditorUpdate;
             EditorApplication.quitting += OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
@@ -160,7 +211,7 @@ namespace Conduit
             try
             {
                 if (!settings.AdjustDeltaTime)
-                    TickRealtime(startedAt);
+                    TickRealtime(lastUpdate);
             }
             catch (Exception exception)
             {
@@ -170,48 +221,17 @@ namespace Conduit
             }
         }
 
-        internal async Task<string> WaitAsync()
+        void OnPauseStateChanged(PauseState state)
         {
-            ResultClaimed = true;
-            var cancellation = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            );
-            waitCancellation = cancellation;
-            try
-            {
-                var completedTask = await Task.WhenAny(completion.Task, cancellation.Task);
-                if (completion.Task.IsCompleted)
-                    return UnwrapCompletion(await completion.Task);
-
-                if (completedTask == cancellation.Task)
-                {
-                    ResultClaimed = false;
-                    throw new RecordTool.WaitCancelledException();
-                }
-
-                return UnwrapCompletion(await completion.Task);
-            }
-            finally
-            {
-                if (ReferenceEquals(waitCancellation, cancellation))
-                    waitCancellation = null;
-            }
+            // Exclude the whole pause even if Unity dispatches no updates until resume.
+            lastUpdate = EditorApplication.timeSinceStartup;
+            lastGameFrame = Time.frameCount;
         }
 
-        internal bool CancelWait()
-            => waitCancellation?.TrySetResult(true) == true;
-
-        internal string BuildStatusLine()
+        void OnPlayModeStateChanged(PlayModeStateChange state)
         {
-            var elapsed = settings.AdjustDeltaTime
-                ? Math.Min(settings.DurationSeconds, (double)scheduledFrameCount / settings.FrameRate)
-                : Math.Min(settings.DurationSeconds, EditorApplication.timeSinceStartup - startedAt);
-            var elapsedText = elapsed.ToString("0.0", CultureInfo.InvariantCulture);
-            var durationText = settings.DurationSeconds.ToString("0.0", CultureInfo.InvariantCulture);
-            var phase = captureEnded
-                ? "encoding"
-                : $"{elapsedText}/{durationText}s";
-            return $"Recording: {settings.Target} -> {outputPath.RelativePath} ({phase}, {encoder.EncoderName})";
+            if (state == PlayModeStateChange.ExitingPlayMode)
+                Stop("Play Mode ended.");
         }
 
         public void Dispose()
@@ -221,7 +241,7 @@ namespace Conduit
 
             disposed = true;
             Unsubscribe();
-            RestoreCaptureDeltaTime();
+            EndCapture();
             encoder.Dispose();
             source.Dispose();
             staging.Release();
@@ -253,67 +273,112 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                Abort(exception.Message);
+                FailCapture(exception.Message);
             }
         }
 
         void TickAdjustedTime()
         {
-            if (!EditorApplication.isPlaying || EditorApplication.isPaused)
+            if (!EditorApplication.isPlaying)
             {
-                Abort("Adjusted-time recording requires unpaused Play Mode for its entire duration.");
+                Stop("Play Mode ended.");
                 return;
             }
 
             var gameFrame = Time.frameCount;
+            if (EditorApplication.isPaused)
+            {
+                lastGameFrame = gameFrame;
+                return;
+            }
             if (gameFrame == lastGameFrame)
                 return;
 
             if (gameFrame != lastGameFrame + 1)
             {
-                Abort("Unity advanced more than one game frame between adjusted-time captures.");
+                FailCapture("Unity advanced more than one game frame between adjusted-time captures.");
                 return;
             }
 
             lastGameFrame = gameFrame;
+            // both the initial timing adjustment and continuity track rendered frames, not output frames
+            if (paddedDelta)
+            {
+                Time.captureDeltaTime = 1f / settings.FrameRate;
+                paddedDelta = false;
+            }
+
+            if (hooks.ShouldCaptureFrame?.Invoke() == false)
+            {
+                skippedFrameCount++;
+                return;
+            }
+
+            if (captureEnded) // the project hook can end the session
+                return;
+
             var slot = AcquireSlot(block: true);
             if (slot == null)
                 throw new InvalidOperationException("The FFmpeg writer stopped before adjusted-time capture completed.");
 
-            if (!source.TryCapture(staging, out var diagnostic))
+            try
             {
-                ReleaseUnusedSlot(slot);
-                Abort(diagnostic);
-                return;
+                if (!source.TryCapture(staging, out var diagnostic))
+                    throw new InvalidOperationException(diagnostic);
+
+                // Attach this completed game frame's samples before making it visible to the writer.
+                slot.SampleCount = audio.Capture(scheduledFrameCount, slot.Samples);
+                if (captureEnded) // a project audio callback may stop the session
+                    return;
+                IssueReadback(slot, repeatPrevious: 0);
+            }
+            finally
+            {
+                if (slot.State == SlotState.Reserved)
+                    ReleaseUnusedSlot(slot);
             }
 
-            IssueReadback(slot, repeatPrevious: 0);
             scheduledFrameCount++;
-            if (scheduledFrameCount == 1)
-                Time.captureDeltaTime = 1f / settings.FrameRate;
-
-            if (scheduledFrameCount >= settings.FrameCount)
-                EndCapture(0);
+            if (scheduledFrameCount == settings.FrameCount)
+                Stop("Output duration reached.");
         }
 
         void TickRealtime(double now)
         {
-            var elapsed = Math.Max(0d, now - startedAt);
+            if (playMode && EditorApplication.isPaused)
+                return;
+
+            var delta = Math.Max(0d, now - lastUpdate);
+            lastUpdate = now;
+            if (hooks.ShouldCaptureFrame != null && lastGameFrame != Time.frameCount)
+            {
+                lastGameFrame = Time.frameCount;
+                frameExcluded = !hooks.ShouldCaptureFrame();
+                if (frameExcluded)
+                    skippedFrameCount++;
+            }
+            if (frameExcluded || captureEnded)
+                return;
+
+            elapsed += delta;
             var dueFrameCount = Math.Min(
-                settings.FrameCount,
+                settings.FrameCount!.Value,
                 checked((long)Math.Floor(elapsed * settings.FrameRate) + 1L)
             );
-            if (dueFrameCount > scheduledFrameCount)
+            while (scheduledFrameCount < dueFrameCount)
             {
-                pendingFrameCount += dueFrameCount - scheduledFrameCount;
-                scheduledFrameCount = dueFrameCount;
+                audio.ScheduleRealtime(scheduledFrameCount);
+                if (captureEnded)
+                    return;
+                pendingFrameCount++;
+                scheduledFrameCount++;
             }
 
             if (pendingFrameCount > 0)
             {
                 if (!source.IsValid)
                 {
-                    Abort($"The recording target '{settings.Target}' was closed during capture.");
+                    FailCapture($"The recording target '{settings.Target}' was closed during capture.");
                     return;
                 }
 
@@ -337,13 +402,8 @@ namespace Conduit
                 }
             }
 
-            if (scheduledFrameCount < settings.FrameCount)
-                return;
-
-            var trailing = checked((int)Math.Min(int.MaxValue, pendingFrameCount));
-            droppedFrameCount += trailing;
-            pendingFrameCount = 0;
-            EndCapture(trailing);
+            if (scheduledFrameCount == settings.FrameCount)
+                Stop("Output duration reached.");
         }
 
     }

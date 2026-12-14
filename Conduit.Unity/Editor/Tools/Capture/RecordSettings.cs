@@ -9,47 +9,29 @@ namespace Conduit
     {
         internal RecordSettings(
             string target,
-            double durationSeconds,
+            double? durationSeconds,
             bool adjustDeltaTime,
             int frameRate,
             float resolutionScale,
             string format,
-            int crf)
+            int crf,
+            bool audio = true)
         {
-            Target = target;
-            DurationSeconds = durationSeconds;
-            AdjustDeltaTime = adjustDeltaTime;
-            FrameRate = frameRate;
-            ResolutionScale = resolutionScale;
-            Format = format;
-            Crf = crf;
-            FrameCount = checked((int)Math.Ceiling(durationSeconds * frameRate));
-        }
-
-        internal string Target { get; }
-        internal double DurationSeconds { get; }
-        internal bool AdjustDeltaTime { get; }
-        internal int FrameRate { get; }
-        internal float ResolutionScale { get; }
-        internal string Format { get; }
-        internal int Crf { get; }
-        internal int FrameCount { get; }
-
-        internal static RecordSettings Parse(string? target, string[] args)
-        {
-            var normalizedTarget = target?.Trim() ?? string.Empty;
-            if (normalizedTarget.Length == 0)
+            target = target.Trim();
+            if (target.Length == 0)
                 throw new InvalidOperationException("Recording target was empty.");
 
-            var duration = ParseDouble("duration_seconds");
-            var adjustDeltaTime = ParseBool("adjust_delta_time");
-            var frameRate = ParseInt("frame_rate");
-            var resolutionScale = ParseFloat("resolution_scale");
-            var format = Get("format").Trim().ToLowerInvariant();
-            var crf = ParseInt("crf");
-
-            if (!double.IsFinite(duration) || duration <= 0d || duration > 1800d)
-                throw new InvalidOperationException("durationSeconds must be greater than zero and at most 1800.");
+            format = format.Trim().ToLowerInvariant();
+            var longPlay = adjustDeltaTime && format is not ("webm" or "gif");
+            if (durationSeconds is { } duration)
+            {
+                if (!double.IsFinite(duration) || duration <= 0 || !longPlay && duration > 1800)
+                    throw new InvalidOperationException(longPlay
+                        ? "durationSeconds must be positive and finite."
+                        : "durationSeconds must be greater than zero and at most 1800.");
+            }
+            else if (!longPlay)
+                throw new InvalidOperationException("Omitting durationSeconds requires fixed-step MP4 recording.");
 
             if (frameRate is < 1 or > 240)
                 throw new InvalidOperationException("frameRate must be from 1 through 240.");
@@ -66,24 +48,49 @@ namespace Conduit
             if (format != "gif" && (crf is < 0 || crf > maximumCrf))
                 throw new InvalidOperationException($"crf must be from 0 through {maximumCrf} for {format}.");
 
+            Target = target;
+            AdjustDeltaTime = adjustDeltaTime;
+            FrameRate = frameRate;
+            ResolutionScale = resolutionScale;
+            Format = format;
+            Crf = crf;
+            Audio = audio;
+            FrameCount = durationSeconds.HasValue
+                ? checked((long)Math.Ceiling(durationSeconds.Value * frameRate))
+                : null;
+        }
+
+        internal string Target { get; }
+        internal bool AdjustDeltaTime { get; }
+        internal int FrameRate { get; }
+        internal float ResolutionScale { get; }
+        internal string Format { get; }
+        internal int Crf { get; }
+        internal long? FrameCount { get; }
+        internal bool Audio { get; }
+
+        internal static RecordSettings Parse(string[] args)
+        {
+            var duration = Get("duration_seconds", "");
             return new(
-                normalizedTarget,
-                duration,
-                adjustDeltaTime,
-                frameRate,
-                resolutionScale,
-                format,
-                crf
+                Get("target"),
+                duration.Length == 0 ? null : ParseDouble(duration),
+                ParseBool("adjust_delta_time"),
+                ParseInt("frame_rate"),
+                ParseFloat("resolution_scale"),
+                Get("format"),
+                ParseInt("crf"),
+                ParseBool("audio", "true")
             );
 
-            string Get(string key)
+            string Get(string key, string? fallback = null)
             {
                 var prefix = key + "=";
                 foreach (var argument in args)
                     if (argument.StartsWith(prefix, StringComparison.Ordinal))
                         return argument[prefix.Length..];
 
-                throw new InvalidOperationException($"Missing record argument '{key}'.");
+                return fallback ?? throw new InvalidOperationException($"Missing record argument '{key}'.");
             }
 
             int ParseInt(string key)
@@ -96,13 +103,13 @@ namespace Conduit
                     ? value
                     : throw new InvalidOperationException($"Record argument '{key}' was not a number.");
 
-            double ParseDouble(string key)
-                => double.TryParse(Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            static double ParseDouble(string text)
+                => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                     ? value
-                    : throw new InvalidOperationException($"Record argument '{key}' was not a number.");
+                    : throw new InvalidOperationException("durationSeconds was not a number.");
 
-            bool ParseBool(string key)
-                => bool.TryParse(Get(key), out var value)
+            bool ParseBool(string key, string? fallback = null)
+                => bool.TryParse(Get(key, fallback), out var value)
                     ? value
                     : throw new InvalidOperationException($"Record argument '{key}' was not true or false.");
         }

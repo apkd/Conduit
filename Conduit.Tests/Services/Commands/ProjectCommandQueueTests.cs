@@ -111,6 +111,7 @@ public sealed class ProjectCommandQueueTests
     [Arguments(BridgeCommandTypes.ExecuteCode)]
     [Arguments(BridgeCommandTypes.Reflect)]
     [Arguments(BridgeCommandTypes.ViewIl)]
+    [Arguments(BridgeCommandTypes.RecordSession)]
     public async Task SharedCommandsCannotOvertakeAnExclusiveCommand(string followingKind, CancellationToken ct)
     {
         var session = new ProjectSession("/tmp/conduit-overlap");
@@ -216,42 +217,35 @@ public sealed class ProjectCommandQueueTests
     }
 
     [Test]
-    public async Task RecordCallerCancellationReportsThatBackgroundCaptureContinues(CancellationToken ct)
+    public async Task RecordingStopCanReleaseASuspendedSnippet(CancellationToken ct)
     {
-        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var session = new ProjectSession(@"B:\Projects\Sample");
+        var session = new ProjectSession("/tmp/conduit-record-stop");
+        var waiting = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.ExecuteCode }, ct);
+        var stop = new QueuedProjectCommand(session, new() { CommandType = BridgeCommandTypes.RecordSession, Args = ["action=stop"] }, ct);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var queue = new ProjectCommandQueue(
             NullLogger<ProjectCommandQueue>.Instance,
-            async (_, ct) =>
+            async (command, lifetime) =>
             {
-                started.TrySetResult(true);
-                await release.Task.WaitAsync(ct);
-                finished.TrySetResult(true);
-                return ToolExecutionResult.Success("finished");
+                if (command == waiting)
+                {
+                    command.Started!.SetResult();
+                    await stopped.Task.WaitAsync(lifetime);
+                }
+                else if (command == stop)
+                    stopped.SetResult();
+
+                return ToolExecutionResult.Success("");
             },
             shutdown.Token
         );
-
-        using var callerCancellation = new CancellationTokenSource();
-        var resultTask = queue.EnqueueAsync(
-            new(session, new() { CommandType = BridgeCommandTypes.Record }, callerCancellation.Token),
-            callerCancellation.Token
-        );
-
         try
         {
-            await started.Task.WaitAsync(ct);
-            callerCancellation.Cancel();
-            var result = await resultTask.WaitAsync(ct);
-
-            await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.Cancelled);
-            await Assert.That(result.Diagnostic).Contains("Any active recording continues");
-
-            release.TrySetResult(true);
-            await finished.Task.WaitAsync(ct);
+            var snippet = queue.EnqueueAsync(waiting, ct);
+            await waiting.Started!.Task.WaitAsync(ct);
+            await Assert.That((await queue.EnqueueAsync(stop, ct)).Outcome).IsEqualTo(ToolOutcome.Success);
+            await Assert.That((await snippet.WaitAsync(ct)).Outcome).IsEqualTo(ToolOutcome.Success);
         }
         finally
         {

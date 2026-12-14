@@ -11,6 +11,7 @@ namespace Conduit
         public const string EditMode = "editmode";
         public const string Screenshot = "screenshot";
         public const string Record = "record";
+        internal const string RecordSession = "record_session"; // older Editors interpret repeated record calls as waits
         public const string GetDependencies = "get_dependencies";
         public const string FindReferencesTo = "find_references_to";
         public const string FindMissingScripts = "find_missing_scripts";

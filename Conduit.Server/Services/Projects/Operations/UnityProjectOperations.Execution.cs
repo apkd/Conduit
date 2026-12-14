@@ -125,8 +125,10 @@ public sealed partial class UnityProjectOperations
                     token.ThrowIfCancellationRequested();
                 }
 
-                command.TrackUsage = true;
-                command.IncludeBackgroundLogs = true;
+                // one MCP wait issues many short observations, none of which should drain the Editor log.
+                var poll = command is { CommandType: BridgeCommandTypes.RecordSession, Args: ["action=poll"] };
+                command.TrackUsage = !poll || command.Target == null;
+                command.IncludeBackgroundLogs = !poll;
                 var result = player
                     ? await ExecutePlayerCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct)
                     : await ExecuteEditorCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct);
@@ -171,8 +173,14 @@ public sealed partial class UnityProjectOperations
         if (execution.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
             return null;
 
-        // a lost discard result cannot authorize discarding newer edits.
-        if (kind != BridgeCommandKind.DiscardScenes && ShouldReplayRequest(execution))
+        // a lost response must not authorize discarding newer edits or mutating a different recording.
+        var canReplay = kind switch
+        {
+            BridgeCommandKind.DiscardScenes => false,
+            BridgeCommandKind.Record => command.Args is ["action=status" or "action=poll"],
+            _ => true,
+        };
+        if (canReplay && ShouldReplayRequest(execution))
         {
             await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
             // protocol 10 mode commands reattach by repeating the original command and ID.

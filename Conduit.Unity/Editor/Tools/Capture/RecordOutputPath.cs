@@ -18,6 +18,8 @@ namespace Conduit
             IntermediatePath = Path.Combine(directory, baseName + ".recording.mkv");
             PalettePath = Path.Combine(directory, baseName + ".palette.png");
             RelativePath = $"Library/{OutputDirectoryName}/{baseName}{extension}";
+            RelativePartialPath = $"Library/{OutputDirectoryName}/{baseName}.partial{extension}";
+            IsMp4 = extension == ".mp4";
         }
 
         internal string AbsolutePath { get; }
@@ -25,6 +27,8 @@ namespace Conduit
         internal string IntermediatePath { get; }
         internal string PalettePath { get; }
         internal string RelativePath { get; }
+        internal string RelativePartialPath { get; }
+        internal bool IsMp4 { get; }
 
         internal static RecordOutputPath Allocate(string projectPath, string format)
         {
@@ -84,9 +88,11 @@ namespace Conduit
                || suffix.Equals(".recording.mkv", StringComparison.OrdinalIgnoreCase)
                || suffix.Equals(".palette.png", StringComparison.OrdinalIgnoreCase);
 
-        internal void DeleteTemporaryFiles()
+        internal void DeleteTemporaryFiles(bool preservePartial = false)
         {
-            ConduitFileUtility.TryDelete(PartialPath);
+            if (!preservePartial)
+                ConduitFileUtility.TryDelete(PartialPath);
+
             ConduitFileUtility.TryDelete(IntermediatePath);
             ConduitFileUtility.TryDelete(PalettePath);
         }

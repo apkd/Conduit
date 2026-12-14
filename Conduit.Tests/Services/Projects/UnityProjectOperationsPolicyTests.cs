@@ -262,41 +262,85 @@ public sealed class UnityProjectOperationsPolicyTests
         await Assert.That(UnityToolTimeouts.ForCommand(BridgeCommandKind.ProfilerOverview)).IsEqualTo(TimeSpan.FromSeconds(90));
         await Assert.That(BridgeCommandKinds.Parse(BridgeCommandTypes.ProfilerBrowse)).IsEqualTo(BridgeCommandKind.ProfilerBrowse);
         await Assert.That(UnityToolTimeouts.ForCommand(BridgeCommandKind.ProfilerBrowse)).IsEqualTo(TimeSpan.FromSeconds(90));
-        await Assert.That(BridgeCommandKinds.Parse(BridgeCommandTypes.Record)).IsEqualTo(BridgeCommandKind.Record);
-        await Assert.That(UnityToolTimeouts.ForCommand(BridgeCommandKind.Record)).IsEqualTo(TimeSpan.FromMinutes(240));
-        await Assert.That(BridgeCommandKinds.SupportsCancellation(BridgeCommandKind.Record)).IsTrue();
+        await Assert.That(BridgeCommandKinds.Parse(BridgeCommandTypes.RecordSession)).IsEqualTo(BridgeCommandKind.Record);
     }
 
     [Test]
-    public async Task RecordArgs_UseInvariantWireValues()
+    [Arguments(1.25, true)]
+    [Arguments(null, false)]
+    public async Task RecordArgs_UseInvariantWireValues(double? duration, bool audio)
     {
         var previousCulture = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
             var args = UnityProjectOperations.BuildRecordArgs(
-                durationSeconds: 1.25f,
+                target: "game_view",
+                durationSeconds: duration,
                 adjustDeltaTime: true,
                 frameRate: 60,
                 resolutionScale: 0.5f,
                 format: "x265",
-                crf: 23
+                crf: 23,
+                audio: audio
             );
 
-            await Assert.That(args).IsEquivalentTo(
-            [
-                "duration_seconds=1.25",
-                "adjust_delta_time=true",
-                "frame_rate=60",
-                "resolution_scale=0.5",
-                "format=x265",
-                "crf=23",
-            ]);
+            var values = args.Select(a => a.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]);
+            var seconds = values["duration_seconds"];
+            double? parsed = seconds == "" ? null : double.Parse(seconds, CultureInfo.InvariantCulture);
+            await Assert.That(parsed).IsEqualTo(duration);
+            await Assert.That(bool.Parse(values["audio"])).IsEqualTo(audio);
+            await Assert.That(float.Parse(values["resolution_scale"], CultureInfo.InvariantCulture)).IsEqualTo(0.5f);
         }
         finally
         {
             CultureInfo.CurrentCulture = previousCulture;
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RecordingWaitStaysBoundToOneSessionWhenAnotherWaitIsCancelled(bool replaced, CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var cancel = new CancellationTokenSource();
+        var first = Wait(cancel.Token);
+        var second = Wait(ct);
+        cancel.Cancel();
+        await Assert.That(async () => await first).Throws<OperationCanceledException>();
+        await Assert.That(second.IsCompleted).IsFalse();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var result = await second.WaitAsync(ct);
+        await Assert.That(result.Outcome).IsEqualTo(replaced ? ToolOutcome.Exception : ToolOutcome.Success);
+
+        Task<ToolExecutionResult> Wait(CancellationToken token) =>
+            UnityProjectOperations.WaitForRecordingAsync((command, _) =>
+            {
+                var payload = command.Target switch
+                {
+                    null => """{"id":"a","pending":true,"message":"recording"}""",
+                    "a" when replaced => """{"id":"b","pending":false,"message":"wrong session"}""",
+                    "a" => """{"id":"a","pending":false,"message":"complete"}""",
+                    _ => throw new InvalidOperationException("Unexpected recording ID."),
+                };
+                return Task.FromResult(ToolExecutionResult.Success("", payload));
+            }, TimeSpan.FromMinutes(1), clock, token);
+    }
+
+    [Test]
+    public async Task RecordingWaitReturnsProgressAtTheClientDeadline(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var wait = UnityProjectOperations.WaitForRecordingAsync(
+            (_, _) => Task.FromResult(ToolExecutionResult.Success("", """{"id":"a","pending":true,"message":"still recording"}""")),
+            TimeSpan.FromSeconds(5), clock, ct);
+        clock.Advance(TimeSpan.FromSeconds(5));
+
+        var result = await wait.WaitAsync(ct);
+        await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.Success);
+        await Assert.That(result.ReturnValue).Contains("still recording");
     }
 
     [Test]

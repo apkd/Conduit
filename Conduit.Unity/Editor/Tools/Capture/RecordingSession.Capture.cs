@@ -1,15 +1,10 @@
 #nullable enable
 
 using System;
-using System.Globalization;
-using System.IO;
 using System.Threading;
-using System.Threading.Tasks;
 using Unity.Collections;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 namespace Conduit
 {
@@ -109,14 +104,31 @@ namespace Conduit
             }
         }
 
-        void EndCapture(int trailingRepeats)
+        void FailCapture(string diagnostic)
+        {
+            captureFailure = diagnostic;
+            Stop();
+        }
+
+        internal void Stop(string reason = "Stopped by caller.")
         {
             if (captureEnded)
                 return;
 
-            captureEnded = true;
-            trailingRepeatCount = trailingRepeats;
-            RestoreCaptureDeltaTime();
+            endReason = reason;
+            // Publish the last partial mixer block before the writer can observe the end.
+            if (captureFailure == null && scheduledFrameCount != 0)
+            {
+                try { finalSamples = audio.Drain(scheduledFrameCount); }
+                catch (Exception exception) { captureFailure = exception.Message; }
+            }
+            lock (gate)
+            {
+                trailingRepeatCount = checked((int)pendingFrameCount);
+                droppedFrameCount += trailingRepeatCount;
+                captureEnded = true;
+            }
+            EndCapture();
             // static editor views may not dispatch another GPU callback after capture ends
             CompletePendingReadbacks();
             lock (gate)
@@ -131,12 +143,19 @@ namespace Conduit
             abortRequested = true;
             abortDiagnostic = diagnostic;
             captureEnded = true;
-            RestoreCaptureDeltaTime();
+            EndCapture();
             CompletePendingReadbacks();
             lock (gate)
                 Monitor.PulseAll(gate);
 
             encoder.Abort();
+        }
+
+        void EndCapture()
+        {
+            RestoreCaptureDeltaTime();
+            try { audio.Dispose(); }
+            catch (Exception exception) { captureFailure ??= exception.Message; }
         }
 
         void CompletePendingReadbacks()
@@ -162,6 +181,8 @@ namespace Conduit
 
             internal RecordingSession? Owner;
             internal NativeArray<byte> Buffer;
+            internal NativeArray<float> Samples;
+            internal int SampleCount;
             internal AsyncGPUReadbackRequest Request;
             internal readonly Action<AsyncGPUReadbackRequest> Callback;
             internal SlotState State;
@@ -171,6 +192,8 @@ namespace Conduit
 
             public void Dispose()
             {
+                if (Samples.IsCreated)
+                    Samples.Dispose();
                 if (Buffer.IsCreated)
                     Buffer.Dispose();
             }

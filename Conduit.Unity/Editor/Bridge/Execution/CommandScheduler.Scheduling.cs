@@ -112,10 +112,7 @@ namespace Conduit
                 if (operation.Kind == BridgeCommandKind.DiscardScenes)
                     return; // a scene reload can only be withdrawn before it starts
 
-                var cancelled = operation.Kind == BridgeCommandKind.Record
-                    ? RecordTool.CancelWait()
-                    : testRunMonitor.Cancel();
-                if (!cancelled)
+                if (!testRunMonitor.Cancel())
                     ConduitDiagnostics.Warn($"Could not cancel Unity request '{requestId}'.");
 
                 return;
@@ -127,11 +124,6 @@ namespace Conduit
             var result = operation.Kind switch
             {
                 BridgeCommandKind.ExecuteCode or BridgeCommandKind.DiscardScenes => BridgeCommandResult.RequestCancelled(),
-                BridgeCommandKind.Record => new BridgeCommandResult
-                    {
-                        outcome = ToolOutcome.Cancelled,
-                        diagnostic = "The recording wait was cancelled; any active recording continues in the background.",
-                    },
                 _ => RunTestsTool.CreateRequestCancelledResult(),
             };
             FinishOperation(operation, result);

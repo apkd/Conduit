@@ -14,6 +14,45 @@ namespace Conduit
         static readonly Dictionary<string, (MethodInfo Method, string DisplayName)> snippets
             = new(StringComparer.OrdinalIgnoreCase);
 
+        static (MethodInfo Method, string DisplayName) Load(
+            BridgeArtifact[] artifacts,
+            string? typeName,
+            string? requestedDisplayName,
+            Func<BridgeArtifact, byte[]> decode)
+        {
+            BridgeArtifact? assemblyArtifact = null;
+            BridgeArtifact? pdb = null;
+            foreach (var artifact in artifacts)
+            {
+                if (artifact.name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    assemblyArtifact ??= artifact;
+                else if (artifact.name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+                    pdb ??= artifact;
+            }
+
+            if (assemblyArtifact == null)
+                throw new InvalidOperationException("The MCP server did not provide a compiled snippet assembly.");
+
+            if (!snippets.TryGetValue(assemblyArtifact.sha256, out var snippet))
+            {
+                var assembly = CompiledAssembly.Load(
+                    decode(assemblyArtifact),
+                    pdb == null ? null : decode(pdb)
+                );
+                var generatedTypeName = typeName ?? string.Empty;
+                var type = assembly.GetType(generatedTypeName, throwOnError: true)
+                           ?? throw new TypeLoadException($"Generated snippet type '{generatedTypeName}' was not found.");
+                var method = type.GetMethod(
+                    "Execute",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+                ) ?? throw new MissingMethodException(type.FullName, "Execute");
+                snippet = (method, requestedDisplayName ?? assemblyArtifact.name);
+                snippets[assemblyArtifact.sha256] = snippet;
+            }
+
+            return snippet;
+        }
+
         internal static async Task<BridgeCommandResult> ExecuteAsync(
             BridgeArtifact[] artifacts,
             string? typeName,
@@ -25,36 +64,7 @@ namespace Conduit
             var displayName = requestedDisplayName;
             try
             {
-                BridgeArtifact? assemblyArtifact = null;
-                BridgeArtifact? pdb = null;
-                foreach (var artifact in artifacts)
-                {
-                    if (artifact.name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                        assemblyArtifact ??= artifact;
-                    else if (artifact.name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
-                        pdb ??= artifact;
-                }
-
-                if (assemblyArtifact == null)
-                    throw new InvalidOperationException("The MCP server did not provide a compiled snippet assembly.");
-
-                if (!snippets.TryGetValue(assemblyArtifact.sha256, out var snippet))
-                {
-                    var assembly = CompiledAssembly.Load(
-                        decode(assemblyArtifact),
-                        pdb == null ? null : decode(pdb)
-                    );
-                    var generatedTypeName = typeName ?? string.Empty;
-                    var type = assembly.GetType(generatedTypeName, throwOnError: true)
-                               ?? throw new TypeLoadException($"Generated snippet type '{generatedTypeName}' was not found.");
-                    var method = type.GetMethod(
-                        "Execute",
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
-                    ) ?? throw new MissingMethodException(type.FullName, "Execute");
-                    snippet = (method, requestedDisplayName ?? assemblyArtifact.name);
-                    snippets[assemblyArtifact.sha256] = snippet;
-                }
-
+                var snippet = Load(artifacts, typeName, requestedDisplayName, decode);
                 displayName = snippet.DisplayName;
                 timings?.Split(BridgePhase.Load);
                 ct.ThrowIfCancellationRequested();

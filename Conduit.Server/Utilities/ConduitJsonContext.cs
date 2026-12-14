@@ -26,6 +26,8 @@ namespace Conduit;
 [JsonSerializable(typeof(ToolExceptionInfo))]
 [JsonSerializable(typeof(ProjectListItem))]
 [JsonSerializable(typeof(ProfilerRecordAction))]
+[JsonSerializable(typeof(RecordAction))]
+[JsonSerializable(typeof(RecordingPoll))]
 [JsonSerializable(typeof(ProfilerOverviewMode))]
 [JsonSerializable(typeof(ProfilerBrowseSort))]
 [JsonSerializable(typeof(Dictionary<string, string>))]

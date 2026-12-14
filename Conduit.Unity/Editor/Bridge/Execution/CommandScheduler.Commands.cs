@@ -55,30 +55,6 @@ namespace Conduit
             );
 #endif
 
-        async Task ExecuteRecordAsync(PendingOperationState operation)
-        {
-            try
-            {
-                await CompleteCurrentAsync(
-                    BridgeCommandResult.Success(await RecordTool.ExecuteAsync(operation.Target, operation.Args))
-                );
-            }
-            catch (RecordTool.WaitCancelledException)
-            {
-                await CompleteCurrentAsync(
-                    new()
-                    {
-                        outcome = ToolOutcome.Cancelled,
-                        diagnostic = "The recording wait was cancelled; recording continues in the background.",
-                    }
-                );
-            }
-            catch (Exception exception)
-            {
-                await CompleteCurrentAsync(CreateExceptionResult(exception));
-            }
-        }
-
         Task ExecuteFindReferencesToAsync(PendingOperationState operation)
             => ExecuteCommandAsync(() => AssetReferencesTool.FindReferencesTo(operation.Target ?? string.Empty, operation.RebuildCache));
 

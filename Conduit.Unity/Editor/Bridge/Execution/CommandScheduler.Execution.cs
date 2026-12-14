@@ -25,9 +25,6 @@ namespace Conduit
                     case BridgeCommandKind.Screenshot:
                         await ExecuteScreenshotAsync(operation);
                         break;
-                    case BridgeCommandKind.Record:
-                        await ExecuteRecordAsync(operation);
-                        break;
                     case BridgeCommandKind.GetDependencies:
                         await ExecuteGetDependenciesAsync(operation);
                         break;
@@ -124,6 +121,7 @@ namespace Conduit
                 else
                     result = operation.Kind switch
                     {
+                        BridgeCommandKind.Record => await RecordTool.ExecuteAsync(operation),
                         BridgeCommandKind.Reflect => ReflectionTool.Reflect(operation.Args),
                         BridgeCommandKind.ViewIl => ViewIlTool.Execute(operation.Target ?? string.Empty),
                         BridgeCommandKind.CompilationReferences => CompilationReferencesTool.GetManifest(),

@@ -22,12 +22,57 @@ using UnityEngine.TestTools;
 public sealed partial class ConduitMcpToolsTests
 {
     [Test]
-    public void RecordCommand_ParsesAndSupportsWaitCancellation()
+    public void RecordingControls_CanReleaseASuspendedSnippet()
     {
-        var command = ConduitToolRunner.ParseIncomingCommand(BridgeCommandTypes.Record);
+        var schedule = new EditorCommandSchedule();
+        var waiter = new PendingOperationState { Kind = BridgeCommandKind.ExecuteCode, IsAcknowledged = true };
+        var stop = new PendingOperationState
+        {
+            Kind = ConduitToolRunner.ParseIncomingCommand(BridgeCommandTypes.RecordSession),
+            IsAcknowledged = true,
+        };
+        schedule.Enqueue(waiter);
+        schedule.Enqueue(stop);
+        Assert.That(schedule.StartNext(), Is.SameAs(waiter));
+        Assert.That(schedule.StartNext(), Is.SameAs(stop));
+    }
 
-        Assert.That(command, Is.EqualTo(BridgeCommandKind.Record));
-        Assert.That(BridgeCommandKinds.SupportsCancellation(command), Is.True);
+    [Test]
+    public void RecordSettings_AllowUnboundedAndLongFixedStepMovies()
+    {
+        var settings = RecordSettings.Parse(new[]
+        {
+            "target=game_view", "adjust_delta_time=true", "frame_rate=60",
+            "resolution_scale=1", "format=auto", "crf=23",
+        });
+        Assert.That(settings.FrameCount, Is.Null);
+
+        var longRun = new RecordSettings("game_view", 6650, true, 60, 1, "x264", 23);
+        Assert.That(longRun.FrameCount, Is.EqualTo(6650L * 60));
+    }
+
+    [TestCase("webm", true)]
+    [TestCase("gif", true)]
+    [TestCase("x264", false)]
+    public void RecordSettings_RequireDurationOutsideFixedStepMp4(string format, bool adjusted)
+        => Assert.Throws<InvalidOperationException>(
+            () => new RecordSettings("game_view", null, adjusted, 60, 1, format, 23));
+
+    [Test]
+    public void RecordingStatus_ReloadRetainsOutputTimeWithoutCountingSkippedFrames()
+    {
+        var result = new RecordingStatus
+        {
+            Id = Guid.NewGuid().ToString("N"), State = RecordingState.Completed,
+            Path = "Library/Recordings/1.mp4", FrameRate = 60,
+            RecordedFrames = 90, SkippedFrames = 5000,
+        };
+        var restored = JsonUtility.FromJson<RecordingStatus>(JsonUtility.ToJson(result));
+        Assert.That(restored.Id, Is.EqualTo(result.Id));
+        Assert.That(restored.State, Is.EqualTo(result.State));
+        Assert.That(restored.Path, Is.EqualTo(result.Path));
+        Assert.That(restored.OutputSeconds, Is.EqualTo(1.5));
+        Assert.That(restored.SkippedFrames, Is.EqualTo(result.SkippedFrames));
     }
 
     [Test]
@@ -93,9 +138,9 @@ public sealed partial class ConduitMcpToolsTests
     public void RecordSettings_ParseAndRoundDurationUpToAWholeFrame()
     {
         var settings = RecordSettings.Parse(
-            " game_view ",
             new[]
             {
+                "target= game_view ",
                 "duration_seconds=1.01",
                 "adjust_delta_time=true",
                 "frame_rate=60",
@@ -122,6 +167,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var args = new[]
         {
+            "target=game_view",
             "duration_seconds=1",
             "adjust_delta_time=false",
             "frame_rate=60",
@@ -135,7 +181,7 @@ public sealed partial class ConduitMcpToolsTests
                 args[index] = replacement;
 
         var exception = Assert.Throws<InvalidOperationException>(
-            () => RecordSettings.Parse("game_view", args)
+            () => RecordSettings.Parse(args)
         );
         Assert.That(exception!.Message, Does.Contain(expectedDiagnostic));
     }

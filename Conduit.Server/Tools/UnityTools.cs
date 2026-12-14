@@ -63,30 +63,36 @@ public sealed class UnityTools
         CancellationToken ct
     ) => ToToolResponseAsync(operations.ScreenshotAsync(projectPath, target, ct));
 
-    [McpServerTool(Name = CMD.Record, ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true)]
+    [McpServerTool(Name = CMD.Record, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description(
         """
-        Records a Unity editor view through FFmpeg. The first call starts recording and returns immediately; call again while recording to wait for the result.
-        Supported targets: game_view, scene_view, window:<name>. Supported formats: auto, x264, x265, x264_hw, x265_hw, webm, gif.
-        Output is stored under Library/Recordings. FFmpeg must be available on PATH.
+        Records a Unity Editor view under Library/Recordings using FFmpeg on PATH.
+        Start returns immediately; only start uses recording options. Status reports the active or last session.
+        Stop saves accepted frames. Wait allows other calls to run; cancelling it does not stop recording.
+        Fixed-step MP4 can run until stopped. Editor pause suspends it; leaving Play Mode finalizes it.
         """
     )]
     public static Task<CallToolResult> Record(
         [Description("Project path")] string projectPath,
-        [Description("Capture target: game_view, scene_view, or window:<name>")] string target,
-        [Description("Output duration in seconds, greater than zero and at most 1800")] float durationSeconds,
-        [Description("Use Time.captureDeltaTime for deterministic, smooth game-time capture. Requires unpaused play mode.")]
-        bool adjustDeltaTime,
+        [Description("Action to perform: start, status, stop, or wait")] RecordAction action,
         UnityProjectOperations operations,
-        [Description("Output frame rate from 1 through 240")] int frameRate = 30,
-        [Description("GPU capture scale from 0.1 through 1.0")] float resolution_scale = 0.5f,
+        [Description("Capture target: game_view, scene_view, or window:<name>")] string target = "game_view",
+        [Description("Positive output duration in seconds. Required and limited to 1800 for real-time, WebM and GIF.")]
+        double? durationSeconds = null,
+        [Description("Use Time.captureDeltaTime in Play Mode for fixed-step capture, even if encoding is slow.")]
+        bool adjustDeltaTime = true,
+        [Description("Output frame rate from 1 through 240")] int frameRate = 60,
+        [Description("GPU capture scale from 0.1 through 1.0")] float resolution_scale = 1f,
         [Description("Encoding format: auto, x264, x265, x264_hw, x265_hw, webm, or gif")]
         string format = "auto",
         [Description("Encoder quality value. Lower values generally preserve more detail; ignored for GIF.")] int crf = 23,
+        [Description("Use the project mix in Play Mode, falling back to enabled Unity audio for fixed-step movies. GIF and Edit Mode are silent. Set false to disable audio.")]
+        bool audio = true,
         CancellationToken ct = default
     ) => ToToolResponseAsync(
         operations.RecordAsync(
             projectPath,
+            action,
             target,
             durationSeconds,
             adjustDeltaTime,
@@ -94,6 +100,7 @@ public sealed class UnityTools
             resolution_scale,
             format,
             crf,
+            audio,
             ct
         )
     );

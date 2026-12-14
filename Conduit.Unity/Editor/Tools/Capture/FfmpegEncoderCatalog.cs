@@ -59,7 +59,6 @@ namespace Conduit
                             "-allow_sw", "0",
                             "-q:v", quality.ToString(),
                             "-tag:v", h265 ? "hvc1" : "avc1",
-                            "-movflags", "+faststart",
                         },
                         isGif: false
                     )
@@ -82,7 +81,6 @@ namespace Conduit
                         "-cq", crf.ToString(),
                         "-b:v", "0",
                         "-tag:v", h265 ? "hvc1" : "avc1",
-                        "-movflags", "+faststart",
                     },
                     isGif: false
                 )
@@ -99,7 +97,6 @@ namespace Conduit
                         "-global_quality", crf.ToString(),
                         "-preset", "veryfast",
                         "-tag:v", h265 ? "hvc1" : "avc1",
-                        "-movflags", "+faststart",
                     },
                     isGif: false
                 )
@@ -120,13 +117,7 @@ namespace Conduit
                 if (!h265)
                     codecArguments.AddRange(new[] { "-qp_b", qpB });
 
-                codecArguments.AddRange(
-                    new[]
-                    {
-                        "-tag:v", h265 ? "hvc1" : "avc1",
-                        "-movflags", "+faststart",
-                    }
-                );
+                codecArguments.AddRange(new[] { "-tag:v", h265 ? "hvc1" : "avc1" });
                 candidates.Add(
                     new(
                         h265 ? "hevc_amf" : "h264_amf",
@@ -152,7 +143,6 @@ namespace Conduit
                             "-c:v", h265 ? "hevc_vaapi" : "h264_vaapi",
                             "-qp", Mathf.Clamp(crf + 2, 0, 51).ToString(),
                             "-tag:v", h265 ? "hvc1" : "avc1",
-                            "-movflags", "+faststart",
                         },
                         isGif: false
                     )
@@ -172,7 +162,6 @@ namespace Conduit
                     "-c:v", "libx264",
                     "-preset", "veryfast",
                     "-crf", crf.ToString(),
-                    "-movflags", "+faststart",
                 },
                 isGif: false
             );
@@ -190,7 +179,6 @@ namespace Conduit
                     "-crf", crf.ToString(),
                     "-x265-params", "log-level=error",
                     "-tag:v", "hvc1",
-                    "-movflags", "+faststart",
                 },
                 isGif: false
             );
