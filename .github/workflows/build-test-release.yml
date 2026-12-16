@@ -412,20 +412,22 @@ jobs:
       fail-fast: false
       matrix:
         UNITY_VERSION: [
+          # 6.7 LTS
+          &unity-platform 6000.7.0f1,
           # 6.6
-          6000.6.0b6,
+          6000.6.12f1,
           # 6.5
-          6000.5.6f1,
+          6000.5.11f1,
           # 6.4
           6000.4.12f1,
           # 6.3 LTS
-          6000.3.21f1,
+          6000.3.30f1,
           # 6.2
           6000.2.15f1,
           # 6.1
           6000.1.17f1,
           # 6.0 LTS
-          6000.0.80f1,
+          &unity-consumer 6000.0.85f2,
         ]
 
     steps:
@@ -447,7 +449,7 @@ jobs:
           published as check annotations even when the Unity command fails; the original command
           outcome or missing reports then fail the job.
 
-          This is one entry in a seven-version Unity 6 matrix. Standalone player behavior is tested
+          This is one entry in the Unity 6 matrix. Standalone player behavior is tested
           by the player jobs; native Windows Editor behavior runs in a separate job.
 
           > The version-scoped GHCR BuildKit cache shortens image construction. It is disposable
@@ -578,7 +580,7 @@ jobs:
     timeout-minutes: 45
     env:
       PROJECT: /ConduitConsumerCI
-      UNITY_VERSION: 6000.0.80f1
+      UNITY_VERSION: *unity-consumer
 
     steps:
       - name: Describe job
@@ -595,7 +597,7 @@ jobs:
           = player build succeeds without Conduit.Unity.Runtime.dll
           ```
 
-          Unity 6000.0.80f1 builds the fixture scene in Docker. Afterward, the job searches both
+          Unity ${{ env.UNITY_VERSION }} builds the fixture scene in Docker. Afterward, the job searches both
           the project's compiled assemblies and the player output; finding the runtime MCP bridge
           in either location is a failure.
 
@@ -678,7 +680,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      UNITY_VERSION: 6000.4.12f1
+      UNITY_VERSION: *unity-platform
 
     steps:
       - name: Describe job
@@ -687,7 +689,7 @@ jobs:
           cat <<'EOF'
           ### Required native-Windows evidence
 
-          Unity 6000.4.12f1 is installed on the hosted Windows runner. The job creates a minimal
+          Unity ${{ env.UNITY_VERSION }} is installed on the hosted Windows runner. The job creates a minimal
           project, embeds the current package, injects this run's `conduit-win-x64` binary and runs
           the Windows-compatible EditMode selection.
 
@@ -843,7 +845,7 @@ jobs:
     timeout-minutes: 45
     env:
       PROJECT: /ConduitPlayerCI
-      UNITY_VERSION: 6000.4.12f1
+      UNITY_VERSION: *unity-platform
 
     steps:
       - name: Describe job
@@ -855,7 +857,7 @@ jobs:
           ```text
           current package + player manifest
                     ↓
-          Unity 6000.4.12f1 in Docker
+          Unity ${{ env.UNITY_VERSION }} in Docker
           development · StandaloneLinux64 · Mono · runtime bridge enabled
                     ↓
           complete test-player-linux workflow artifact
@@ -946,7 +948,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      UNITY_VERSION: 6000.4.12f1
+      UNITY_VERSION: *unity-platform
 
     steps:
       - name: Describe job
@@ -955,7 +957,7 @@ jobs:
           cat <<'EOF'
           ### One Windows build, two runtime environments
 
-          Unity 6000.4.12f1 builds the fixture scene on a Windows runner using these settings:
+          Unity ${{ env.UNITY_VERSION }} builds the fixture scene on a Windows runner using these settings:
           development player, `StandaloneWindows64`, Mono, embedded package, and
           `CONDUIT_INCLUDE_IN_DEBUG_BUILDS` enabled.
 
