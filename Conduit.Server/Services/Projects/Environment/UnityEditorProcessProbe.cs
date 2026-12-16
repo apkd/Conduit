@@ -65,10 +65,20 @@ static partial class UnityEditorProcessProbe
         if (handshake is not { EditorProcessId: > 0 })
             return null;
 
-        // Editors launched without -projectPath can still identify themselves through the bridge
-        var candidate = QueryUnityProcesses().FirstOrDefault(p => p.ProcessId == handshake.EditorProcessId);
-        return candidate.CommandLine is { } args && !EditorProjectPathArgumentRegex().IsMatch(args)
-            && !AuxiliaryUnityProcessArgumentRegex().IsMatch(args) ? ProcessInspection.TryGetProcess(candidate.ProcessId) : null;
+        // a namespace-local PID can collide with another Editor's host PID.
+        // without -projectPath only a unique bridge match identifies the Editor.
+        int? candidate = null;
+        foreach (var process in QueryUnityProcesses())
+        {
+            if (process.CommandLine is not { } args || EditorProjectPathArgumentRegex().IsMatch(args)
+                || AuxiliaryUnityProcessArgumentRegex().IsMatch(args)
+                || !ProcessInspection.MatchesReportedId(process.ProcessId, handshake.EditorProcessId))
+                continue;
+            if (candidate.HasValue)
+                return null;
+            candidate = process.ProcessId;
+        }
+        return candidate is { } pid ? ProcessInspection.TryGetProcess(pid) : null;
     }
 
     internal static UnityProjectProcessInfo? FindMatchingProjectProcess(
@@ -78,20 +88,20 @@ static partial class UnityEditorProcessProbe
     {
         var normalizedProjectPath = ProjectPathNormalizer.Normalize(projectPath);
         foreach (var processInfo in runningUnityProcesses)
-        {
-            // import workers use the editor executable and repeat their parent's project path
-            if (AuxiliaryUnityProcessArgumentRegex().IsMatch(processInfo.CommandLine ?? ""))
-                continue;
-
-            var processProjectPath = UnityProjectMetadata.TryExtractProjectPathFromCommandLine(
-                processInfo.CommandLine,
-                EditorProjectPathArgumentRegex()
-            );
-            if (string.Equals(processProjectPath, normalizedProjectPath, StringComparison.OrdinalIgnoreCase))
+            if (MatchesProject(processInfo, normalizedProjectPath))
                 return processInfo;
-        }
 
         return null;
+    }
+
+    internal static bool MatchesProject(UnityProjectProcessInfo process, string normalizedProjectPath)
+    {
+        // import workers use the editor executable and repeat their parent's project path
+        if (AuxiliaryUnityProcessArgumentRegex().IsMatch(process.CommandLine ?? ""))
+            return false;
+
+        var path = UnityProjectMetadata.TryExtractProjectPathFromCommandLine(process.CommandLine, EditorProjectPathArgumentRegex());
+        return string.Equals(path, normalizedProjectPath, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
     internal static UnityProjectProcessInfo[] QueryUnityProcesses()

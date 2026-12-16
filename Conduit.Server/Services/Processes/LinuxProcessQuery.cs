@@ -1,8 +1,9 @@
 #if CONDUIT_LINUX
 using System.Text;
+
 namespace Conduit;
 
-static class LinuxProcessQuery
+static partial class LinuxProcessQuery
 {
     internal static bool TryQueryProcessesByName(string processName, out UnityProjectProcessInfo[] processes)
     {
@@ -13,16 +14,10 @@ static class LinuxProcessQuery
         try
         {
             var results = new List<UnityProjectProcessInfo>();
-            foreach (var directoryPath in Directory.EnumerateDirectories("/proc"))
+            foreach (var (directoryPath, processId) in Processes())
             {
-                var processNameOffset = directoryPath.LastIndexOf(Path.DirectorySeparatorChar) + 1;
-                if (!int.TryParse(directoryPath.AsSpan(processNameOffset), out var processId))
-                    continue;
-
-                if (!TryReadProcessInfo(directoryPath, processId, processName, out var processInfo))
-                    continue;
-
-                results.Add(processInfo);
+                if (TryReadProcessInfo(directoryPath, processId, processName, out var processInfo))
+                    results.Add(processInfo);
             }
 
             processes = results.Count == 0 ? [] : results.ToArray();
@@ -32,6 +27,13 @@ static class LinuxProcessQuery
         {
             return false;
         }
+    }
+
+    static IEnumerable<(string Directory, int Id)> Processes()
+    {
+        foreach (var path in Directory.EnumerateDirectories("/proc"))
+            if (int.TryParse(Path.GetFileName(path.AsSpan()), out var pid))
+                yield return (path, pid);
     }
 
     static bool TryReadProcessInfo(string directoryPath, int processId, string processName, out UnityProjectProcessInfo processInfo)
@@ -44,11 +46,52 @@ static class LinuxProcessQuery
         if (!matches && comm?.StartsWith(processName, StringComparison.OrdinalIgnoreCase) != true)
             return false;
 
+        if (ReadStat(directoryPath) is { Exited: true } or { Forked: true } || IsCoreDumping(directoryPath))
+            return false;
+
         var commandLine = TryReadCommandLine(directoryPath, out var argv0);
         if (!matches && !MatchesProcessName(processName, null, argv0))
             return false;
         processInfo = new(processId, executablePath ?? (Path.IsPathRooted(argv0) ? argv0 : null), commandLine);
         return true;
+    }
+
+    readonly record struct ProcessStat(ulong Start, bool Forked, bool Exited);
+
+    static ProcessStat? ParseStat(ReadOnlySpan<char> stat)
+    {
+        // comm can itself contain spaces and closing parentheses. fields 3, 9 and 22
+        // are state, flags and start time in clock ticks since boot.
+        var end = stat.LastIndexOf(')');
+        Span<Range> fields = stackalloc Range[21];
+        if (end < 0)
+            return null;
+        var rest = stat[(end + 1)..];
+        if (rest.Split(fields, ' ', StringSplitOptions.RemoveEmptyEntries) < 20
+            || !uint.TryParse(rest[fields[6]], out var flags)
+            || !ulong.TryParse(rest[fields[19]], out var start))
+            return null;
+
+        const uint forkNoExec = 0x40; // PF_FORKNOEXEC survives reparenting, but not exec
+        return new(start, (flags & forkNoExec) != 0, rest[fields[0]] is "Z" or "X");
+    }
+
+    static ProcessStat? ReadStat(string directoryPath)
+    {
+        try { return ParseStat(File.ReadAllText(Path.Combine(directoryPath, "stat"))); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static bool IsCoreDumping(string directoryPath)
+    {
+        try
+        {
+            foreach (var line in File.ReadLines(Path.Combine(directoryPath, "status")))
+                if (line.StartsWith("CoreDumping:", StringComparison.Ordinal))
+                    return line.AsSpan("CoreDumping:".Length).Trim() is "1";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return false;
     }
 
     static bool MatchesProcessName(string processName, string? comm, string? executablePath)
@@ -104,13 +147,13 @@ static class LinuxProcessQuery
         }
     }
 
-    static string? TryReadCommandLine(string directoryPath, out string? argv0)
+    static string? TryReadCommandLine(string directoryPath, out string? argv0, ReadOnlySpan<byte> suffix = default)
     {
         argv0 = null;
         try
         {
             var bytes = File.ReadAllBytes(Path.Combine(directoryPath, "cmdline"));
-            if (bytes.Length == 0)
+            if (bytes.Length == 0 || !bytes.AsSpan().EndsWith(suffix))
                 return null;
             var terminator = Array.IndexOf(bytes, (byte)0);
             argv0 = Encoding.UTF8.GetString(bytes, 0, terminator < 0 ? bytes.Length : terminator);

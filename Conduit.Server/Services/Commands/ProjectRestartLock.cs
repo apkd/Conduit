@@ -1,8 +1,21 @@
+using System.Text.Json;
+
 namespace Conduit;
 
 // stdio clients own separate server processes, so restart exclusion must cross process boundaries
 sealed class ProjectRestartLock(FileStream stream) : IDisposable
 {
+    // the launcher can be a short-lived shell, not the Editor. only the launch
+    // tag survives successful startup, so a later server can drain crash forks.
+    readonly record struct State(Guid LaunchId, bool Starting, UnityEditorProcessRuntimeInfo? Process);
+
+    State state = Read(stream);
+
+    internal Guid LaunchId => state.LaunchId;
+    internal UnityEditorProcessRuntimeInfo? Launcher => state.Starting ? state.Process : null;
+    internal UnityEditorProcessRuntimeInfo? PendingEditor => state.Starting ? null : state.Process;
+    internal bool HasPendingStartup => state.Starting || state.Process != null;
+
     internal static ProjectRestartLock? TryAcquire(string projectPath)
     {
         string lockPath = GetLockPath(projectPath);
@@ -27,27 +40,32 @@ sealed class ProjectRestartLock(FileStream stream) : IDisposable
 
     static bool IsSharingViolation(IOException ex) => (ex.HResult & 0xffff) is 11 or 32;
 
-    // a replacement Editor can outlive the server that launched it
-    internal void Remember(UnityEditorProcessRuntimeInfo editor, Guid owner)
+    internal void BeginLaunch(Guid id, UnityEditorProcessRuntimeInfo? launcher) =>
+        Write(new(id, true, launcher));
+
+    internal void Remember(UnityEditorProcessRuntimeInfo editor) =>
+        Write(new(LaunchId, false, editor));
+
+    internal void Clear() => Write(new(LaunchId, false, null));
+
+    static State Read(FileStream stream)
     {
-        stream.Position = 0;
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        writer.Write(editor.ProcessId);
-        writer.Write(editor.StartedAtUtc.UtcTicks);
-        writer.Write(owner.ToByteArray());
+        if (stream.Length is 0 or > 1024)
+            return default;
+        try { return JsonSerializer.Deserialize<State>(stream); }
+        catch (JsonException) { return default; } // interrupted writes and legacy binary records
     }
 
-    internal Guid? OwnerOf(UnityEditorProcessRuntimeInfo? editor)
+    void Write(State value)
     {
-        if (editor is not { } current || stream.Length != sizeof(int) + sizeof(long) + 16)
-            return null;
+        if (state == value)
+            return;
         stream.Position = 0;
-        using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        return reader.ReadInt32() == current.ProcessId && reader.ReadInt64() == current.StartedAtUtc.UtcTicks
-            ? new Guid(reader.ReadBytes(16)) : null;
+        JsonSerializer.Serialize(stream, value);
+        stream.SetLength(stream.Position);
+        stream.Flush();
+        state = value;
     }
-
-    internal void Clear() => stream.SetLength(0);
 
     // library remains stable while Unity removes and recreates Temp during startup
     internal static string GetLockPath(string projectPath)

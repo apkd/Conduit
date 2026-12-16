@@ -92,17 +92,20 @@ public sealed partial class UnityEditorProcessController
         else
             builder.AppendLine("A graceful shutdown request was unavailable.");
 
-        if (environmentInspector.Inspect(projectPath).MatchedProcess is { } current && current.ProcessId != process.Id
+        using var current = environmentInspector.FindRestartProcess(environmentInspector.Inspect(projectPath), checkedSession);
+        if (current?.Id != process.Id
             || environmentInspector.TryReadProcessRuntime(process.Id) != editor
             || checkedSession != null && bridgeClient.TryGetLiveHandshake(projectPath, out var live)
                 && live?.SessionInstanceId != checkedSession.SessionInstanceId)
             return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during shutdown. Conduit did not force a restart.");
 
         ct.ThrowIfCancellationRequested();
-        builder.AppendLine("Force killing the editor process tree.");
+        builder.AppendLine("Force stopping the Unity Editor.");
         try
         {
-            process.Kill(entireProcessTree: true);
+            // a Linux child may have started an independent Editor. drain only
+            // verified fork copies after the original Editor exits.
+            process.Kill(entireProcessTree: !OperatingSystem.IsLinux());
         }
         catch (InvalidOperationException) when (process.HasExited)
         {
@@ -116,7 +119,7 @@ public sealed partial class UnityEditorProcessController
             return null;
         }
 
-        builder.AppendLine($"Force kill did not terminate the editor process tree within {killWait.TotalSeconds:0} seconds.");
+        builder.AppendLine($"Force kill did not terminate the Editor within {killWait.TotalSeconds:0} seconds.");
         return ToolExecutionResult.Timeout(killWait, builder.ToTrimmedString());
     }
 

@@ -10,7 +10,6 @@ public sealed partial class UnityEditorProcessController(
     UnityProjectRegistry projectRegistry,
     TimeProvider clock)
 {
-    readonly Guid owner = Guid.NewGuid();
     readonly ConcurrentDictionary<string, EditorLogProgress> restarts = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, EditorLogProgress> observedLocks = new(StringComparer.OrdinalIgnoreCase);
     internal const string RestartedProcessExitedDiagnostic = "The restarted Unity process has shut down or crashed.";
@@ -56,10 +55,33 @@ public sealed partial class UnityEditorProcessController(
                 detection?.Dispose();
                 using var ready = timing?.Measure("readiness");
                 builder.AppendLine("Another restart is already in progress.");
-                return await WaitForRestartedEditorAsync(projectPath, log, null, null, builder, ct);
+                // the old Editor can still answer during shutdown. read the launch
+                // identity only after its owner releases the cross-process lock.
+                while (true)
+                {
+                    using var handoff = ProjectRestartLock.TryAcquire(projectPath);
+                    if (handoff != null)
+                        return await WaitForRestartedEditorAsync(projectPath, log, null, handoff, builder, ct);
+                    log.Sample();
+                    if (log.IsQuiet)
+                        return ToolExecutionResult.NotConnected(projectPath, EditorLogProgress.Report(projectPath,
+                            $"Another Conduit process holds the restart lock for this project. This call did not start an Editor. {log.QuietReason}", log.Path));
+                    await Task.Delay(UnityToolTimeouts.RestartStartupPollInterval, clock, ct);
+                }
             }
-            snapshot = environmentInspector.Inspect(snapshot.ProjectPath);
-            var initialEditor = environmentInspector.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);
+            if (await InspectLaunchAsync(projectPath, restartLock, ct) is not { } inspected)
+                return DrainFailed(projectPath);
+            snapshot = inspected;
+            var differentLaunch = restartLock.LaunchId != Guid.Empty && !UnityEditorLaunch.Matches(snapshot.MatchedProcess, restartLock.LaunchId);
+            if (snapshot.MatchedProcess == null && restartLock.Launcher is { } launcher
+                && environmentInspector.TryReadProcessRuntime(launcher.ProcessId) == launcher)
+            {
+                detection?.Dispose();
+                using var ready = timing?.Measure("readiness");
+                builder.AppendLine("Waiting for the previous Unity launch to start the Editor.");
+                return await WaitForRestartedEditorAsync(projectPath, log, null, restartLock, builder, ct);
+            }
+            var initialEditor = TrackEditor(snapshot, restartLock.LaunchId);
             var offline = !snapshot.HasEditorClaim && await bridgeClient.IsEditorOfflineAsync(snapshot.ProjectPath, ct);
             var (checkedSession, dirtySceneResult) = offline
                 ? (null, null)
@@ -72,13 +94,12 @@ public sealed partial class UnityEditorProcessController(
                 detection?.Dispose();
                 return dirtySceneResult;
             }
-            var previousOwner = restartLock.OwnerOf(initialEditor);
             // a project-matched process is already identified even if the status request timed out.
             var handshake = checkedSession;
             if (handshake == null && !bridgeClient.TryGetLiveHandshake(projectPath, out handshake) && initialEditor == null && !offline)
                 handshake = (await bridgeClient.ProbeAsync(projectPath, null, ct)).Handshake;
             snapshot = environmentInspector.Inspect(snapshot.ProjectPath);
-            var currentEditor = environmentInspector.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);
+            var currentEditor = TrackEditor(snapshot, restartLock.LaunchId);
             var editorChanged = currentEditor != initialEditor;
             detection?.Dispose();
             // never terminate a newly discovered process that skipped the dirty-scene check
@@ -88,7 +109,8 @@ public sealed partial class UnityEditorProcessController(
                 return await WaitForRestartedEditorAsync(projectPath, log, null, restartLock, builder, ct);
             }
             if (currentEditor is { } current && (editorChanged || !responsive &&
-                (previousOwner.HasValue || projectRegistry.GetOrAddProject(projectPath).SawPreviousEditor(current)
+                (restartLock.HasPendingStartup || differentLaunch
+                 || projectRegistry.GetOrAddProject(projectPath).SawPreviousEditor(current)
                  || confirmed.HasValue)))
             {
                 var editorLogPath = environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath;
@@ -98,13 +120,13 @@ public sealed partial class UnityEditorProcessController(
                 {
                     using var ready = timing?.Measure("readiness");
                     builder.AppendLine($"Waiting for the replacement Unity Editor (pid={current.ProcessId}) to respond.");
-                    return await WaitForRestartedEditorAsync(projectPath, log, null, restartLock, builder, ct,
-                        resumeOwn: !editorChanged && previousOwner == owner);
+                    restartLock.Remember(current);
+                    return await WaitForRestartedEditorAsync(projectPath, log, null, restartLock, builder, ct);
                 }
                 var stalled = new RestartTarget(current, environmentInspector.GetEditorLogSnapshot(log.Path));
                 if (confirmed != stalled)
                 {
-                    restartLock.Remember(current, previousOwner ?? Guid.Empty);
+                    restartLock.Remember(current);
                     return StalledPrompt(projectPath, log, stalled);
                 }
                 builder.AppendLine($"Replacing the unresponsive Unity Editor (pid={current.ProcessId}). {log.QuietReason}");
@@ -114,7 +136,7 @@ public sealed partial class UnityEditorProcessController(
             {
                 if (environmentInspector.TryReadProcessRuntime(editorProcess.Id) is not { } actual
                     || currentEditor.HasValue && currentEditor != actual
-                    || checkedSession != null && !ProcessInspection.MatchesReportedId(actual.ProcessId, checkedSession.EditorProcessId))
+                    || handshake != null && !ProcessInspection.MatchesReportedId(actual.ProcessId, handshake.EditorProcessId))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during the restart check.");
                 if (responsive && confirmed != new RestartTarget(actual))
                 {
@@ -147,6 +169,9 @@ public sealed partial class UnityEditorProcessController(
             }
             else
                 restartLock.Clear();
+
+            if (!differentLaunch && !await UnityEditorLaunch.DrainAsync(projectPath, restartLock.LaunchId, ct))
+                return DrainFailed(projectPath);
 
             var launch = timing?.Measure("launch");
             var editorPath = environmentInspector.ResolveUnityEditorPath(snapshot, editorProcess);
@@ -191,9 +216,13 @@ public sealed partial class UnityEditorProcessController(
             }
 
             ct.ThrowIfCancellationRequested();
+            var launchId = OperatingSystem.IsLinux() ? Guid.NewGuid() : Guid.Empty;
+            if (launchId != Guid.Empty)
+                UnityEditorLaunch.Tag(startInfo, launchId);
             SystemdProcessIsolation.TryApply(startInfo);
             PrepareRestartLogPath(restartLogPath);
             log = restarts[projectPath] = new(restartLogPath, clock);
+            restartLock.BeginLaunch(launchId, null);
             restartedProcess = Process.Start(startInfo);
             launch?.Dispose();
 
@@ -203,6 +232,7 @@ public sealed partial class UnityEditorProcessController(
                 return ToolExecutionResult.NotConnected(snapshot.ProjectPath, builder.ToTrimmedString());
             }
 
+            restartLock.BeginLaunch(launchId, environmentInspector.TryReadProcessRuntime(restartedProcess.Id));
             builder.AppendLine($"Started Unity editor: {editorPath}");
             using var readiness = timing?.Measure("readiness");
             return await WaitForRestartedEditorAsync(snapshot.ProjectPath, log, restartedProcess, restartLock, builder, ct);
@@ -225,36 +255,64 @@ public sealed partial class UnityEditorProcessController(
         }
     }
 
+    async Task<UnityProjectEnvironmentSnapshot?> InspectLaunchAsync(string projectPath, ProjectRestartLock restartLock, CancellationToken ct)
+    {
+        var launchId = restartLock.LaunchId;
+        var snapshot = environmentInspector.Inspect(projectPath);
+        if (launchId == Guid.Empty || UnityEditorLaunch.Matches(snapshot.MatchedProcess, launchId))
+            return snapshot;
+
+        // a fork can inherit the lockfile. check it again after draining. the
+        // actual Editor may also have become visible since the first scan.
+        var (drained, wrapper) = await UnityEditorLaunch.RecoverAsync(projectPath, launchId, ct);
+        if (wrapper != null && restartLock.HasPendingStartup && restartLock.PendingEditor == null
+            && environmentInspector.TryReadProcessRuntime(wrapper) is { } launcher)
+            restartLock.BeginLaunch(launchId, launcher);
+        snapshot = environmentInspector.Inspect(projectPath);
+        return drained || UnityEditorLaunch.Matches(snapshot.MatchedProcess, launchId) ? snapshot : null;
+    }
+
+    UnityEditorProcessRuntimeInfo? TrackEditor(UnityProjectEnvironmentSnapshot snapshot, Guid launchId)
+    {
+        var editor = environmentInspector.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);
+        if (editor is { } runtime && UnityEditorLaunch.Matches(snapshot.MatchedProcess, launchId))
+            _ = UnityEditorLaunch.WatchExitAsync(snapshot.ProjectPath, launchId, runtime);
+        return editor;
+    }
+
+    static ToolExecutionResult DrainFailed(string projectPath) =>
+        ToolExecutionResult.NotConnected(projectPath,
+            "Could not verify that the previous Unity launch stopped. Conduit did not start another Editor.");
+
     async Task<ToolExecutionResult> WaitForRestartedEditorAsync(
         string projectPath,
         EditorLogProgress log,
         Process? restartedProcess,
-        ProjectRestartLock? restartLock,
+        ProjectRestartLock restartLock,
         StringBuilder builder,
-        CancellationToken ct,
-        bool resumeOwn = false
+        CancellationToken ct
     )
     {
-        bool own = restartedProcess != null || resumeOwn;
+        var launched = restartedProcess != null;
+        var launchId = restartLock.LaunchId;
         UnityEditorProcessRuntimeInfo? editor = null;
 
         while (true)
         {
             log.Sample();
-            if (restartLock == null && ProjectRestartLock.IsHeld(projectPath))
+            if (await InspectLaunchAsync(projectPath, restartLock, ct) is not { } currentSnapshot)
+                return DrainFailed(projectPath);
+            if (TrackEditor(currentSnapshot, launchId) is { } runtime && editor != runtime)
             {
-                // the old Editor may still answer while its owner is shutting it down
-                if (log.IsQuiet)
-                    return Stalled("Another Conduit process holds the restart lock for this project. This call did not start an Editor.");
-                await Task.Delay(UnityToolTimeouts.RestartStartupPollInterval, clock, ct);
-                continue;
-            }
-            var currentSnapshot = environmentInspector.Inspect(projectPath);
-            if (editor == null && environmentInspector.TryReadProcessRuntime(currentSnapshot.MatchedProcess?.ProcessId) is { } runtime)
-            {
+                launched &= editor == null && (launchId == Guid.Empty || UnityEditorLaunch.Matches(currentSnapshot.MatchedProcess, launchId));
+                if (!launched)
+                {
+                    // a real replacement has its own startup clock
+                    var path = environmentInspector.ResolveEditorLogPath(currentSnapshot) ?? log.Path;
+                    log = restarts[projectPath] = new(path, clock, runtime.StartedAtUtc);
+                }
                 editor = runtime;
-                if (restartLock != null && restartLock.OwnerOf(runtime) == null)
-                    restartLock.Remember(runtime, own ? owner : Guid.Empty);
+                restartLock.Remember(runtime);
             }
             var pingExecution = await bridgeClient.ExecuteCommandAsync(
                 projectPath,
@@ -268,7 +326,10 @@ public sealed partial class UnityEditorProcessController(
             var restartCompilationDiagnostics = environmentInspector.ReadLatestCompilationDiagnostics(log.Path);
             if (pingExecution.Result?.Outcome == ToolOutcome.Success)
             {
-                restartLock?.Clear();
+                // a warm Editor may have started and answered during the first connection attempt
+                if (editor == null && launchId != Guid.Empty)
+                    TrackEditor(environmentInspector.Inspect(projectPath), launchId);
+                restartLock.Clear();
                 if (pingExecution.Handshake is { } ready)
                     await projectRegistry.UpdateFromHandshakeAsync(ready, ct);
                 builder.AppendLine("Unity connection became responsive.");
@@ -276,13 +337,26 @@ public sealed partial class UnityEditorProcessController(
                 return ToolExecutionResult.Success(string.Empty, builder.ToTrimmedString());
             }
 
-            if (restartedProcess != null && HasExited(restartedProcess)
-                || editor is { } previous && environmentInspector.TryReadProcessRuntime(previous.ProcessId) != previous)
-                return ToolExecutionResult.NotConnected(projectPath, RestartedProcessExitedDiagnostic);
+            // once Unity is visible the launcher no longer determines liveness
+            var exited = (restartLock.PendingEditor ?? restartLock.Launcher) is { } process
+                ? environmentInspector.TryReadProcessRuntime(process.ProcessId) != process
+                : launched ? HasExited(restartedProcess) : !currentSnapshot.HasEditorClaim;
+            if (exited)
+            {
+                var latest = environmentInspector.Inspect(projectPath);
+                if (environmentInspector.TryReadProcessRuntime(latest.MatchedProcess?.ProcessId) != null)
+                    continue;
+
+                if (!await UnityEditorLaunch.DrainAsync(projectPath, launchId, ct))
+                    return DrainFailed(projectPath);
+                restartLock.Clear();
+                return ToolExecutionResult.NotConnected(projectPath, launched ? RestartedProcessExitedDiagnostic
+                    : "The observed Unity Editor is no longer running. Call unity.restart again to retry.");
+            }
 
             if (environmentInspector.TryReadSafeModeDiagnostic(currentSnapshot) is { } safeModeDiagnostic)
             {
-                restartLock?.Clear();
+                restartLock.Clear();
                 builder.AppendLine(safeModeDiagnostic);
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
@@ -290,17 +364,16 @@ public sealed partial class UnityEditorProcessController(
 
             if (!string.IsNullOrWhiteSpace(restartCompilationDiagnostics.ErrorText))
             {
-                restartLock?.Clear();
+                restartLock.Clear();
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
                 return new() { Outcome = ToolOutcome.CompileError, Diagnostic = builder.ToTrimmedString() };
             }
 
             log.Sample();
-            if (log.IsQuiet && editor is { } stalled && restartLock != null)
+            if (log.IsQuiet && editor is { } stalled)
                 return StalledPrompt(projectPath, log, new(stalled, environmentInspector.GetEditorLogSnapshot(log.Path)));
             if (log.IsQuiet)
-                return Stalled(own ? "The Unity Editor did not respond after launch."
-                    : editor is { } observed ? $"The existing Unity Editor (pid={observed.ProcessId}) did not respond. Call unity.restart again to replace it."
+                return Stalled(launched ? "The Unity Editor did not respond after launch."
                     : "No Unity Editor responded after the restart. Call unity.restart again to retry.");
             await Task.Delay(UnityToolTimeouts.RestartStartupPollInterval, clock, ct);
         }
@@ -308,7 +381,7 @@ public sealed partial class UnityEditorProcessController(
         ToolExecutionResult Stalled(string reason)
         {
             var diagnostic = EditorLogProgress.Report(projectPath, $"{reason} {log.QuietReason}", log.Path);
-            return own ? ToolExecutionResult.Timeout(EditorLogProgress.QuietPeriod, diagnostic)
+            return launched ? ToolExecutionResult.Timeout(EditorLogProgress.QuietPeriod, diagnostic)
                        : ToolExecutionResult.NotConnected(projectPath, diagnostic);
         }
     }

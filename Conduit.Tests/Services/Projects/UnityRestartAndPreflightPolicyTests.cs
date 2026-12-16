@@ -379,7 +379,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             if (recordedByObserver)
             {
                 using var previous = ProjectRestartLock.TryAcquire(project)!;
-                previous.Remember(runtime, Guid.Empty);
+                previous.Remember(runtime);
             }
             else
                 await registry.UpdateFromHandshakeAsync(new()

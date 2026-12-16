@@ -5,7 +5,6 @@ sealed class ProjectSession
     readonly Lock gate = new();
     readonly Dictionary<string, BridgeCommand> activeCommands = [];
     bool isReachable;
-    int lastEditorPid;
     int queuedCount;
     string currentStatus = ProjectStatus.Offline;
     string editorLogPath = string.Empty;
@@ -44,8 +43,9 @@ sealed class ProjectSession
     internal bool SawPreviousEditor(UnityEditorProcessRuntimeInfo? editor)
     {
         lock (gate)
-            return editor is { } current && lastEditorPid > 0 && current.ProcessId != lastEditorPid
-                   && current.StartedAtUtc >= LastSeenUtc;
+            // the handshake PID can be namespace-local or reused. the last contact
+            // predates a new host process even after a registry reload.
+            return editor is { } current && LastSeenUtc != DateTimeOffset.MinValue && current.StartedAtUtc > LastSeenUtc;
     }
 
     public bool UpdateMetadata(BridgeProjectHandshake handshake)
@@ -69,7 +69,6 @@ sealed class ProjectSession
             UnityVersion = handshake.UnityVersion;
             editorLogPath = normalizedEditorLogPath;
             LastSeenUtc = handshake.LastSeenUtc;
-            lastEditorPid = handshake.EditorProcessId;
             isReachable = true;
             UpdateStatusUnderLock();
             return changed;
