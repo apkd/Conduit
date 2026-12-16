@@ -34,8 +34,15 @@ public sealed partial class UnityBridgeClientTests
             await Assert.That(schema.GetProperty("properties").TryGetProperty("request", out _)).IsFalse();
 
             var dirty = false;
-            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success(dirty
-                ? """{"unity_version":"test","dirty_scenes":["Unsaved"]}""" : """{"unity_version":"test"}""");
+            bridge.ReplyAfterAck = request =>
+            {
+                if (request["command"]!["command_type"]!.GetValue<string>() != BridgeCommandTypes.Restart)
+                    return BridgeCommandResult.Success(dirty
+                        ? """{"unity_version":"test","dirty_scenes":["Unsaved"]}""" : """{"unity_version":"test"}""");
+
+                editor.StandardInput.Close(); // let the stand-in exit normally rather than by signal
+                return null;
+            };
             await ExpectPrompt("a", "s");
             await ExpectPrompt("b", "s");
             await ExpectPrompt("a", "other");
@@ -50,6 +57,7 @@ public sealed partial class UnityBridgeClientTests
             await ExpectPrompt("a", "s");
             var replaced = await Call("a", "s", reverse: true);
             await Assert.That(editor.HasExited).IsTrue();
+            await Assert.That(editor.ExitCode).IsZero();
             await Assert.That(((TextContentBlock)replaced.Content.Single()).Text).Contains("duplicate");
 
             async Task ExpectPrompt(string thread, string session, string arg = "-batchmode", string? value = "")
@@ -83,6 +91,85 @@ public sealed partial class UnityBridgeClientTests
                 editor.Kill();
                 editor.WaitForExit();
             }
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task RestartRejectsAStatusFromAnotherProcess(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = UnityRestartAndPreflightPolicyTests.CreateRestartProject();
+        using var editor = UnityRestartAndPreflightPolicyTests.StartWaitingEditor(project, UnityEditorLogProbe.GetRestartLogPath(project));
+        try
+        {
+            var controller = UnityRestartAndPreflightPolicyTests.CreateRestartController(project, TimeProvider.System, out _);
+            await using var bridge = await FakeFifoBridge.StartAsync(project, Environment.ProcessId);
+            bridge.ReplyAfterAck = _ => BridgeCommandResult.Success("""{"unity_version":"test"}""");
+
+            var result = await controller.RestartAsync(project, false, null, null, ct);
+            await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
+            await Assert.That(result.RestartPrompt).IsNull();
+            await Assert.That(editor.HasExited).IsFalse();
+        }
+        finally
+        {
+            editor.StandardInput.Close();
+            await editor.WaitForExitAsync(ct);
+            Directory.Delete(project, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task RestartOnlyForcesShutdownAfterAnUnansweredQuitAndFullGracePeriod(
+        bool dirty, bool cancel, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = UnityRestartAndPreflightPolicyTests.CreateRestartProject();
+        using var editor = UnityRestartAndPreflightPolicyTests.StartWaitingEditor(project, UnityEditorLogProbe.GetRestartLogPath(project));
+        try
+        {
+            var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+            var controller = UnityRestartAndPreflightPolicyTests.CreateRestartController(project, clock, out _);
+            await using var bridge = await FakeFifoBridge.StartAsync(project, editor.Id);
+            var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bridge.ReplyAfterAck = request =>
+            {
+                if (request["command"]!["command_type"]!.GetValue<string>() == BridgeCommandTypes.Status)
+                    return BridgeCommandResult.Success("""{"unity_version":"test"}""");
+
+                requested.SetResult();
+                return dirty ? new() { outcome = ToolOutcome.DirtyScene } : null;
+            };
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var restart = controller.RestartAsync(project, false, null, null, stop.Token,
+                confirmed: new(new(editor.Id, editor.StartTime)));
+            await requested.Task.WaitAsync(ct);
+            // a replacement claims the project while the old Editor is shutting down
+            using var claim = File.Create(Path.Combine(project, "Temp", "UnityLockfile"));
+            if (cancel)
+                stop.Cancel();
+            else if (!dirty)
+                clock.Advance(UnityToolTimeouts.RestartShutdownGracePeriod);
+
+            var result = await restart.WaitAsync(ct);
+            await Assert.That(editor.HasExited).IsEqualTo(!dirty && !cancel);
+            await Assert.That(result.Outcome).IsEqualTo(dirty ? ToolOutcome.DirtyScene : cancel ? ToolOutcome.Cancelled : ToolOutcome.NotConnected);
+            if (!dirty && !cancel)
+                await Assert.That(result.Diagnostic!).Contains("duplicate");
+        }
+        finally
+        {
+            editor.StandardInput.Close();
+            await editor.WaitForExitAsync(ct);
             Directory.Delete(project, recursive: true);
         }
     }

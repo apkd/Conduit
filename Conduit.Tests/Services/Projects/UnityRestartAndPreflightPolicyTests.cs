@@ -465,7 +465,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         return project;
     }
 
-    static UnityEditorProcessController CreateRestartController(string project, TimeProvider clock, out UnityProjectRegistry registry)
+    internal static UnityEditorProcessController CreateRestartController(string project, TimeProvider clock, out UnityProjectRegistry registry)
     {
         var inspector = new UnityProjectEnvironmentInspector();
         var options = new ConduitOptions { StateDirectoryPath = project };

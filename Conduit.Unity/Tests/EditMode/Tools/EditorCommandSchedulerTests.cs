@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Conduit;
 using NUnit.Framework;
+using UnityEditor.SceneManagement;
 
 public sealed class EditorCommandSchedulerTests
 {
@@ -33,6 +34,35 @@ public sealed class EditorCommandSchedulerTests
         {
             editor.FinishAll();
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RestartChecksTheClientAndScenesAfterAcknowledgement(bool disconnect)
+    {
+        var acknowledgement = new TaskCompletionSource<bool>();
+        var editor = new Editor(acknowledgement.Task);
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        try
+        {
+            editor.Command("restart", BridgeCommandTypes.Restart);
+            editor.Runner.Pump();
+            Assert.That(editor.Results, Is.Empty);
+
+            Assert.That(EditorSceneManager.MarkSceneDirty(scene), Is.True);
+            if (disconnect)
+                editor.Disconnect(1);
+            acknowledgement.SetResult(true);
+            Assert.That(SpinWait.SpinUntil(() =>
+            {
+                editor.Runner.Pump();
+                return editor.Results.ContainsKey("restart");
+            }, TimeSpan.FromSeconds(2)), Is.True);
+            Assert.That(editor.Results["restart"].Result.outcome,
+                Is.EqualTo(disconnect ? ToolOutcome.Cancelled : ToolOutcome.DirtyScene));
+            Assert.That(scene.isDirty, Is.True);
+        }
+        finally { EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); }
     }
 
     [TestCase(false)]

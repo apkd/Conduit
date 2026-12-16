@@ -5,7 +5,8 @@ namespace Conduit;
 
 public sealed partial class UnityEditorProcessController
 {
-    async Task<(bool Responsive, ToolExecutionResult? Dirty)> CheckRestartStateAsync(string projectPath, int? processIdHint, CancellationToken ct)
+    async Task<(BridgeProjectHandshake? Session, ToolExecutionResult? Dirty)> CheckRestartStateAsync(
+        string projectPath, int? processIdHint, CancellationToken ct)
     {
         var pingExecution = await bridgeClient.ExecuteCommandAsync(
             projectPath,
@@ -19,9 +20,9 @@ public sealed partial class UnityEditorProcessController
         if (pingExecution.Result?.Outcome != ToolOutcome.Success
             || string.IsNullOrWhiteSpace(pingExecution.Result.ReturnValue)
             || !UnityPingSnapshotParser.TryParse(pingExecution.Result.ReturnValue, out var pingSnapshot))
-            return (false, null);
+            return (null, null);
         if (pingSnapshot.DirtyScenes.Length == 0)
-            return (true, null);
+            return (pingExecution.Handshake, null);
 
         var builder = new StringBuilder();
         builder.AppendLine("Cannot run 'restart' while scenes have unsaved changes.");
@@ -34,85 +35,107 @@ public sealed partial class UnityEditorProcessController
         builder.Append("' to save them or '");
         builder.Append(BridgeCommandTypes.DiscardScenes);
         builder.Append("' to discard them.");
-        return (true, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()));
+        return (pingExecution.Handshake, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()));
     }
 
-    static async Task<ToolExecutionResult?> TryTerminateExistingEditorAsync(
-        Process editorProcess,
+    async Task<ToolExecutionResult?> TryTerminateExistingEditorAsync(
+        string projectPath,
+        Process process,
+        UnityEditorProcessRuntimeInfo editor,
+        BridgeProjectHandshake? checkedSession,
         StringBuilder builder,
         CancellationToken ct
     )
     {
-        if (await TryCloseGracefullyAsync(editorProcess, ct))
+        if (process.HasExited)
+            return null;
+
+        var grace = UnityToolTimeouts.RestartShutdownGracePeriod;
+        var started = clock.GetTimestamp();
+        var requested = OperatingSystem.IsWindows() && process.CloseMainWindow();
+        // CloseMainWindow is a no-op on Unix. Only the session that reported clean scenes may quit.
+        if (OperatingSystem.IsLinux() && checkedSession != null)
         {
-            builder.AppendLine("Graceful shutdown succeeded.");
+            if (string.IsNullOrEmpty(checkedSession.SessionInstanceId))
+                return ToolExecutionResult.NotConnected(projectPath, "Cannot verify the Unity session for graceful shutdown.");
+
+            var close = await bridgeClient.ExecuteCommandAsync(
+                projectPath,
+                BridgeIdentifiers.CreateRequestId(),
+                new() { CommandType = BridgeCommandTypes.Restart },
+                grace,
+                process.Id,
+                ct,
+                expectedSessionId: checkedSession.SessionInstanceId
+            );
+            if (close.Result is { Outcome: not ToolOutcome.Success } refused)
+                return refused;
+            if (close.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
+                return ToolExecutionResult.NotConnected(projectPath, "The Unity session changed before shutdown. The Editor was not stopped.");
+            if (!close.CommandSent || close.FailureKind == BridgeRuntimeFailureKind.StartAckDisconnected)
+                return ToolExecutionResult.NotConnected(projectPath,
+                    "Unity did not acknowledge the quit request. Conduit did not force a restart.");
+
+            requested = true;
+        }
+
+        if (requested)
+        {
+            // Unity tears down the bridge during quitting, before the OS releases the process.
+            if (await WaitForExitAsync(process, grace - clock.GetElapsedTime(started), ct))
+            {
+                builder.AppendLine("Graceful shutdown succeeded.");
+                return null;
+            }
+            builder.AppendLine($"Graceful shutdown did not complete within {grace.TotalSeconds:0} seconds.");
+        }
+        else
+            builder.AppendLine("A graceful shutdown request was unavailable.");
+
+        if (environmentInspector.Inspect(projectPath).MatchedProcess is { } current && current.ProcessId != process.Id
+            || environmentInspector.TryReadProcessRuntime(process.Id) != editor
+            || checkedSession != null && bridgeClient.TryGetLiveHandshake(projectPath, out var live)
+                && live?.SessionInstanceId != checkedSession.SessionInstanceId)
+            return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during shutdown. Conduit did not force a restart.");
+
+        ct.ThrowIfCancellationRequested();
+        builder.AppendLine("Force killing the editor process tree.");
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) when (process.HasExited)
+        {
             return null;
         }
 
-        builder.AppendLine(
-            $"Graceful shutdown did not complete within {UnityToolTimeouts.RestartShutdownGracePeriod.TotalSeconds:0} seconds; force killing the editor process tree."
-        );
-        if (await TryForceKillAsync(editorProcess, ct))
+        var killWait = UnityToolTimeouts.RestartShutdownKillWait;
+        if (await WaitForExitAsync(process, killWait, ct))
         {
             builder.AppendLine("Force kill succeeded.");
             return null;
         }
 
-        builder.AppendLine(
-            $"Force kill did not terminate the editor process tree within {UnityToolTimeouts.RestartShutdownKillWait.TotalSeconds:0} seconds."
-        );
-        return ToolExecutionResult.Timeout(UnityToolTimeouts.RestartShutdownKillWait, builder.ToTrimmedString());
+        builder.AppendLine($"Force kill did not terminate the editor process tree within {killWait.TotalSeconds:0} seconds.");
+        return ToolExecutionResult.Timeout(killWait, builder.ToTrimmedString());
     }
 
-    static async Task<bool> TryCloseGracefullyAsync(Process process, CancellationToken ct)
+    async Task<bool> WaitForExitAsync(Process process, TimeSpan timeout, CancellationToken ct)
     {
-        if (process.HasExited)
+        if (timeout <= TimeSpan.Zero)
+            return process.HasExited;
+
+        using var deadline = new CancellationTokenSource(timeout, clock);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        try
+        {
+            await process.WaitForExitAsync(wait.Token);
             return true;
-
-        if (!process.CloseMainWindow())
-            return false;
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(UnityToolTimeouts.RestartShutdownGracePeriod);
-
-        try
-        {
-            await process.WaitForExitAsync(timeoutCts.Token);
-            return process.HasExited;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return process.HasExited;
         }
-    }
-
-    static async Task<bool> TryForceKillAsync(Process process, CancellationToken ct)
-    {
-        if (process.HasExited)
-            return true;
-
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException)
-        {
-            return process.HasExited;
-        }
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(UnityToolTimeouts.RestartShutdownKillWait);
-
-        try
-        {
-            await process.WaitForExitAsync(timeoutCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return process.HasExited;
-        }
-
-        return process.HasExited;
     }
 
     internal static bool HasExited(Process? process)

@@ -75,17 +75,10 @@ namespace Conduit
 
             var commandType = message.command.command_type;
             var incomingCommandKind = BridgeCommandKinds.Parse(commandType);
-            if (incomingCommandKind == BridgeCommandKind.Status)
+            if (incomingCommandKind is BridgeCommandKind.Status or BridgeCommandKind.Restart)
             {
-                // status should answer immediately even when a long-running editor operation is active
-                _ = AcknowledgeAndExecuteStatusAsync(
-                    clientId,
-                    message.request_id,
-                    message.command.track_usage
-                        ? ConduitToolUsage.BeginCall(BridgeCommandTypes.Status)
-                        : 0L,
-                    message.command.include_background_logs
-                );
+                // neither a status probe nor a confirmed restart can wait behind a suspended command
+                _ = AcknowledgeAndExecuteImmediateAsync(clientId, requestId, message.command);
                 return;
             }
 
@@ -229,19 +222,13 @@ namespace Conduit
             return operation;
         }
 
-        async Task AcknowledgeAndExecuteStatusAsync(
-            int clientId,
-            string requestId,
-            long usageStartedUtcTicks,
-            bool includeBackgroundLogs
-        )
+        async Task AcknowledgeAndExecuteImmediateAsync(int clientId, string requestId, BridgeCommand command)
         {
-            if (!await sendStarted(clientId, requestId, BridgeCommandTypes.Status).ConfigureAwait(false))
+            var started = command.track_usage ? ConduitToolUsage.BeginCall(command.command_type) : 0L;
+            if (!await sendStarted(clientId, requestId, command.command_type).ConfigureAwait(false))
                 return;
 
-            EnqueueMainThreadAction(
-                () => _ = ExecuteStatusAsync(clientId, requestId, usageStartedUtcTicks, includeBackgroundLogs)
-            );
+            EnqueueMainThreadAction(() => _ = ExecuteImmediateAsync(clientId, requestId, command, started));
         }
 
         async Task AcknowledgeQueuedCommandAsync(PendingOperationState operation)

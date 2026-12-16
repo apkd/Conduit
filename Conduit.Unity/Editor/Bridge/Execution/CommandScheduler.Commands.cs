@@ -7,22 +7,16 @@ namespace Conduit
 {
     sealed partial class CommandScheduler
     {
-        Task ExecuteStatusAsync(
-            int clientId,
-            string requestId,
-            long usageStartedUtcTicks,
-            bool includeBackgroundLogs
-        )
+        Task ExecuteImmediateAsync(int clientId, string requestId, BridgeCommand command, long usageStartedUtcTicks)
         {
-            var backgroundLogs = includeBackgroundLogs ? BridgeLogs.TakeBackground() : null;
+            var backgroundLogs = command.include_background_logs ? BridgeLogs.TakeBackground() : null;
             BridgeCommandResult result;
             try
             {
-                result = new()
-                {
-                    outcome = ToolOutcome.Success,
-                    return_value = StatusTool.Status(),
-                };
+                if (command.command_type == BridgeCommandTypes.Restart)
+                    result = isClientConnected(clientId) ? RestartTool.RequestExit() : BridgeCommandResult.RequestCancelled();
+                else
+                    result = BridgeCommandResult.Success(StatusTool.Status());
             }
             catch (Exception exception)
             {
@@ -30,13 +24,8 @@ namespace Conduit
             }
 
             result.background_logs = backgroundLogs;
-            ConduitToolUsage.CompleteCall(BridgeCommandTypes.Status, usageStartedUtcTicks);
-            return sendResult(
-                clientId,
-                requestId,
-                result,
-                BridgeCommandTypes.Status
-            );
+            ConduitToolUsage.CompleteCall(command.command_type, usageStartedUtcTicks);
+            return sendResult(clientId, requestId, result, command.command_type);
         }
 
         Task ExecuteGetDependenciesAsync(PendingOperationState operation)
