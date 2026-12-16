@@ -135,9 +135,16 @@ echo "Downloading: $EDITOR_URL (revision: $REV)"
 
 download_and_extract "$EDITOR_URL" "/tmp/unity_editor.tar.xz"
 
-# seed the generated project with settings from this exact editor version
-PROJECT_TEMPLATE="$(find "$DEST/Editor/Data/Resources/PackageManager/ProjectTemplates" -maxdepth 1 -type f -name '*.tgz' -print -quit)"
-test -n "$PROJECT_TEMPLATE"
+# Xvfb needs the OpenGL fallback that HDRP disables on Linux.
+# Unity renamed the cross-platform 3D template to urp-blank in 6000.6.
+TEMPLATES="$DEST/Editor/Data/Resources/PackageManager/ProjectTemplates"
+for PROJECT_TEMPLATE in "$TEMPLATES"/com.unity.template.urp-blank-*.tgz "$TEMPLATES"/com.unity.template.3d-cross-platform-*.tgz; do
+  [ -f "$PROJECT_TEMPLATE" ] && break
+done
+if [ ! -f "$PROJECT_TEMPLATE" ]; then
+  echo "Missing cross-platform 3D project template for Unity $UNITY_VERSION." >&2
+  exit 1
+fi
 tar -xOzf "$PROJECT_TEMPLATE" 'package/ProjectData~/ProjectSettings/ProjectSettings.asset' > /tmp/ProjectSettings.asset
 case "$CONDUIT_RUNTIME_DEFINE" in
   0) ;;
