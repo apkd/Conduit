@@ -71,14 +71,9 @@ namespace Conduit
             {
                 ConduitEditorWindowDocking.EnsureCanShow(window, target);
                 var texture = await GetRenderedTextureAsync(window, target, getTexture);
-                var parent = GetParent(window)
-                             ?? throw new InvalidOperationException(
-                                 $"Editor window '{window.titleContent.text}' has no host view."
-                             );
                 return new RenderedTextureSource(
                     target,
                     window,
-                    parent,
                     texture.width,
                     texture.height,
                     getTexture,
@@ -142,7 +137,6 @@ namespace Conduit
                 return new EditorWindowSource(
                     displayName,
                     window,
-                    parent,
                     width,
                     height,
                     CreateGrabPixelsDelegate(parent),

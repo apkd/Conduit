@@ -18,14 +18,12 @@ namespace Conduit
             readonly EditorWindow window;
             readonly Func<RenderTexture?> getTexture;
             readonly bool flipVertically;
-            readonly object parent;
             readonly EditorWindow? previousTab;
             readonly bool ownsWindow;
 
             public RenderedTextureSource(
                 string target,
                 EditorWindow window,
-                object parent,
                 int width,
                 int height,
                 Func<RenderTexture?> getTexture,
@@ -35,7 +33,6 @@ namespace Conduit
                 : base(target, width, height)
             {
                 this.window = window;
-                this.parent = parent;
                 this.getTexture = getTexture;
                 this.flipVertically = flipVertically;
                 this.previousTab = previousTab;
@@ -50,7 +47,7 @@ namespace Conduit
                     return false;
                 }
 
-                if (!IsSelectedTab(parent, window))
+                if (GetSelectedHost(window) == null)
                 {
                     diagnostic = $"The '{Target}' window is no longer the selected tab.";
                     return false;

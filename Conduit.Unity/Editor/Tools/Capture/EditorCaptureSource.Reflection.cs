@@ -80,12 +80,9 @@ namespace Conduit
         static EditorWindow? GetSelectedTab(object parent)
             => hostViewActualViewProperty?.GetValue(parent) as EditorWindow;
 
-        static bool IsSelectedTab(EditorWindow window)
-            => GetParent(window) is { } parent
-               && IsSelectedTab(parent, window);
-
-        static bool IsSelectedTab(object parent, EditorWindow window)
-            => ReferenceEquals(GetSelectedTab(parent), window);
+        // pausing can move the same Game view from a maximized host back to its dock
+        static object? GetSelectedHost(EditorWindow window) =>
+            GetParent(window) is { } parent && ReferenceEquals(GetSelectedTab(parent), window) ? parent : null;
 
         static void RestoreWindowState(
             EditorWindow window,

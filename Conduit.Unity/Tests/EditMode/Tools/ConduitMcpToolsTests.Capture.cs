@@ -467,6 +467,42 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public async Task Recording_WindowCaptureFollowsItsHostButRejectsAnotherTab()
+    {
+        RequireInteractiveEditorWindows();
+        var target = OpenScreenshotTestWindow<ConduitCaptureProbeWindow>();
+        try
+        {
+            target.ShowTab();
+            ExpectStaleFallbackWindowErrorsOnLayoutChange();
+            target.maximized = true;
+            await EditorCaptureSource.WaitForNextEditorUpdateAsync();
+            using var source = await EditorCaptureSource.CreateAsync("window:CaptureProbe");
+            target.maximized = false;
+            await EditorCaptureSource.WaitForNextEditorUpdateAsync();
+            var texture = RenderTexture.GetTemporary(source.Width, source.Height);
+            var other = ScriptableObject.CreateInstance<ConduitWindowMatchAlphaWindow>();
+            try
+            {
+                Assert.That(source.TryCapture(texture, out var diagnostic), Is.True, diagnostic);
+                ConduitEditorWindowDocking.DockAsTab(other, target);
+                other.ShowTab();
+                Assert.That(source.TryCapture(texture, out _), Is.False);
+            }
+            finally
+            {
+                RenderTexture.ReleaseTemporary(texture);
+                other.Close();
+            }
+        }
+        finally
+        {
+            target.maximized = false;
+            target.Close();
+        }
+    }
+
+    [Test]
     public async Task Screenshot_HiddenEditorTargetRejectsMaximizedLayoutWithoutChangingIt()
     {
         RequireInteractiveEditorWindows();

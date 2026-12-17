@@ -19,8 +19,7 @@ namespace Conduit
                 (Material)EditorGUIUtility.LoadRequired(GrabPixelsMaterialPath);
 
             readonly EditorWindow window;
-            readonly object parent;
-            readonly Action<RenderTexture, Rect> grabPixels;
+            Action<RenderTexture, Rect> grabPixels;
             readonly EditorWindow? previousTab;
             readonly bool ownsWindow;
             readonly RenderTexture grabTarget;
@@ -28,7 +27,6 @@ namespace Conduit
             internal EditorWindowSource(
                 string target,
                 EditorWindow window,
-                object parent,
                 int width,
                 int height,
                 Action<RenderTexture, Rect> grabPixels,
@@ -37,7 +35,6 @@ namespace Conduit
                 : base(target, width, height)
             {
                 this.window = window;
-                this.parent = parent;
                 this.grabPixels = grabPixels;
                 this.previousTab = previousTab;
                 this.ownsWindow = ownsWindow;
@@ -59,7 +56,7 @@ namespace Conduit
                     return false;
                 }
 
-                if (!IsSelectedTab(parent, window))
+                if (GetSelectedHost(window) is not { } parent)
                 {
                     diagnostic = $"The editor window '{Target}' is no longer the selected tab.";
                     return false;
@@ -79,6 +76,8 @@ namespace Conduit
                 var previousActive = RenderTexture.active;
                 try
                 {
+                    if (!ReferenceEquals(grabPixels.Target, parent))
+                        grabPixels = CreateGrabPixelsDelegate(parent);
                     // unity's wrapper makes this same backing-buffer capture conditional on window focus
                     grabPixels(grabTarget, new(0f, 0f, window.position.width, window.position.height));
                     BlitWithoutColorConversion(grabTarget, destination, captureMaterial);
@@ -133,8 +132,7 @@ namespace Conduit
                 );
                 foreach (var window in windows)
                 {
-                    var parent = GetParent(window);
-                    if (parent != null && ReferenceEquals(GetSelectedTab(parent), window))
+                    if (GetSelectedHost(window) is { } parent)
                         selectedTabs.Add((window, parent));
                 }
 

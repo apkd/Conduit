@@ -3,6 +3,7 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Conduit;
@@ -32,11 +33,26 @@ public sealed partial class ConduitMcpEndToEndTests
         var originalOptionsEnabled = EditorSettings.enterPlayModeOptionsEnabled;
         var originalOptions = EditorSettings.enterPlayModeOptions;
         string? recordingId = null;
+        EditorWindow? game = null;
+        var selectedTab = ConduitEditorWindowDocking.DockAreaType?.GetProperty("selected");
+        object? previousIndex = null;
+        bool wasMaximized = false;
         try
         {
             EditorSettings.enterPlayModeOptionsEnabled = true;
             EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload;
             AssertSuccessful(await client.CallToolAsync(BridgeCommandTypes.PlayMode, Args(("projectPath", projectPath))));
+
+            game = Resources.FindObjectsOfTypeAll<EditorWindow>().FirstOrDefault(w => w.GetType().Name == "GameView");
+            if (game != null)
+            {
+                wasMaximized = game.maximized;
+                // maximizing destroys sibling windows; only their index survives the layout restore
+                if (ConduitEditorWindowDocking.GetDockArea(game) is { } dock)
+                    previousIndex = selectedTab?.GetValue(dock);
+                game.maximized = true;
+                await EditorCaptureSource.WaitForNextEditorUpdateAsync();
+            }
 
             var originalDelta = Time.captureDeltaTime;
             AssertSuccessful(await StartAsync(adjustDeltaTime: true));
@@ -58,6 +74,9 @@ public sealed partial class ConduitMcpEndToEndTests
             await ExecuteSnippetAsync("EditorApplication.isPaused = true;", default);
             await WaitForAsync(status => status.State == RecordingState.Paused);
             var pausedFrames = ConduitRecorder.Status.RecordedFrames;
+            // force the same host change on versions that don't automatically restore the dock on pause
+            if (game != null && game.maximized)
+                game.maximized = false;
             AssertSuccessful(await RecordAsync("status"));
             Assert.That(ConduitRecorder.Status.RecordedFrames, Is.EqualTo(pausedFrames));
 
@@ -98,6 +117,12 @@ public sealed partial class ConduitMcpEndToEndTests
             }
             finally
             {
+                if (game != null)
+                {
+                    game.maximized = wasMaximized;
+                    if (previousIndex != null && ConduitEditorWindowDocking.GetDockArea(game) is { } dock)
+                        selectedTab!.SetValue(dock, previousIndex);
+                }
                 try { await RestoreEditModeAsync(); }
                 finally
                 {
