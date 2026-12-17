@@ -334,6 +334,9 @@ sealed class BridgeClientConnection : IAsyncDisposable
 
         internal void MarkSent() => Volatile.Write(ref commandSent, 1);
 
+        internal void StopWaiting() => Complete(BridgeClientResult.Success(handshake,
+            ToolExecutionResult.Cancelled("The request was cancelled while Unity work kept running.")));
+
         internal void MarkStarted()
         {
             Volatile.Write(ref commandStarted, 1);

@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEditor;
 
 namespace Conduit
@@ -14,6 +15,7 @@ namespace Conduit
         static int signalled;
         static int remainingUpdates;
         static double deadline;
+        static TaskCompletionSource<bool>? nextUpdate;
 
         static Action? FindSignalTick()
         {
@@ -39,9 +41,15 @@ namespace Conduit
             deadline = EditorApplication.timeSinceStartup + 0.05;
         }
 
+        // share the permanent update pump instead of modifying Unity's delegate field for each repaint
+        internal static Task NextUpdateAsync() =>
+            (nextUpdate ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
         internal static void OnEditorUpdate()
         {
             Volatile.Write(ref signalled, 0);
+            nextUpdate?.SetResult(true);
+            nextUpdate = null;
             if (remainingUpdates == 0)
                 return;
             if (ConduitToolRunner.GetActiveCommandType() != BridgeCommandTypes.ExecuteCode

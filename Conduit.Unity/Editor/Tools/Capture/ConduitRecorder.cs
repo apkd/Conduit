@@ -21,6 +21,9 @@ namespace Conduit
 
         internal static bool IsRecording => active != null || starting != null;
 
+        // the connection pumps every Editor update, even without an attached client
+        internal static void Tick() => active?.Tick();
+
         static RecordingStatus LastResult => last ??=
             JsonUtility.FromJson<RecordingStatus>(SessionState.GetString(LastResultKey, string.Empty)) ?? new();
 
@@ -86,6 +89,15 @@ namespace Conduit
         {
             active?.Stop();
             return WaitAsync();
+        }
+
+        internal static RecordingStatus RequestStop()
+        {
+            if (starting != null)
+                throw new InvalidOperationException("Recording is still starting. Wait for StartAsync to return.");
+
+            active?.Stop();
+            return Observe(null);
         }
 
         /// <summary>Waits for the current recording. Cancellation affects only this caller.</summary>

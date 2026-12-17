@@ -26,6 +26,8 @@ namespace Conduit
                     return BridgeCommandResult.Success(ConduitRecorder.Status.ToString());
 
                 case "action=stop":
+                    if (args.Length > 1 && args[1] == "poll")
+                        return Report(ConduitRecorder.RequestStop(), poll: true);
                     return Report(await ConduitRecorder.StopAsync());
 
                 case "action=poll":
@@ -53,8 +55,9 @@ namespace Conduit
                 return null;
 
             var status = ConduitRecorder.Status;
-            return FormattableString.Invariant(
+            var line = FormattableString.Invariant(
                 $"Recording: {status.Target} -> {status.Path} ({status.State}, {status.OutputSeconds:0.0}s, skipped: {status.SkippedFrames})");
+            return status.Reason == null ? line : $"{line} {status.Reason}";
         }
 
         [Serializable]

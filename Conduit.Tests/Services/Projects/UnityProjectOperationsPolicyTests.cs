@@ -330,6 +330,24 @@ public sealed class UnityProjectOperationsPolicyTests
     }
 
     [Test]
+    public async Task RecordingStopRetainsUnityLogsWhenEncodingFails(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var stop = ToolExecutionResult.Success("", """{"id":"a","pending":true,"message":"saving"}""",
+            backgroundLogs: "Unity warning before stop");
+        var failure = ToolExecutionResult.FromException(new IOException("Encoder stopped"), "");
+        var waiting = UnityProjectOperations.WaitForRecordingAsync(
+            (command, _) => Task.FromResult(command.Target == null ? stop : failure),
+            TimeSpan.FromMinutes(1), clock, ct, stop: true);
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        var result = await waiting.WaitAsync(ct);
+        await Assert.That(result.Outcome).IsEqualTo(failure.Outcome);
+        await Assert.That(result.Exception).IsEqualTo(failure.Exception);
+        await Assert.That(result.BackgroundLogs).IsEqualTo(stop.BackgroundLogs);
+    }
+
+    [Test]
     public async Task RecordingWaitReturnsProgressAtTheClientDeadline(CancellationToken ct)
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();

@@ -60,7 +60,8 @@ public sealed partial class UnityBridgeClient
         using var lifetime = admitted is not null || waitForCompletion
             ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
         var discard = commandType == BridgeCommandTypes.DiscardScenes;
-        using var cancellationMonitorCts = commandCancellation.CanBeCanceled || discard
+        var record = commandType == BridgeCommandTypes.RecordSession;
+        using var cancellationMonitorCts = !record && (commandCancellation.CanBeCanceled || discard)
             ? CancellationTokenSource.CreateLinkedTokenSource(commandCancellation)
             : null;
         var resultToken = lifetime?.Token ?? timeoutCts.Token;
@@ -73,13 +74,15 @@ public sealed partial class UnityBridgeClient
         {
             var dispatch = timing?.Measure("dispatch");
             if (await connection.SendCommandAsync(requestId, command, timeoutCts.Token, resumeOnly,
-                    cancelBeforeSend: !resumeOnly && (admitted is not null || discard) ? commandCancellation : default) is { } notSent)
+                    cancelBeforeSend: !resumeOnly && (admitted is not null || discard || record) ? commandCancellation : default) is { } notSent)
                 return notSent;
 
             dispatch?.Dispose();
             var acknowledgement = timing?.Measure("acknowledgement");
             commandSent = true;
             pending.MarkSent();
+            // A recording outlives each observation. Detach after sending the complete frame, without cancelling Unity work.
+            using var observation = record ? commandCancellation.Register(pending.StopWaiting) : default;
             if (cancellationMonitorCts is not null)
                 cancellationTask = SendCancellationWhenRequestedAsync(connection, requestId, commandType,
                     commandCancellation, discard ? timeoutCts.Token : default, cancellationMonitorCts.Token);

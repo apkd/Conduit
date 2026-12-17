@@ -93,6 +93,12 @@ namespace Conduit
             var state = captureEnded ? RecordingState.Finalizing
                 : playMode && EditorApplication.isPaused ? RecordingState.Paused
                 : RecordingState.Recording;
+            var gap = EditorApplication.timeSinceStartup - lastUpdate;
+            var reason = captureFailure ?? endReason;
+            if (gap >= 5 && state == RecordingState.Recording)
+                reason = $"No capture update for {gap:0} seconds.";
+            if (gap >= 5 && state == RecordingState.Finalizing)
+                reason = $"{reason} Waiting for the encoder for {gap:0} seconds.";
             return new()
             {
                 Id = id,
@@ -109,7 +115,7 @@ namespace Conduit
                 RecordedFrames = scheduledFrameCount,
                 SkippedFrames = skippedFrameCount,
                 HeldFrames = droppedFrameCount,
-                Reason = captureFailure ?? endReason,
+                Reason = reason,
             };
         }
 
@@ -204,7 +210,6 @@ namespace Conduit
             }
 
             lastUpdate = EditorApplication.timeSinceStartup;
-            EditorApplication.update += OnEditorUpdate;
             EditorApplication.quitting += OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
             writerThread.Start();
@@ -219,6 +224,10 @@ namespace Conduit
                 writerThread.Join();
                 throw;
             }
+
+            // capture Unity's synchronization context. stop and writer failures must
+            // finish on the main thread even if capture never receives another tick.
+            writerCompletion.Task.GetAwaiter().OnCompleted(CompleteOnMainThread);
         }
 
         void OnPauseStateChanged(PauseState state)
@@ -250,18 +259,9 @@ namespace Conduit
                 slot.Dispose();
         }
 
-        void OnEditorUpdate()
+        internal void Tick()
         {
-            if (completing)
-                return;
-
-            if (writerCompletion.Task.IsCompleted)
-            {
-                CompleteOnMainThread();
-                return;
-            }
-
-            if (captureEnded)
+            if (captureEnded || writerCompletion.Task.IsCompleted)
                 return;
 
             try
@@ -301,6 +301,7 @@ namespace Conduit
             }
 
             lastGameFrame = gameFrame;
+            lastUpdate = EditorApplication.timeSinceStartup;
             // both the initial timing adjustment and continuity track rendered frames, not output frames
             if (paddedDelta)
             {

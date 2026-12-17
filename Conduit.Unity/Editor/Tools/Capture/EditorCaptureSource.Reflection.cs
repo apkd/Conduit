@@ -13,18 +13,7 @@ namespace Conduit
 {
     abstract partial class EditorCaptureSource : IDisposable
     {
-        internal static Task WaitForNextEditorUpdateAsync()
-        {
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            EditorApplication.update += Complete;
-            return completion.Task;
-
-            void Complete()
-            {
-                EditorApplication.update -= Complete;
-                completion.TrySetResult(true);
-            }
-        }
+        internal static Task WaitForNextEditorUpdateAsync() => EditorWake.NextUpdateAsync();
 
         internal static bool ShouldFlipGameViewTexture()
         {

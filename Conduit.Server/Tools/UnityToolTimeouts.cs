@@ -15,6 +15,7 @@ static class UnityToolTimeouts
     public static readonly TimeSpan RestartShutdownGracePeriod = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan RestartShutdownKillWait = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan RestartStartupPollInterval = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan RecordingWait = TimeSpan.FromMinutes(240);
 
     public static TimeSpan ForCommand(BridgeCommandKind commandKind) =>
         commandKind switch
@@ -24,7 +25,7 @@ static class UnityToolTimeouts
             PlayMode             => TimeSpan.FromSeconds(60),
             EditMode             => TimeSpan.FromSeconds(60),
             Screenshot           => TimeSpan.FromSeconds(90),
-            Record               => TimeSpan.FromMinutes(240),
+            Record               => TimeSpan.FromSeconds(30),
             GetDependencies      => TimeSpan.FromMinutes(1),
             FindReferencesTo     => TimeSpan.FromMinutes(10),
             FindMissingScripts   => TimeSpan.FromMinutes(10),

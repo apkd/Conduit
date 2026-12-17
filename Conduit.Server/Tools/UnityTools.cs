@@ -68,7 +68,7 @@ public sealed class UnityTools
         """
         Records a Unity Editor view under Library/Recordings using FFmpeg on PATH.
         Start returns immediately; only start uses recording options. Status reports the active or last session.
-        Stop saves accepted frames. Wait allows other calls to run; cancelling it does not stop recording.
+        Stop saves accepted frames. Stop and wait allow other calls to run. Cancelling wait does not stop recording.
         Fixed-step MP4 can run until stopped. Editor pause suspends it; leaving Play Mode finalizes it.
         """
     )]

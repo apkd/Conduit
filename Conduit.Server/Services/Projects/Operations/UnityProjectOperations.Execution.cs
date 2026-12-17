@@ -27,9 +27,13 @@ public sealed partial class UnityProjectOperations
         if (ct.IsCancellationRequested || !timeoutCts.IsCancellationRequested || result.Outcome != ToolOutcome.Cancelled)
             return result;
 
-        var diagnostic = kind == BridgeCommandKind.DiscardScenes
-            ? $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying."
-            : $"Unity did not start or finish '{command.CommandType}' within {timeout}.";
+        var diagnostic = kind switch
+        {
+            BridgeCommandKind.DiscardScenes => $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying.",
+            BridgeCommandKind.Record when command.Args is ["action=start" or "action=stop", ..] =>
+                $"Unity did not confirm the recording command within {timeout}. Check recording status before retrying.",
+            _ => $"Unity did not start or finish '{command.CommandType}' within {timeout}.",
+        };
         return ToolExecutionResult.Timeout(timeout, diagnostic);
 
         Task<ToolExecutionResult> Submit(CT token) => queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
@@ -199,7 +203,8 @@ public sealed partial class UnityProjectOperations
         {
             var response = await bridgeClient.ExecuteCommandAsync(
                 path, requestId, command, timeout, monitoredProcessId, ct,
-                BridgeCommandKinds.SupportsCancellation(kind) ? queuedCommand.RequestCancellation : default,
+                BridgeCommandKinds.SupportsCancellation(kind) || kind == BridgeCommandKind.Record
+                    ? queuedCommand.RequestCancellation : default,
                 waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind) && command.Async != true,
                 admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId,
                 timing: queuedCommand.Timing

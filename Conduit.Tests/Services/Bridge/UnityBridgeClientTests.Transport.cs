@@ -524,14 +524,14 @@ public sealed partial class UnityBridgeClientTests
         await Assert.That((await run).Result?.Outcome).IsEqualTo(ToolOutcome.Success);
     }
 
-    static Task<McpClient> StartEditorClientAsync(DirectoryInfo project, CancellationToken ct)
+    static Task<McpClient> StartEditorClientAsync(DirectoryInfo project, CancellationToken ct, params string[] arguments)
     {
         var settings = project.CreateSubdirectory("ProjectSettings");
         File.WriteAllText(Path.Combine(settings.FullName, "ProjectVersion.txt"), "m_EditorVersion: 6000.0.0f1");
         return McpClient.CreateAsync(new StdioClientTransport(new()
         {
             Command = "dotnet",
-            Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log")],
+            Arguments = [typeof(UnityTools).Assembly.Location, "--log-file", Path.Combine(project.FullName, "server.log"), .. arguments],
             EnvironmentVariables = new Dictionary<string, string?> { [ConduitEnvironment.Prefix + "StateDirectoryPath"] = project.FullName },
         }), cancellationToken: ct);
     }
@@ -557,14 +557,15 @@ public sealed partial class UnityBridgeClientTests
                 {
                     ["action=start", ..] when command.Args.Contains("audio=true") => BridgeCommandResult.Success("automatic"),
                     ["action=start", ..] when command.Args.Contains("audio=false") => BridgeCommandResult.Success("silent"),
-                    ["action=status"] or ["action=stop"] => BridgeCommandResult.Success(),
+                    ["action=status"] => BridgeCommandResult.Success(),
+                    ["action=stop", "poll"] => BridgeCommandResult.Success("legacy stop result"),
                     ["action=poll"] => BridgeCommandResult.Success("""{"id":"a","pending":false,"message":"done"}"""),
                     _ => BridgeCommandResult.Error("Unexpected recording options."),
                 };
             };
 
             await Assert.That(await Record("start", true)).IsEqualTo("automatic");
-            await Record("stop", false);
+            await Assert.That(await Record("stop", false)).IsEqualTo("legacy stop result");
             await Assert.That(await Record("start", false)).IsEqualTo("silent");
             await Record("status", true);
             await Record("stop", true);
@@ -580,6 +581,67 @@ public sealed partial class UnityBridgeClientTests
                 await Assert.That(result.IsError == true).IsFalse().Because(text);
                 return text;
             }
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RecordingStopReleasesTheQueueBeforeFinalization(bool withholdStopReply, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-record-stop-");
+        try
+        {
+            await using var client = await StartEditorClientAsync(project, ct, "--client-side-timeout", withholdStopReply ? "4" : "60");
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, 0);
+            bridge.WithholdFirstResult = withholdStopReply;
+            var statusSeen = false;
+            var stops = 0;
+            bridge.ReplyAfterAck = request =>
+            {
+                var command = BridgeProtocol.Deserialize(request.ToJsonString())!.Command;
+                if (command?.Args is ["action=status"])
+                {
+                    statusSeen = true;
+                    return BridgeCommandResult.Success("finalizing");
+                }
+
+                return command switch
+                {
+                    { Args: ["action=stop", "poll"] } when ++stops == 1 => Pending(),
+                    { Args: ["action=poll"], Target: "a" } => statusSeen
+                        ? BridgeCommandResult.Success("""{"id":"a","pending":false,"message":"saved"}""")
+                        : Pending(),
+                    _ => BridgeCommandResult.Error("Expected one stop followed by observations of the same recording."),
+                };
+            };
+
+            var stopping = Record("stop");
+            await bridge.CommandStarted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            if (withholdStopReply)
+                await Assert.That((await stopping.WaitAsync(TimeSpan.FromSeconds(10), ct)).IsError).IsTrue();
+
+            var status = await Record("status").WaitAsync(TimeSpan.FromSeconds(10), ct);
+            await Assert.That(status.IsError == true).IsFalse();
+            await Assert.That(statusSeen).IsTrue();
+            if (withholdStopReply)
+                await Assert.That(bridge.CommandCount).IsEqualTo(2); // No replay or cancel packet for a mutation.
+            else
+            {
+                var result = await stopping.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo("saved");
+            }
+            await Assert.That(stops).IsEqualTo(1);
+
+            static BridgeCommandResult Pending() =>
+                BridgeCommandResult.Success("""{"id":"a","pending":true,"message":"finalizing"}""");
+
+            Task<CallToolResult> Record(string action) => client.CallToolAsync(BridgeCommandTypes.Record,
+                new Dictionary<string, object?> { ["projectPath"] = project.FullName, ["action"] = action }, cancellationToken: ct).AsTask();
         }
         finally { project.Delete(recursive: true); }
     }

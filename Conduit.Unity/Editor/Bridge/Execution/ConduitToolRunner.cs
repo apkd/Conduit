@@ -48,6 +48,7 @@ namespace Conduit
         {
             Initialize();
             scheduler.Pump();
+            ConduitRecorder.Tick();
         }
 
         internal static void HandleIncomingCommand(int clientId, BridgeMessage message)

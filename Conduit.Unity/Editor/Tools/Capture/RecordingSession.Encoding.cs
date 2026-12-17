@@ -172,7 +172,6 @@ namespace Conduit
 
         void Unsubscribe()
         {
-            EditorApplication.update -= OnEditorUpdate;
             EditorApplication.pauseStateChanged -= OnPauseStateChanged;
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             EditorApplication.quitting -= OnEditorQuitting;

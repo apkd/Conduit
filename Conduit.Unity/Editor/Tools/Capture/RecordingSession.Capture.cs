@@ -3,6 +3,7 @@
 using System;
 using System.Threading;
 using Unity.Collections;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -116,6 +117,7 @@ namespace Conduit
                 return;
 
             endReason = reason;
+            lastUpdate = EditorApplication.timeSinceStartup;
             // Publish the last partial mixer block before the writer can observe the end.
             if (captureFailure == null && scheduledFrameCount != 0)
             {
