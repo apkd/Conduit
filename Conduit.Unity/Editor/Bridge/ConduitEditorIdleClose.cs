@@ -10,12 +10,14 @@ namespace Conduit
     static class ConduitEditorIdleClose
     {
         const string UserProtectedKey = "Conduit.IdleClose.UserProtected";
+        const string LastUserInputKey = "Conduit.LastUserInput";
         static readonly string projectPath = Path.GetDirectoryName(Application.dataPath)!;
         static readonly FileInfo activity = ActivityFile(projectPath);
         static readonly EditorIdleCloseState state = new(
             SessionState.GetBool(UserProtectedKey, true) ? EditorIdleOwnership.User : EditorIdleOwnership.Agent,
             EditorApplication.timeSinceStartup,
-            () => ReadAgentIdleSeconds(activity)
+            () => ReadAgentIdleSeconds(activity),
+            SessionState.GetFloat(LastUserInputKey, float.NegativeInfinity)
         );
         static IDisposable? inputSubscription;
         static bool initialized;
@@ -94,11 +96,12 @@ namespace Conduit
 
         static void RecordUserInteraction()
         {
-            if (state.Ownership == EditorIdleOwnership.User)
-                return;
-
-            state.RecordUserInteraction();
-            SessionState.SetBool(UserProtectedKey, true);
+            if (state.Ownership == EditorIdleOwnership.Agent)
+            {
+                SessionState.SetBool(UserProtectedKey, true);
+                nextCheck = 0; // switch back to the monitor rate on the next update
+            }
+            state.RecordUserInteraction(EditorApplication.timeSinceStartup);
         }
 
         internal static void Update()
@@ -108,6 +111,7 @@ namespace Conduit
                 return;
 
             nextCheck = now + 1d;
+            EditorThrottle.Update(state, now, inputSubscription != null);
             if (ShouldClose(now))
                 TryClose();
         }
@@ -182,11 +186,18 @@ namespace Conduit
             state.Postpone(EditorApplication.timeSinceStartup);
         }
 
-        static void OnFocusChanged(bool focused) => state.Postpone(EditorApplication.timeSinceStartup);
+        static void OnFocusChanged(bool focused)
+        {
+            state.Postpone(EditorApplication.timeSinceStartup);
+            EditorThrottle.Invalidate();
+        }
 
         static void Dispose()
         {
             initialized = false;
+            if (state.LastUserInput >= 0)
+                SessionState.SetFloat(LastUserInputKey, (float)state.LastUserInput);
+            EditorThrottle.Restore();
             inputSubscription?.Dispose();
             inputSubscription = null;
             EditorApplication.focusChanged -= OnFocusChanged;

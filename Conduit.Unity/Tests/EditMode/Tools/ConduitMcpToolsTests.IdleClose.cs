@@ -15,6 +15,24 @@ using UnityEngine.UIElements;
 public sealed partial class ConduitMcpToolsTests
 {
     [Test]
+    public void Throttle_RecentInputOutlastsCommandsAndReloadsButNotTheGracePeriod()
+    {
+        var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now: 0);
+        Assert.That(state.UseAgentThrottle(0, 10), Is.True);
+
+        state.RecordUserInteraction(1);
+        state.RecordUserInteraction(9);
+        state.RecordAgentInteraction(11);
+        state = new(state.Ownership, now: 12, lastUserInput: state.LastUserInput);
+        Assert.That(state.UseAgentThrottle(13, 10), Is.False);
+        Assert.That(state.UseAgentThrottle(13, 0), Is.True);
+        Assert.That(state.UseAgentThrottle(19, 10), Is.True);
+
+        state.RecordUserInteraction(20);
+        Assert.That(state.UseAgentThrottle(100, 10), Is.False);
+    }
+
+    [Test]
     public void IdleClose_WaitsForAgentUseAndHonorsFractionalMinutes()
     {
         var state = new EditorIdleCloseState(EditorIdleOwnership.User, now: 0);
@@ -100,13 +118,13 @@ public sealed partial class ConduitMcpToolsTests
     public void IdleClose_UserProtectionSurvivesReloadUntilAnotherAgentInteraction()
     {
         var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now: 0);
-        state.RecordUserInteraction();
+        state.RecordUserInteraction(1);
         state = new(state.Ownership, now: 100);
         Assert.That(state.ShouldClose(1000, 0.5, EditorIdleAvailability.Idle), Is.False);
 
         state.RecordAgentInteraction(1000);
         Assert.That(state.ShouldClose(1030, 0.5, EditorIdleAvailability.Idle), Is.True);
-        state.RecordUserInteraction();
+        state.RecordUserInteraction(1031);
         Assert.That(state.ShouldClose(2000, 0.5, EditorIdleAvailability.Idle), Is.False);
     }
 
@@ -125,10 +143,10 @@ public sealed partial class ConduitMcpToolsTests
         var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now: 0);
         foreach (var type in new[] { EventType.MouseMove, EventType.MouseEnterWindow, EventType.MouseLeaveWindow, EventType.Layout, EventType.Repaint })
             if (ConduitEditorInput.IsUserInput(type, KeyCode.None, EventModifiers.None))
-                state.RecordUserInteraction();
+                state.RecordUserInteraction(1);
         if (ConduitEditorInput.IsUserInput(EventType.KeyDown, KeyCode.LeftAlt, EventModifiers.Alt)
             || ConduitEditorInput.IsUserInput(EventType.KeyDown, KeyCode.Tab, EventModifiers.Alt))
-            state.RecordUserInteraction();
+            state.RecordUserInteraction(2);
 
         Assert.That(state.ShouldClose(30, 0.5, EditorIdleAvailability.Idle), Is.True);
     }
@@ -142,7 +160,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now: 0);
         if (ConduitEditorInput.IsUserInput(type, key, EventModifiers.None))
-            state.RecordUserInteraction();
+            state.RecordUserInteraction(1);
 
         Assert.That(state.ShouldClose(1000, 0.5, EditorIdleAvailability.Idle), Is.False);
     }

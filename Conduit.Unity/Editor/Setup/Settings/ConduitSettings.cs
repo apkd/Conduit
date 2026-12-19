@@ -16,6 +16,9 @@ namespace Conduit
         [SerializeField] bool includeBackgroundLogs;
         [SerializeField] bool automaticallyCloseWhenIdle;
         [SerializeField] float idleCloseMinutes = 15f;
+        [SerializeField] bool throttleAgentEditors = true;
+        [SerializeField] int agentIdleMilliseconds = 100;
+        [SerializeField] int userInputGraceSeconds = 30;
         [SerializeField] string selectedEditorId = string.Empty;
         [SerializeField] string serverExecutablePath = string.Empty;
         [SerializeField] SetupConfigurationLocation configurationLocation;
@@ -27,6 +30,9 @@ namespace Conduit
         internal bool IncludeBackgroundLogs => includeBackgroundLogs;
         internal bool AutomaticallyCloseWhenIdle => automaticallyCloseWhenIdle;
         internal float IdleCloseMinutes => idleCloseMinutes;
+        internal bool ThrottleAgentEditors => throttleAgentEditors;
+        internal int AgentIdleMilliseconds => agentIdleMilliseconds;
+        internal int UserInputGraceSeconds => userInputGraceSeconds;
         internal string SelectedEditorId => selectedEditorId;
         internal string ServerExecutablePath => serverExecutablePath;
         internal SetupConfigurationLocation ConfigurationLocation
@@ -102,6 +108,14 @@ namespace Conduit
                 return;
 
             idleCloseMinutes = value;
+            Save(true);
+        }
+
+        internal void SetEditorThrottle(bool enabled, int idleMilliseconds, int graceSeconds)
+        {
+            throttleAgentEditors = enabled;
+            agentIdleMilliseconds = Mathf.Clamp(idleMilliseconds, 1, 1000); // longer waits disable throttling in Unity
+            userInputGraceSeconds = Mathf.Max(0, graceSeconds);
             Save(true);
         }
 

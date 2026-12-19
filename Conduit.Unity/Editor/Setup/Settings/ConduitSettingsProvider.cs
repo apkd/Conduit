@@ -12,6 +12,10 @@ namespace Conduit
     sealed partial class ConduitSettingsProvider : SettingsProvider
     {
         const string SettingsPath = "Preferences/Conduit";
+        const string ThrottleDescription =
+            "Reduce CPU use by letting Unity wait between Editor frames when an agent is in control. " +
+            "Your input switches to Monitor Refresh Rate and takes priority over agent commands for the grace period. " +
+            "The override is temporary. Unity controls throttling during tests.";
         const string IdleCloseDescription =
             "After an agent uses Unity, Conduit can save and close the idle Editor. Using the Editor yourself cancels the timer. " +
             "Agent hooks can reset the timer by updating the timestamp of Library/Conduit/agent-activity in this project.";
@@ -100,6 +104,9 @@ namespace Conduit
                     "Tracking",
                     "Logs",
                     "Idle",
+                    "Throttle",
+                    "Interaction Mode",
+                    "CPU",
                     "Close",
                     "Minutes",
                     "Server",

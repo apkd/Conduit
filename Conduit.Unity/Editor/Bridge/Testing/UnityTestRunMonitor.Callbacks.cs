@@ -15,10 +15,19 @@ namespace Conduit
                 => this.owner = owner;
 
             public void RunStarted(ITestAdaptor testsToRun) { }
-            public void RunFinished(ITestResultAdaptor result) => owner.HandleRunFinished(result);
+            public void RunFinished(ITestResultAdaptor result)
+            {
+                // even a run shorter than the idle check interval resets interaction mode after this callback
+                EditorThrottle.Invalidate();
+                owner.HandleRunFinished(result);
+            }
             public void TestStarted(ITestAdaptor test) => owner.HandleTestStarted(test);
             public void TestFinished(ITestResultAdaptor result) => owner.HandleTestFinished(result);
-            public void OnError(string message) => owner.HandleRunError(message);
+            public void OnError(string message)
+            {
+                EditorThrottle.Invalidate();
+                owner.HandleRunError(message);
+            }
         }
 
         sealed class PlayerTestRunSettings : ITestRunSettings

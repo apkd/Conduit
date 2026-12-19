@@ -11,19 +11,35 @@ namespace Conduit
     sealed class EditorIdleCloseState
     {
         readonly Func<double?>? readAgentIdleSeconds;
-        EditorIdleOwnership ownership;
         double lastActivity;
+        double lastUserInput;
+        EditorIdleOwnership ownership;
 
-        internal EditorIdleCloseState(EditorIdleOwnership ownership, double now, Func<double?>? readAgentIdleSeconds = null)
+        internal EditorIdleCloseState(
+            EditorIdleOwnership ownership,
+            double now,
+            Func<double?>? readAgentIdleSeconds = null,
+            double lastUserInput = double.NegativeInfinity
+        )
         {
             this.readAgentIdleSeconds = readAgentIdleSeconds;
             this.ownership = ownership;
             lastActivity = now;
+            this.lastUserInput = lastUserInput;
         }
 
         internal EditorIdleOwnership Ownership => ownership;
+        internal double LastUserInput => lastUserInput;
 
-        internal void RecordUserInteraction() => ownership = EditorIdleOwnership.User;
+        internal void RecordUserInteraction(double now)
+        {
+            ownership = EditorIdleOwnership.User;
+            lastUserInput = now;
+        }
+
+        // commands take ownership immediately for idle closing, but must not slow down a user mid-interaction
+        internal bool UseAgentThrottle(double now, int graceSeconds)
+            => ownership == EditorIdleOwnership.Agent && now - lastUserInput >= graceSeconds;
 
         internal void RecordAgentInteraction(double now)
         {

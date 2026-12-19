@@ -101,6 +101,23 @@ namespace Conduit
 
         static void DrawOtherOptions(ConduitSettings settings)
         {
+            EditorGUI.BeginChangeCheck();
+            bool throttle = EditorGUILayout.ToggleLeft("Throttle agent-owned Editors", settings.ThrottleAgentEditors);
+            int idle = settings.AgentIdleMilliseconds;
+            int grace = settings.UserInputGraceSeconds;
+            if (throttle)
+            {
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    idle = EditorGUILayout.DelayedIntField("Agent idle (1–1000 ms)", idle);
+                    grace = EditorGUILayout.DelayedIntField("Input grace period (s)", grace);
+                }
+            }
+            if (EditorGUI.EndChangeCheck())
+                settings.SetEditorThrottle(throttle, idle, grace);
+            EditorGUILayout.HelpBox(ThrottleDescription, MessageType.None);
+
+            EditorGUILayout.Space();
             EditorGUILayout.HelpBox(IdleCloseDescription, MessageType.None);
             EditorGUI.BeginChangeCheck();
             bool automaticallyClose = EditorGUILayout.ToggleLeft(
