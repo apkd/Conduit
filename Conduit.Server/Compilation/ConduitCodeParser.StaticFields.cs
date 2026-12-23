@@ -1,5 +1,8 @@
 #nullable enable
 
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 namespace Conduit
 {
     static partial class ConduitCodeParser
@@ -13,131 +16,20 @@ namespace Conduit
                 SkipTrivia(ref cursor, ref currentLine);
                 SkipDeclarationPrefix(ref cursor, ref currentLine, out var sawStatic);
 
-                if (!sawStatic)
+                if (!sawStatic || SyntaxFactory.ParseMemberDeclaration(snippet, startIndex, consumeFullText: false)
+                    is not FieldDeclarationSyntax field)
                 {
                     chunk = default;
                     endIndex = startIndex;
                     return false;
                 }
 
-                if (TryReadKeyword(cursor, out var decisiveKeyword, out _)
-                    && decisiveKeyword != null
-                    && (typeKeywords.Contains(decisiveKeyword) || decisiveKeyword == "namespace" || decisiveKeyword == "using"))
-                {
-                    chunk = default;
-                    endIndex = startIndex;
-                    return false;
-                }
+                if (field.SemicolonToken.IsMissing)
+                    throw CreateParseException(startLine, "Unterminated top-level static field declaration.");
 
-                var statementCursor = cursor;
-                var statementLine = currentLine;
-                var parenDepth = 0;
-                var bracketDepth = 0;
-                var braceDepth = 0;
-                var seenAssignment = false;
-
-                while (statementCursor < snippet.Length)
-                {
-                    if (TrySkipCommentOrString(ref statementCursor, ref statementLine))
-                        continue;
-
-                    if (Matches(statementCursor, "=>"))
-                    {
-                        if (!seenAssignment && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0)
-                        {
-                            chunk = default;
-                            endIndex = startIndex;
-                            return false;
-                        }
-
-                        statementCursor += 2;
-                        continue;
-                    }
-
-                    var ch = snippet[statementCursor];
-                    switch (ch)
-                    {
-                        case '=':
-                            if (!seenAssignment
-                                && parenDepth == 0
-                                && bracketDepth == 0
-                                && braceDepth == 0
-                                && !IsEqualityLikeOperator(statementCursor))
-                                seenAssignment = true;
-
-                            statementCursor++;
-                            break;
-                        case '(':
-                            if (!seenAssignment && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0)
-                            {
-                                chunk = default;
-                                endIndex = startIndex;
-                                return false;
-                            }
-
-                            parenDepth++;
-                            statementCursor++;
-                            break;
-                        case ')':
-                            if (parenDepth > 0)
-                                parenDepth--;
-
-                            statementCursor++;
-                            break;
-                        case '[':
-                            bracketDepth++;
-                            statementCursor++;
-                            break;
-                        case ']':
-                            if (bracketDepth > 0)
-                                bracketDepth--;
-
-                            statementCursor++;
-                            break;
-                        case '{':
-                            if (!seenAssignment && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0)
-                            {
-                                chunk = default;
-                                endIndex = startIndex;
-                                return false;
-                            }
-
-                            braceDepth++;
-                            statementCursor++;
-                            break;
-                        case '}':
-                            if (braceDepth > 0)
-                                braceDepth--;
-
-                            statementCursor++;
-                            break;
-                        case ';':
-                            if (parenDepth == 0 && bracketDepth == 0 && braceDepth == 0)
-                            {
-                                endIndex = statementCursor + 1;
-                                chunk = new(
-                                    snippet.Substring(startIndex, endIndex - startIndex),
-                                    startLine
-                                );
-                                return true;
-                            }
-
-                            statementCursor++;
-                            break;
-                        case '\n':
-                            statementLine++;
-                            statementCursor++;
-                            break;
-                        case '\r':
-                            statementCursor++;
-                            break;
-                        default:
-                            statementCursor++;
-                            break;
-                    }
-                }
-
-                throw CreateParseException(startLine, "Unterminated top-level static field declaration.");
+                endIndex = startIndex + field.Span.End;
+                chunk = new(snippet[startIndex..endIndex], startLine);
+                return true;
             }
 
             int ReadSemicolonTerminatedChunk(int startIndex, int startLine, string description)

@@ -65,6 +65,15 @@ public sealed class ToolResponseFormatterTests
     }
 
     [Test]
+    public async Task LogsAloneShowTheOutcomeBeforeTheLogSection()
+    {
+        var text = ToolResponseFormatter.Format(new() { Outcome = ToolOutcome.Success, Logs = "> error" });
+
+        await Assert.That(text).StartsWith("Success", StringComparison.Ordinal);
+        await Assert.That(text).Contains("LOG:\n> error", StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task SuccessWithReturnValueAndLogsUsesSections()
     {
         var text = ToolResponseFormatter.Format(

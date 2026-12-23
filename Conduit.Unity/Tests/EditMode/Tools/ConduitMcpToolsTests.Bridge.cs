@@ -75,6 +75,28 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void BridgeProtocol_KeepsTextAfterCharactersJsonUtilityMishandles()
+    {
+        const string clean = "tab\t line\r\n emoji 😀 end";
+        var message = BridgeMessage.CreateCommandResult("result", new()
+        {
+            logs = clean,
+            return_value = "a\0b\u001bc\ud83d|d\ude00|e",
+            diagnostic = "\0",
+            exception = new() { message = "x\0y", stack_trace = clean },
+        });
+        for (var send = 0; send < 2; send++) // a stored result can be sent again
+        {
+            var result = BridgeProtocol.Deserialize(BridgeProtocol.Serialize(message))!.result!;
+            Assert.That(result.logs, Is.EqualTo(clean));
+            Assert.That(result.return_value, Is.EqualTo(@"a\0b\u001bc\ud83d|d\ude00|e"));
+            Assert.That(result.diagnostic, Is.EqualTo(@"\0"));
+            Assert.That(result.exception!.message, Is.EqualTo(@"x\0y"));
+            Assert.That(result.exception.stack_trace, Is.EqualTo(clean));
+        }
+    }
+
+    [Test]
     public void BridgeCompatibilityDiagnostics_AreDirectionalAndTerse()
     {
         Assert.That(

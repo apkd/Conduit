@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
 
 namespace Conduit;
@@ -9,6 +10,18 @@ namespace Conduit;
 static class SnippetCompilationEngine
 {
     static readonly CSharpParseOptions parseOptions = new(LanguageVersion.Preview);
+    // Unity's class libraries lack types the compiler needs for records, init accessors and required members.
+    static readonly (string TypeName, SyntaxTree Tree)[] polyfills =
+    [
+        CreatePolyfill("System.Runtime.CompilerServices", "IsExternalInit"),
+        CreatePolyfill("System.Runtime.CompilerServices", "RequiredMemberAttribute"),
+        CreatePolyfill(
+            "System.Runtime.CompilerServices",
+            "CompilerFeatureRequiredAttribute",
+            "public CompilerFeatureRequiredAttribute(string featureName) { }"
+        ),
+        CreatePolyfill("System.Diagnostics.CodeAnalysis", "SetsRequiredMembersAttribute"),
+    ];
     // a one-tree snippet spends more on worker scheduling than it saves in parallel binding
     static readonly CSharpCompilationOptions debugCompilationOptions = CreateCompilationOptions(OptimizationLevel.Debug)
         .WithConcurrentBuild(false);
@@ -47,7 +60,9 @@ static class SnippetCompilationEngine
             using (timing?.Measure($"emit_{++attempt}"))
                 output = Emit(compilation, ct);
             if (output.AssemblyBytes is not null)
-                return output;
+                return CallsAssetDatabaseRefresh(compilation, tree, ct)
+                    ? new([], null, null, "`AssetDatabase.Refresh` should not be called via `execute_code`. Use the `refresh_asset_database` tool instead.")
+                    : output;
 
             if (entry.AmbiguousAwait && output.Diagnostics.Any(SnippetEntryPoint.IsUnboundAwait))
                 entry = entry with { Async = true, AmbiguousAwait = false };
@@ -101,6 +116,22 @@ static class SnippetCompilationEngine
         );
     }
 
+    static bool CallsAssetDatabaseRefresh(CSharpCompilation compilation, SyntaxTree tree, CancellationToken ct)
+    {
+        var source = tree.GetText(ct).ToString();
+        if (!source.Contains("Refresh", StringComparison.Ordinal) && !source.Contains('\\'))
+            return false;
+
+        var model = compilation.GetSemanticModel(tree);
+        foreach (var identifier in tree.GetRoot(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
+            if (identifier.Identifier.ValueText == "Refresh"
+                && model.GetSymbolInfo(identifier, ct).Symbol is IMethodSymbol method
+                && method.ContainingType.ToDisplayString() == "UnityEditor.AssetDatabase")
+                return true;
+
+        return false;
+    }
+
     internal static Output Emit(
         string assemblyNamePrefix,
         string source,
@@ -129,12 +160,30 @@ static class SnippetCompilationEngine
         string assemblyNamePrefix,
         SyntaxTree syntaxTree,
         IEnumerable<MetadataReference> references,
-        CSharpCompilationOptions options) =>
-        CSharpCompilation.Create(
+        CSharpCompilationOptions options)
+    {
+        var compilation = CSharpCompilation.Create(
             assemblyNamePrefix + Guid.NewGuid().ToString("N"),
             [syntaxTree],
             references,
             options
+        );
+        return compilation.AddSyntaxTrees(
+            polyfills
+                .Where(polyfill => compilation.GetTypeByMetadataName(polyfill.TypeName) is not { DeclaredAccessibility: Accessibility.Public })
+                .Select(static polyfill => polyfill.Tree)
+        );
+    }
+
+    static (string, SyntaxTree) CreatePolyfill(string namespaceName, string typeName, string members = "")
+        => (
+            $"{namespaceName}.{typeName}",
+            CSharpSyntaxTree.ParseText(
+                $"namespace {namespaceName} {{ internal sealed class {typeName} : System.Attribute {{ {members} }} }}",
+                parseOptions,
+                typeName + ".cs",
+                Encoding.UTF8
+            )
         );
 
     // a failing emit costs about as much as GetDiagnostics, and a successful one would bind twice after a preflight
@@ -149,10 +198,39 @@ static class SnippetCompilationEngine
             cancellationToken: ct
         );
         return new(
-            emit.Diagnostics,
+            emit.Success ? [.. emit.Diagnostics, .. FindTemporaryUnityTypes(compilation, ct)] : emit.Diagnostics,
             emit.Success ? assembly.ToArray() : null,
             emit.Success ? pdb.ToArray() : null
         );
+    }
+
+    static IEnumerable<Diagnostic> FindTemporaryUnityTypes(CSharpCompilation compilation, CancellationToken ct)
+    {
+        var tree = compilation.SyntaxTrees[0];
+        var derivedClasses = tree.GetRoot(ct)
+            .DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
+            .OfType<ClassDeclarationSyntax>()
+            .Where(static declaration => declaration.BaseList is not null);
+
+        foreach (var declaration in derivedClasses)
+        {
+            var type = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration, ct)!;
+            if (IsUnityObject(type))
+                yield return Diagnostic.Create(
+                    "CONDUIT001",
+                    "Conduit",
+                    $"'{type.Name}' derives from {type.BaseType!.Name}. Unity unloads snippet types at the next domain reload, "
+                    + "so remaining instances become missing scripts. Put the type in a project script to keep it.",
+                    DiagnosticSeverity.Warning,
+                    DiagnosticSeverity.Warning,
+                    isEnabledByDefault: true,
+                    warningLevel: 1,
+                    location: declaration.Identifier.GetLocation()
+                );
+        }
+
+        static bool IsUnityObject(INamedTypeSymbol? type)
+            => type is not null && (type.ToDisplayString() == "UnityEngine.Object" || IsUnityObject(type.BaseType));
     }
 
     static CSharpCompilationOptions CreateCompilationOptions(OptimizationLevel optimizationLevel)

@@ -162,7 +162,7 @@ public sealed partial class ConduitMcpToolsTests
             Result = new()
             {
                 outcome = ToolOutcome.Success,
-                diagnostic = "Passed 1 test.",
+                diagnostic = "Passed \0 1 test.",
             },
         };
 
@@ -176,7 +176,7 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(restoredResult!.RequestID, Is.EqualTo("test-run-restore"));
             Assert.That(restoredResult.CommandType, Is.EqualTo(BridgeCommandTypes.RunTestsEditMode));
             Assert.That(restoredResult.Result.outcome, Is.EqualTo(ToolOutcome.Success));
-            Assert.That(restoredResult.Result.diagnostic, Is.EqualTo("Passed 1 test."));
+            Assert.That(restoredResult.Result.diagnostic, Does.StartWith("Passed ").And.EndWith(" 1 test."));
         }
         finally
         {

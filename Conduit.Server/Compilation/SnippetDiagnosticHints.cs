@@ -7,7 +7,7 @@ namespace Conduit;
 sealed class SnippetDiagnosticHints(CSharpCompilation compilation, CancellationToken ct)
 {
     SemanticModel? model;
-    SemanticModel Model => model ??= compilation.GetSemanticModel(compilation.SyntaxTrees.Single());
+    SemanticModel Model => model ??= compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
 
     internal string Format(Diagnostic diagnostic)
     {

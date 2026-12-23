@@ -5,12 +5,14 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using UnityEngine;
 
 namespace Conduit
 {
     /// <summary>Loads and invokes server-compiled execute-code artifacts.</summary>
     static class CompiledSnippetRunner
     {
+        const int MaxNestedAwaitables = 16;
         static readonly Dictionary<string, (MethodInfo Method, string DisplayName)> snippets
             = new(StringComparer.OrdinalIgnoreCase);
 
@@ -70,18 +72,21 @@ namespace Conduit
                 ct.ThrowIfCancellationRequested();
                 var value = snippet.Method.Invoke(null, new object[] { ct });
                 timings?.Split(BridgePhase.Invoke);
-                if (value is Task<object> resultTask)
+                // async snippets wrap their result in a task, so a returned task needs a second pass.
+                for (var depth = 0; SnippetResultAwaiter.TryCreate(value, out var pending); depth++)
                 {
-                    value = await resultTask;
+                    if (depth == MaxNestedAwaitables)
+                        throw new InvalidOperationException("The snippet returned a task that contains itself, or too many nested tasks.");
+
+                    try
+                    {
+                        value = await pending;
+                    }
+                    finally
+                    {
+                        await Awaitable.MainThreadAsync(); // ConfigureAwait(false) continues on a worker thread.
+                    }
                     timings?.Split(BridgePhase.Await);
-                }
-                else if (value is Task task)
-                {
-                    await task;
-                    timings?.Split(BridgePhase.Await);
-                    value = task.GetType()
-                        .GetProperty("Result", BindingFlags.Instance | BindingFlags.Public)
-                        ?.GetValue(task, null);
                 }
 
                 return new()

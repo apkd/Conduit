@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -12,6 +13,10 @@ namespace Conduit
     static class BridgeExceptionFormatter
     {
         const string TargetInvocationDiagnostic = "Exception has been thrown by the target of an invocation.";
+        const int MaxCycleLength = 8;
+        const int MinCollapsedRepeats = 4;
+        const int LeadingFrameLimit = 40;
+        const int TrailingFrameLimit = 10;
         // exceptions end frames with "[0x00012] in File.cs:12", while Unity's log callback writes "(at File.cs:12)".
         static readonly Regex stackTraceFilePattern = new(
             @"\s*(?:\[0x[0-9a-fA-F]+\]\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
@@ -72,8 +77,8 @@ namespace Conduit
 
             try
             {
-                using var pooledBuilder = BridgeStringBuilderPool.Rent(out var builder);
                 using var reader = new StringReader(stackTrace);
+                var frames = new List<string>();
                 string? pendingSourceWrapper = null;
                 bool reachedSnippet = false;
                 while (reader.ReadLine() is { } line)
@@ -83,8 +88,8 @@ namespace Conduit
                     {
                         reachedSnippet = true;
                         var location = stackTraceFilePattern.Match(trimmed);
-                        if (location.Success && location.Groups[2].Value != "0")
-                            Append($"at {Path.GetFileName(location.Groups[1].Value.Replace('\\', '/'))}:{location.Groups[2].Value}");
+                        if (location.Success && location.Groups["line"].Value != "0")
+                            frames.Add($"at {Path.GetFileName(location.Groups["file"].Value.Replace('\\', '/'))}:{location.Groups["line"].Value}");
                         continue;
                     }
                     if (trimmed.Length == 0
@@ -102,22 +107,51 @@ namespace Conduit
                             continue;
                     }
 
-                    Append(frame.Text);
+                    frames.Add(frame.Text);
                     pendingSourceWrapper = frame.IsStateMachine ? frame.Identity : null;
                 }
 
-                return builder.Length == 0 ? null : builder.ToString();
-
-                void Append(string text)
-                {
-                    if (builder.Length > 0)
-                        builder.Append('\n');
-                    builder.Append(text);
-                }
+                return frames.Count == 0 ? null : string.Join("\n", ShortenFrames(frames));
             }
             catch
             {
                 return stackTrace;
+            }
+        }
+
+        static List<string> ShortenFrames(List<string> frames)
+        {
+            var shortened = new List<string>(frames.Count);
+            for (var index = 0; index < frames.Count;)
+            {
+                var (length, repeats) = FindCycle(index);
+                shortened.AddRange(frames.GetRange(index, length));
+                if (repeats > 1)
+                    shortened.Add(length == 1 ? $"… repeated {repeats} times" : $"… {length} frames repeated {repeats} times");
+                index += length * repeats;
+            }
+
+            var omitted = shortened.Count - LeadingFrameLimit - TrailingFrameLimit;
+            if (omitted > 1)
+            {
+                shortened.RemoveRange(LeadingFrameLimit, omitted);
+                shortened.Insert(LeadingFrameLimit, $"… {omitted} frames omitted …");
+            }
+
+            return shortened;
+
+            (int Length, int Repeats) FindCycle(int start)
+            {
+                for (var length = 1; length <= MaxCycleLength; length++)
+                {
+                    var end = start + length;
+                    while (end < frames.Count && frames[end] == frames[end - length])
+                        end++;
+                    if ((end - start) / length is >= MinCollapsedRepeats and var repeats)
+                        return (length, repeats);
+                }
+
+                return (1, 1);
             }
         }
 

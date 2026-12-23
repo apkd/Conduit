@@ -1,7 +1,7 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Conduit
 {
@@ -41,6 +41,21 @@ namespace Conduit
                     }
 
                     throw CreateParseException(currentLine, "Unterminated block comment in snippet.");
+                }
+
+                if (snippet[cursor] is '$' or '"')
+                {
+                    var start = cursor;
+                    while (start < snippet.Length && snippet[start] == '$')
+                        start++;
+
+                    if (Matches(start, "\"\"\""))
+                    {
+                        var token = SyntaxFactory.ParseToken(snippet, cursor);
+                        currentLine += snippet.AsSpan(cursor, token.Span.Length).Count('\n');
+                        cursor += token.Span.Length;
+                        return true;
+                    }
                 }
 
                 if (Matches(cursor, "$@\"") || Matches(cursor, "@$\""))
@@ -244,37 +259,8 @@ namespace Conduit
             {
                 while (cursor < snippet.Length)
                 {
-                    if (Matches(cursor, "//"))
-                    {
-                        cursor += 2;
-                        while (cursor < snippet.Length && snippet[cursor] != '\n')
-                            cursor++;
-
+                    if (snippet[cursor] == '/' && TrySkipCommentOrString(ref cursor, ref currentLine))
                         continue;
-                    }
-
-                    if (Matches(cursor, "/*"))
-                    {
-                        cursor += 2;
-                        while (cursor < snippet.Length)
-                        {
-                            if (Matches(cursor, "*/"))
-                            {
-                                cursor += 2;
-                                break;
-                            }
-
-                            if (snippet[cursor] == '\n')
-                                currentLine++;
-
-                            cursor++;
-                        }
-
-                        if (cursor > snippet.Length)
-                            throw CreateParseException(currentLine, "Unterminated block comment in snippet.");
-
-                        continue;
-                    }
 
                     var ch = snippet[cursor];
                     if (!char.IsWhiteSpace(ch))

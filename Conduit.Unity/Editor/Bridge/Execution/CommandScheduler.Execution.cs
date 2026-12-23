@@ -325,6 +325,7 @@ namespace Conduit
 
         PersistedPendingResultState RememberResult(PendingOperationState operation, BridgeCommandResult result)
         {
+            BridgeText.Escape(result); // JsonUtility cuts a string at its first NUL.
             var entry = new PersistedPendingResultState
             {
                 RequestID = operation.RequestID,

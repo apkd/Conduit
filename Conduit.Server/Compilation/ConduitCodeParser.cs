@@ -7,6 +7,9 @@ namespace Conduit
 {
     static partial class ConduitCodeParser
     {
+        const string PreprocessorDiagnostic
+            = "Preprocessor directives are not supported in snippets. Remove them; a snippet only runs on the selected target.";
+
         static readonly HashSet<string> modifierKeywords = new(StringComparer.Ordinal)
         {
             "public",
@@ -119,7 +122,7 @@ namespace Conduit
                             return;
 
                         if (snippet[probeIndex] == '#')
-                            throw CreateParseException(probeLine, "Preprocessor directives are not supported in execute_code.");
+                            throw CreateParseException(probeLine, PreprocessorDiagnostic);
 
                         if (LooksLikeNamespaceDeclaration(probeIndex, probeLine))
                             throw CreateParseException(probeLine, "Namespace declarations are not supported in execute_code.");
@@ -210,7 +213,7 @@ namespace Conduit
                     return;
 
                 if (snippet[cursor] == '#')
-                    throw CreateParseException(currentLine, "Preprocessor directives are not supported in snippets.");
+                    throw CreateParseException(currentLine, PreprocessorDiagnostic);
 
                 if (LooksLikeNamespaceDeclaration(cursor, currentLine))
                     throw CreateParseException(currentLine, "Namespace declarations are not supported in snippets.");

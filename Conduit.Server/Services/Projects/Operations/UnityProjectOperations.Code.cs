@@ -6,23 +6,7 @@ namespace Conduit;
 public sealed partial class UnityProjectOperations
 {
     public Task<ToolExecutionResult> ExecuteCodeAsync(string projectPath, string snippet, CT ct)
-    {
-        if (CallsAssetDatabaseRefresh(snippet))
-        {
-            return Task.FromResult(
-                new ToolExecutionResult
-                {
-                    Outcome = ToolOutcome.Exception,
-                    Diagnostic = AssetDatabaseRefreshDiagnostic,
-                }
-            );
-        }
-
-        return EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.ExecuteCode, Snippet = snippet }, ct);
-    }
-
-    internal static bool CallsAssetDatabaseRefresh(string? snippet) =>
-        !string.IsNullOrEmpty(snippet) && assetDatabaseRefreshCallPattern.IsMatch(snippet);
+        => EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.ExecuteCode, Snippet = snippet }, ct);
 
     public Task<ToolExecutionResult> DetourAsync(
         string projectPath,

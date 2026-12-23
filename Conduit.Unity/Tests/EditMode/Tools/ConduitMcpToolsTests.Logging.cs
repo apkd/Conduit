@@ -55,6 +55,31 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void SimplifyStackTrace_ShortensRecursionAndDeepStacks()
+    {
+        var recursion = Enumerable.Repeat("HK.Tree:Visit ()", 2000);
+        var mutualRecursion = Enumerable.Range(0, 2000).Select(index => index % 2 == 0 ? "HK.Even:Next ()" : "HK.Odd:Next ()");
+        var deepStack = Enumerable.Range(0, 2000).Select(index => $"HK.Layer{index}:Run ()");
+
+        Assert.That(
+            Simplify(recursion.Append("HK.Tree:Start ()")),
+            Is.EqualTo(new[] { "HK.Tree:Visit", "… repeated 2000 times", "HK.Tree:Start" })
+        );
+        Assert.That(
+            Simplify(mutualRecursion),
+            Is.EqualTo(new[] { "HK.Even:Next", "HK.Odd:Next", "… 2 frames repeated 1000 times" })
+        );
+
+        var shortened = Simplify(deepStack);
+        Assert.That(shortened, Has.Length.LessThan(100));
+        Assert.That(shortened.First(), Is.EqualTo("HK.Layer0:Run"));
+        Assert.That(shortened.Last(), Is.EqualTo("HK.Layer1999:Run"));
+
+        static string[] Simplify(IEnumerable<string> frames)
+            => BridgeExceptionFormatter.SimplifyStackTrace(string.Join("\n", frames))!.Split('\n');
+    }
+
+    [Test]
     public void CommandLogStackCleanup_RemovesAsyncBuilderFramesAndSchedulerTail()
     {
         string stackTrace = string.Join("\n",

@@ -23,6 +23,50 @@ public sealed partial class ConduitMcpEndToEndTests
         });
 
     [Test]
+    public async Task ExecuteCode_AwaitsReturnedTasks([Values("", "await Task.Yield();\n")] string prefix)
+    {
+        AssertSuccessful(await Execute("async Task<int> Work() { await Task.Delay(20); return 424242; } return Work();"), "424242");
+        AssertSuccessful(await Execute("async ValueTask<int> Work() { await Task.Delay(20); return 434343; } return Work();"), "434343");
+
+        var delay = await Execute("return Task.Delay(20);");
+        AssertSuccessful(delay);
+        Assert.That(delay.Text, Does.Not.Contain("VoidTaskResult"));
+
+        var failure = await Execute("async Task Work() { await Task.Delay(20); throw new Exception(\"late failure\"); } return Work();");
+        Assert.That(failure.IsError, Is.True);
+        Assert.That(failure.Text, Does.Contain("late failure"));
+
+        AssertSuccessful(await Execute("return Resources.UnloadUnusedAssets();"));
+        AssertSuccessful(await Execute("return Task.Run(async () => { await Task.Delay(20); return 444444; }).ConfigureAwait(false);"), "444444");
+
+        var endless = await Execute("var self = new TaskCompletionSource<object>(); self.SetResult(self.Task); return self.Task;");
+        Assert.That(endless.IsError, Is.True);
+        Assert.That(endless.Text, Does.Contain("contains itself"));
+
+        Task<McpToolCallResult> Execute(string snippet)
+            => client.CallToolAsync(
+                BridgeCommandTypes.ExecuteCode,
+                Args(("projectPath", projectPath), ("snippet", prefix + snippet))
+            );
+    }
+
+    [Test]
+    public async Task ExecuteCode_SupportsRecordsAndRequiredMembers()
+    {
+        const string snippet
+            = "record Pair(int X) { public required int Y { get; init; } }\n"
+              + "var pair = new Pair(1) { Y = 20 };\n"
+              + "return (pair with { X = 300 }).X + pair.Y;";
+
+        var result = await client.CallToolAsync(
+            BridgeCommandTypes.ExecuteCode,
+            Args(("projectPath", projectPath), ("snippet", snippet))
+        );
+
+        AssertSuccessful(result, "320");
+    }
+
+    [Test]
     public Task ExecuteCode_ConcurrentCancellationStopsOnlyItsOriginalRequest()
         => ConcurrentExecutionScenario.CancelAsync(ExecuteSnippetAsync);
 

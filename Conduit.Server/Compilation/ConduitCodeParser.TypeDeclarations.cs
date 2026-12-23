@@ -15,7 +15,8 @@ namespace Conduit
 
                 if (!TryReadKeyword(cursor, out var keyword, out var keywordEnd)
                     || keyword == null
-                    || !typeKeywords.Contains(keyword))
+                    || !typeKeywords.Contains(keyword)
+                    || keyword == "delegate" && IsFunctionPointer(keywordEnd, currentLine))
                 {
                     chunk = default;
                     endIndex = startIndex;
@@ -33,6 +34,12 @@ namespace Conduit
                     startLine
                 );
                 return true;
+
+                bool IsFunctionPointer(int position, int line)
+                {
+                    SkipTrivia(ref position, ref line);
+                    return Matches(position, "*");
+                }
             }
 
             int ReadTypeDeclarationEnd(string keyword, int startIndex, int startLine)

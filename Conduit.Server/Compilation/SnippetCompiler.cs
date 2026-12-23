@@ -94,7 +94,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             if (timing != null)
                 timing.Category = Interlocked.Exchange(ref sessionCache.Scripts.Measured, 1) == 0 ? "session_first" : "warm";
 
-            var artifactId = GetNextArtifactId(cache, snippetRoot);
+            var artifactId = ReserveArtifactId(cache, snippetRoot);
             var sourceFileName = requestedFileName ?? artifactId + ".cs";
             var typeName = "SnippetHost_" + artifactId;
             var fullTypeName = $"{SnippetSourceBuilder.Namespace}.{typeName}";
@@ -105,7 +105,6 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 if (snippetRoot is not null)
                 {
                     using var write = timing?.Measure("artifacts");
-                    Directory.CreateDirectory(snippetRoot);
                     await File.WriteAllTextAsync(Path.Combine(snippetRoot, sourceFileName), source, ct);
                 }
             }
@@ -118,14 +117,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             }
             catch (SnippetParseException exception)
             {
-                return SnippetCompilation.FromFailure(
-                    new()
-                    {
-                        Outcome = ToolOutcome.CompileError,
-                        Exception = ToolExceptionInfo.FromException(exception),
-                        Diagnostic = exception.Message,
-                    }
-                );
+                return SnippetCompilation.FromFailure(CompileError(exception.Message));
             }
 
             var inferredNamespaces = new List<string>();

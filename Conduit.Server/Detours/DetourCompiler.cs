@@ -70,7 +70,6 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
                 {
                     Outcome = ToolOutcome.CompileError,
                     DisplayName = displayName,
-                    Exception = ToolExceptionInfo.FromException(exception),
                     Diagnostic = exception.Message,
                 }
             );

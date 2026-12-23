@@ -1,5 +1,4 @@
 using System;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using CT = System.Threading.CancellationToken;
@@ -21,13 +20,6 @@ public sealed partial class UnityProjectOperations(
     ConduitOptions options)
 {
     static readonly TimeSpan recentReachablePreflightBypassWindow = TimeSpan.FromSeconds(10);
-    static readonly Regex assetDatabaseRefreshCallPattern = new(
-        @"\b(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)?AssetDatabase\s*\.\s*Refresh\s*\(",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant
-    );
-
-    internal static readonly string AssetDatabaseRefreshDiagnostic =
-        "`AssetDatabase.Refresh` should not be called via `execute_code`. Use the `refresh_asset_database` tool instead.";
 
     internal const string ReflectValidModes =
         "types, classes, structs, enums, interfaces, delegates, members, fields, properties, methods, constructors";

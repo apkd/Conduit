@@ -133,7 +133,7 @@ namespace Conduit
         }
 
         static string Clip(string value, int limit)
-            => value.Length <= limit ? value : value.Substring(0, limit - 1) + "…";
+            => value.Length <= limit ? value : value.Substring(0, limit - (char.IsHighSurrogate(value[limit - 2]) ? 2 : 1)) + "…";
 
         static void AppendSingleLine(StringBuilder builder, string value)
         {

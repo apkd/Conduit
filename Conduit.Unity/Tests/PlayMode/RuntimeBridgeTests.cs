@@ -384,6 +384,24 @@ public sealed class RuntimeBridgeTests
         );
 
     [Test]
+    public void SharedValueFormatterReportsValuesThatCannotBePrinted()
+    {
+        Assert.That(
+            BridgeValueFormatter.Format(new object[] { 1, new Unprintable(), 2 }),
+            Is.EqualTo("[1, <Unprintable: formatting threw NotSupportedException: no text>, 2]")
+        );
+        Assert.That(
+            BridgeValueFormatter.Format(new[] { 1, 0 }.Select(value => 1 / value)),
+            Does.StartWith("[1, <").And.EndsWith(">]").And.Contains(nameof(DivideByZeroException))
+        );
+    }
+
+    sealed class Unprintable
+    {
+        public override string ToString() => throw new NotSupportedException("no text");
+    }
+
+    [Test]
     public void SharedLogCaptureDeduplicatesAndUsesCommandLogFormat()
     {
         const string message = "Conduit shared log capture";

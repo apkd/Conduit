@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Conduit;
 
@@ -64,13 +65,22 @@ static class SnippetSourceBuilder
         StringBuilder builder,
         IReadOnlyList<string> defaultUsingDirectives,
         IReadOnlyCollection<string> inferredNamespaces,
-        IEnumerable<SnippetChunk> snippetDirectives,
+        IReadOnlyList<SnippetChunk> snippetDirectives,
         string sourceFileName)
     {
+        HashSet<string>? aliases = null;
+        foreach (var directive in snippetDirectives)
+            if (GetAlias(directive.Text) is { } alias)
+                (aliases ??= new(StringComparer.Ordinal)).Add(alias);
+
         var emittedUsings = new HashSet<string>(StringComparer.Ordinal);
         foreach (var directive in defaultUsingDirectives)
+        {
+            if (aliases is not null && GetAlias(directive) is { } alias && aliases.Contains(alias))
+                continue;
             if (emittedUsings.Add(directive))
                 builder.AppendLine(directive);
+        }
 
         foreach (var inferredNamespace in inferredNamespaces)
         {
@@ -85,6 +95,10 @@ static class SnippetSourceBuilder
             if (emittedUsings.Add(normalized))
                 AppendChunk(builder, directive, sourceFileName);
         }
+
+        static string? GetAlias(string directive) => directive.Contains('=')
+            ? SyntaxFactory.ParseCompilationUnit(directive).Usings.FirstOrDefault()?.Alias?.Name.Identifier.ValueText
+            : null;
     }
 
     // preserve user coordinates even though snippets are emitted inside a generated wrapper.

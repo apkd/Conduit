@@ -158,7 +158,10 @@ namespace Conduit
             => SessionState.SetString(PendingResultStateKey, JsonUtility.ToJson(results));
 
         internal static void SavePendingTestCompletion(PersistedPendingResultState pendingResult)
-            => SessionState.SetString(PendingTestCompletionStateKey, JsonUtility.ToJson(pendingResult));
+        {
+            BridgeText.Escape(pendingResult.Result); // JsonUtility cuts a string at its first NUL.
+            SessionState.SetString(PendingTestCompletionStateKey, JsonUtility.ToJson(pendingResult));
+        }
 
         internal static void ClearActiveOperation()
             => SessionState.EraseString(ActiveOperationStateKey);

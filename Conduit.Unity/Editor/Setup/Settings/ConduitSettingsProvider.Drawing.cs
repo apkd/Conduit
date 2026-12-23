@@ -206,6 +206,15 @@ namespace Conduit
             if (EditorGUI.EndChangeCheck())
                 ConduitSnippetStorage.PreserveSnippets = preserveSnippets;
 
+            using (new EditorGUI.DisabledScope(!preserveSnippets))
+            using (new EditorGUI.IndentLevelScope())
+            {
+                EditorGUI.BeginChangeCheck();
+                int expirationDays = EditorGUILayout.DelayedIntField(snippetExpirationLabel, ConduitSnippetStorage.ExpirationDays);
+                if (EditorGUI.EndChangeCheck())
+                    ConduitSnippetStorage.ExpirationDays = expirationDays;
+            }
+
             EditorGUILayout.HelpBox(PreserveSnippetsDescription, MessageType.None);
         }
 

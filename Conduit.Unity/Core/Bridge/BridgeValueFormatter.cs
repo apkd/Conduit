@@ -38,18 +38,31 @@ namespace Conduit
         }
 
         static string FormatSimple(object value)
-            => value switch
+        {
+            try
             {
-                string text => text,
-                char character => character.ToString(),
-                bool boolean => boolean ? "true" : "false",
-                Enum enumeration => enumeration.ToString(),
-                sbyte or byte or short or ushort or int or uint or long or ulong
-                    or float or double or decimal => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
-                Object unityObject => FormatUnityObject(unityObject),
-                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
-                _ => value.ToString() ?? string.Empty,
-            };
+                return value switch
+                {
+                    string text => text,
+                    char character => character.ToString(),
+                    bool boolean => boolean ? "true" : "false",
+                    Enum enumeration => enumeration.ToString(),
+                    sbyte or byte or short or ushort or int or uint or long or ulong
+                        or float or double or decimal => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
+                    Object unityObject => FormatUnityObject(unityObject),
+                    IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
+                    _ => value.ToString() ?? string.Empty,
+                };
+            }
+            catch (Exception exception)
+            {
+                return FormatFailure(value, exception);
+            }
+        }
+
+        // the snippet already ran, so a value that cannot be printed must not look like a failed snippet.
+        static string FormatFailure(object value, Exception exception)
+            => $"<{value.GetType().Name}: formatting threw {exception.GetType().Name}: {exception.Message}>";
 
         sealed class Formatter
         {
@@ -104,10 +117,10 @@ namespace Conduit
                     return;
                 }
 
+                var first = true;
                 try
                 {
                     builder.Append('{');
-                    var first = true;
                     foreach (DictionaryEntry entry in dictionary)
                     {
                         if (!TryTakeItem(builder, first))
@@ -120,13 +133,17 @@ namespace Conduit
                         AppendValue(builder, entry.Value, depth + 1);
                         first = false;
                     }
-
-                    builder.Append('}');
+                }
+                catch (Exception exception)
+                {
+                    AppendFailure(builder, dictionary, exception, first);
                 }
                 finally
                 {
                     ancestors[depth] = null;
                 }
+
+                builder.Append('}');
             }
 
             void AppendSequence(StringBuilder builder, IEnumerable sequence, int depth)
@@ -142,10 +159,10 @@ namespace Conduit
                     return;
                 }
 
+                var first = true;
                 try
                 {
                     builder.Append('[');
-                    var first = true;
                     foreach (var item in sequence)
                     {
                         if (!TryTakeItem(builder, first))
@@ -156,14 +173,21 @@ namespace Conduit
                         AppendValue(builder, item, depth + 1);
                         first = false;
                     }
-
-                    builder.Append(']');
+                }
+                catch (Exception exception)
+                {
+                    AppendFailure(builder, sequence, exception, first);
                 }
                 finally
                 {
                     ancestors[depth] = null;
                 }
+
+                builder.Append(']');
             }
+
+            static void AppendFailure(StringBuilder builder, object value, Exception exception, bool first)
+                => builder.Append(first ? string.Empty : ", ").Append(FormatFailure(value, exception));
 
             bool TryPushAncestor(object value, int depth)
             {

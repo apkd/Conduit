@@ -29,19 +29,13 @@ static class ToolResponseFormatter
         var builder = ZString.CreateStringBuilder();
         try
         {
-            if (result.Outcome == ToolOutcome.Success)
-            {
-                AppendSection(ref builder, "DIAGNOSTIC", result.Diagnostic);
-                AppendSection(ref builder, "RESULT", result.ReturnValue);
-                AppendSection(ref builder, "LOG", result.Logs);
-            }
-            else
-            {
-                AppendSection(ref builder, "DIAGNOSTIC", result.Diagnostic);
+            AppendSection(ref builder, "DIAGNOSTIC", result.Diagnostic);
+            if (result.Outcome != ToolOutcome.Success)
                 AppendSection(ref builder, "EXCEPTION", exceptionText);
-                AppendSection(ref builder, "RESULT", result.ReturnValue);
-                AppendSection(ref builder, "LOG", result.Logs);
-            }
+            AppendSection(ref builder, "RESULT", result.ReturnValue);
+            if (builder.Length == 0 && !string.IsNullOrWhiteSpace(result.Logs))
+                builder.Append(FormatOutcomeFallback(result.Outcome));
+            AppendSection(ref builder, "LOG", result.Logs);
 
             return builder.Length == 0 ? null : ConduitText.FinishText(ref builder);
         }
@@ -75,33 +69,16 @@ static class ToolResponseFormatter
 
     static string? TryGetSingleContent(ToolExecutionResult result, string? exceptionText)
     {
-        var diagnostic = result.Diagnostic;
-        var returnValue = result.ReturnValue;
-        var logs = result.Logs;
-
-        var populatedCount = 0;
-        if (!string.IsNullOrWhiteSpace(diagnostic))
-            populatedCount++;
-
-        if (!string.IsNullOrWhiteSpace(exceptionText))
-            populatedCount++;
-
-        if (!string.IsNullOrWhiteSpace(returnValue))
-            populatedCount++;
-
-        if (!string.IsNullOrWhiteSpace(logs))
-            populatedCount++;
-
-        if (populatedCount == 0)
+        if (!string.IsNullOrWhiteSpace(result.Logs))
             return null;
 
-        if (populatedCount > 1)
-            return null;
+        if (!string.IsNullOrWhiteSpace(result.Diagnostic))
+            return exceptionText is null && string.IsNullOrWhiteSpace(result.ReturnValue) ? result.Diagnostic : null;
 
-        return diagnostic
-               ?? exceptionText
-               ?? returnValue
-               ?? logs;
+        if (!string.IsNullOrWhiteSpace(result.ReturnValue))
+            return exceptionText is null ? result.ReturnValue : null;
+
+        return exceptionText;
     }
 
     static void AppendSection(ref Utf16ValueStringBuilder builder, string title, string? content)

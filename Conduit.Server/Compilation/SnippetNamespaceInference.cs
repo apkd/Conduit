@@ -19,8 +19,9 @@ static partial class SnippetNamespaceInference
             .Where(static value => value.Id is "CS0103" or "CS0246")
             .Select(value => MissingSymbolRegex().Match(value.GetMessage()))
             .Where(static value => value.Success)
-            .Select(static value => value.Groups["symbol"].Value)
-            .Where(static value => value.Length > 0)
+            .Select(static match => match.Groups["symbol"].Value + (match.Groups["commas"].Success
+                ? "`" + (match.Groups["commas"].Length + 1)
+                : ""))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (symbols.Length == 0)
@@ -121,6 +122,6 @@ static partial class SnippetNamespaceInference
         }
     }
 
-    [GeneratedRegex(@"['""](?<symbol>[A-Za-z_][A-Za-z0-9_]*)['""]")]
+    [GeneratedRegex(@"['""](?<symbol>[A-Za-z_][A-Za-z0-9_]*)(?:<(?<commas>,*)>)?['""]")]
     internal static partial Regex MissingSymbolRegex();
 }

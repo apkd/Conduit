@@ -129,6 +129,8 @@ namespace Conduit
                 message_type = message.message_type;
                 request_id = message.request_id ?? string.Empty;
                 result = message.result;
+                if (result != null)
+                    BridgeText.Escape(result);
             }
         }
     }

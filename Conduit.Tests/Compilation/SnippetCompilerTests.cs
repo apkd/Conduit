@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Conduit;
 
@@ -328,6 +329,110 @@ public sealed class SnippetCompilerTests
     }
 
     [Test]
+    public async Task TwoServersNeverUseTheSameSnippetName()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"conduit-snippet-names-{Guid.NewGuid():N}");
+        try
+        {
+            var servers = Enumerable.Range(0, 4).Select(server => Task.Run(async () =>
+            {
+                var scripts = new SnippetCompiler.ScriptCache();
+                var artifacts = new List<SourceArtifact>();
+                for (var index = 0; index < 50; index++)
+                {
+                    var result = await SnippetCompiler.PrepareDetourArtifactAsync(
+                        root, $"return {server * 1000 + index};", preserveSnippets: false, scripts, CancellationToken.None);
+                    artifacts.Add(result.Artifact!.Value);
+                }
+                return artifacts;
+            }));
+
+            foreach (var artifact in (await Task.WhenAll(servers)).SelectMany(artifacts => artifacts))
+                await Assert.That(await File.ReadAllTextAsync(Path.Combine(root, "Temp", "Conduit", artifact.FileName))).IsEqualTo(artifact.Source);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments("var s = \"\"\"a \" b\"\"\"; return s;", "a \" b")]
+    [Arguments("return $$\"\"\"\na \" {{2}}\n\"\"\";", "a \" 2")]
+    [Arguments("static (int a, int b) pair = (1, 2); return pair.a;", 1)]
+    [Arguments("static unsafe delegate*<void> callback; return 42;", 42)]
+    [Arguments("var q = new ConcurrentQueue<int>(); q.Enqueue(1); return q.Count;", 1)]
+    [Arguments("return new ConcurrentDictionary<int, string>().Count;", 0)]
+    public async Task ValidSnippetsSurviveWrapping(string source, object expected)
+    {
+        var execute = await CompileEntryPoint(source);
+        await Assert.That(execute.Invoke(null, [CancellationToken.None])).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("UnityEditor.AssetDatabase.Refresh();")]
+    [Arguments("using UnityEditor; AssetDatabase /* comment */ . Refresh (1);")]
+    [Arguments("using static UnityEditor.AssetDatabase; Refresh();")]
+    [Arguments("using DB = UnityEditor.AssetDatabase; DB.Refresh();")]
+    public async Task RefuseCallsBoundToUnityRefresh(string source)
+    {
+        var output = CompileWithLibrary(
+            source,
+            "namespace UnityEditor { public static class AssetDatabase { public static void Refresh(int i = 0) {} } }"
+        );
+
+        await Assert.That(output.AssemblyBytes).IsNull();
+        await Assert.That(output.Errors).Contains("refresh_asset_database");
+    }
+
+    [Test]
+    [Arguments("class Probe : UnityEngine.MonoBehaviour { } return 1;", true)]
+    [Arguments("static class Outer { class Probe : UnityEngine.MonoBehaviour { } } return 1;", true)]
+    [Arguments("class Probe : System.Exception { } return 1;", false)]
+    public async Task WarnAboutSnippetTypesThatUnityWouldLose(string source, bool warns)
+    {
+        var output = CompileWithLibrary(
+            source,
+            "namespace UnityEngine { public class Object { } public class MonoBehaviour : Object { } }"
+        );
+
+        await Assert.That(output.AssemblyBytes).IsNotNull();
+        await Assert.That(output.Diagnostics.Any(static value => value.GetMessage().Contains("missing scripts"))).IsEqualTo(warns);
+    }
+
+    [Test]
+    [Arguments("// Avoid AssetDatabase.Refresh()\nreturn 1;")]
+    [Arguments("return \"AssetDatabase.Refresh()\";")]
+    [Arguments("return $\"\"\"AssetDatabase.Refresh() {1}\"\"\";")]
+    [Arguments("class AssetDatabase { public static void Refresh() {} } AssetDatabase.Refresh();")]
+    public async Task AllowRefreshTextAndUnrelatedMethods(string source)
+        => await CompileEntryPoint(source);
+
+    [Test]
+    public async Task UserAliasOverridesTheDefault()
+    {
+        var output = SnippetCompilationEngine.Compile(
+            "TestHost",
+            "test.cs",
+            ConduitCodeParser.Parse("using Object = System.Object; return typeof(Object).FullName;"),
+            platformReferences,
+            ["using Object = UnityEngine.Object;"],
+            []
+        );
+        await Assert.That(LoadEntryPoint(output).Invoke(null, [CancellationToken.None])).IsEqualTo("System.Object");
+    }
+
+    [Test]
+    public async Task BlockCommentAtEndRequiresAClosingDelimiter()
+    {
+        var execute = await CompileEntryPoint("return 1; /* closed */");
+        await Assert.That(execute.Invoke(null, [CancellationToken.None])).IsEqualTo(1);
+        var error = await Assert.That(() => ConduitCodeParser.Parse("return 1;\n/* open")).Throws<SnippetParseException>();
+        await Assert.That(error!.Message).Contains("block comment");
+    }
+
+    [Test]
     public async Task ExecuteCodeCompilationSuppressesNullableWarnings()
     {
         var parsed = ConduitCodeParser.Parse(
@@ -441,6 +546,24 @@ public sealed class SnippetCompilerTests
 
     static SnippetCompilationEngine.Output CompileUsingSnippet(SnippetParseResult parsed, string sourceFileName = "test.cs") =>
         SnippetCompilationEngine.Compile("TestHost", sourceFileName, parsed, platformReferences, [], []);
+
+    static SnippetCompilationEngine.Output CompileWithLibrary(string source, string librarySource)
+    {
+        var library = CSharpCompilation.Create(
+            "Library",
+            [CSharpSyntaxTree.ParseText(librarySource)],
+            platformReferences,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        return SnippetCompilationEngine.Compile(
+            "TestHost",
+            "test.cs",
+            ConduitCodeParser.Parse(source),
+            [.. platformReferences, library.ToMetadataReference()],
+            [],
+            []
+        );
+    }
 
     static SnippetCompilationEngine.Output CompileSnippet(string source) =>
         SnippetCompilationEngine.Compile(

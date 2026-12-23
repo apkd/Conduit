@@ -46,6 +46,10 @@ namespace Conduit
         static readonly Color errorColor = new(0.85f, 0.45f, 0.45f);
         static readonly Color enabledColor = new(0.8f, 0.8f, 0.8f);
         static readonly GUIContent codeEditorLabel = new("Code Editor");
+        static readonly GUIContent snippetExpirationLabel = new(
+            "Delete Snippets After (Days)",
+            "Deletes preserved snippets that are older when scripts reload. 0 never deletes them."
+        );
         static readonly GUIContent configurationLocationLabel = new(
             "Configuration",
             "Choose the installation scope for the selected code editor. The scope controls where " +

@@ -20,6 +20,7 @@ namespace Conduit
             ConduitToolUsage.CompleteRestartFromEnvironment();
             ConduitToolRunner.Initialize();
             ConduitConnection.EnsureStarted();
+            ConduitSnippetStorage.DeleteExpired();
         }
     }
 }

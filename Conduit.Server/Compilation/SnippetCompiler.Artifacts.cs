@@ -40,7 +40,7 @@ public sealed partial class SnippetCompiler
                     return SourceArtifactResult.Succeeded(cachedArtifact);
 
                 var artifact = new SourceArtifact(
-                    GetNextArtifactId(cache, snippetRoot),
+                    ReserveArtifactId(cache, snippetRoot),
                     fileName,
                     script.Source
                 );
@@ -48,7 +48,7 @@ public sealed partial class SnippetCompiler
                 return SourceArtifactResult.Succeeded(artifact);
             }
 
-            var artifactId = GetNextArtifactId(cache, snippetRoot);
+            var artifactId = ReserveArtifactId(cache, snippetRoot);
             var sourceFileName = artifactId + ".cs";
             var sourceArtifact = new SourceArtifact(artifactId, sourceFileName, source);
             cache.ScriptsByName[sourceFileName] = new(source)
@@ -56,10 +56,7 @@ public sealed partial class SnippetCompiler
                 DetourArtifact = sourceArtifact,
             };
             if (snippetRoot is not null)
-            {
-                Directory.CreateDirectory(snippetRoot);
                 await File.WriteAllTextAsync(Path.Combine(snippetRoot, sourceFileName), source, ct);
-            }
 
             return SourceArtifactResult.Succeeded(sourceArtifact);
         }
@@ -112,18 +109,33 @@ public sealed partial class SnippetCompiler
         return script;
     }
 
-    static string GetNextArtifactId(TargetCompilationCache cache, string? snippetRoot)
+    /// <summary>Takes the next free number and creates its .dll file, so that another server cannot take the same one.</summary>
+    static string ReserveArtifactId(TargetCompilationCache cache, string? snippetRoot)
     {
         // each tool compiles shared sources differently, so their binary outputs need distinct names.
         string artifactId;
         do
             artifactId = (++cache.NextArtifactId).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        while (snippetRoot is not null
-               && (File.Exists(Path.Combine(snippetRoot, artifactId + ".cs"))
-                   || File.Exists(Path.Combine(snippetRoot, artifactId + ".dll"))
-                   || File.Exists(Path.Combine(snippetRoot, artifactId + ".pdb"))));
+        while (snippetRoot is not null && !TryReserve(Path.Combine(snippetRoot, artifactId)));
 
         return artifactId;
+
+        bool TryReserve(string path)
+        {
+            if (File.Exists(path + ".cs") || File.Exists(path + ".dll") || File.Exists(path + ".pdb"))
+                return false;
+
+            Directory.CreateDirectory(snippetRoot);
+            try
+            {
+                new FileStream(path + ".dll", FileMode.CreateNew).Dispose();
+                return true;
+            }
+            catch (IOException) when (File.Exists(path + ".dll"))
+            {
+                return false;
+            }
+        }
     }
 
     static int GetHighestArtifactId(string? snippetRoot)
