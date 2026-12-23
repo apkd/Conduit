@@ -3,11 +3,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEditor.Compilation;
+using UnityEditor.Experimental;
+using UnityEditor.PackageManager.Requests;
 using UnityEditor.Rendering;
 using UnityEngine;
 
@@ -17,6 +20,11 @@ namespace Conduit
     {
         // imports and compiler callbacks can finish a few updates after a synchronous refresh returns
         internal const int IdleSettleUpdates = 8;
+        internal const string LockedReason = "a script called EditorApplication.LockReloadAssemblies() without EditorApplication.UnlockReloadAssemblies()";
+        internal const string UnlockAdvice = "Call EditorApplication.UnlockReloadAssemblies() with " + BridgeCommandTypes.ExecuteCode + ", then try again.";
+        const double LockedReloadSeconds = 5;
+        static readonly FieldInfo? scanCounter = typeof(AssetDatabaseExperimental.AssetDatabaseCounters.ImportCounters)
+            .GetField("fullScan", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         readonly StringBuilder compilerMessageBuffer = new();
         readonly Func<BridgeCommandResult, Task> complete;
         readonly Action<int, string, string> reportCompilationErrors;
@@ -25,6 +33,8 @@ namespace Conduit
         bool hooksInstalled;
         bool refreshReturned;
         int idleUpdateCount;
+        double? lockedSince;
+        ListRequest? packageResolution;
 
         internal AssetImportMonitor(Func<BridgeCommandResult, Task> complete, Action<int, string, string> reportCompilationErrors)
         {
@@ -39,21 +49,83 @@ namespace Conduit
             ClearCompilerMessages();
 
             if (TryCompletePlayModeBlock(operation.CommandType)
-                || TryCompleteOpenSceneDiskChangeBlock(operation.CommandType)
                 || commandKind == BridgeCommandKind.ReimportAssets && !TryPrepareReimportAssets(operation))
                 return;
 
             InstallHooks();
             ResetSettlementState();
-            if (commandKind == BridgeCommandKind.ReimportAssets)
-                ReimportResolvedAssets(operation.ReimportAssetPaths);
-            else
-                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            if (commandKind == BridgeCommandKind.RefreshAssetDatabase && PackageResolution.IsNeeded)
+            {
+                // Unity imports every changed asset after it resolved the packages, also those of open scenes
+                if (TryImport(import: null))
+                    packageResolution = PackageResolution.Start();
+                return;
+            }
 
-            operation.Timings?.Split(BridgePhase.Refresh);
+            Import();
+        }
+
+        void OnPackagesResolved(ListRequest resolution)
+        {
+            if ((resolution.Error?.message ?? resolution.Result.error?.message) is { Length: > 0 } error)
+            {
+                Fail(ToolOutcome.ImportError, error);
+                return;
+            }
+
+            PackageResolution.MarkResolved();
+            Import();
+        }
+
+        void Import()
+        {
+            long? before = null, after = null;
+            if (!TryImport(() =>
+                {
+                    before = CountImports();
+                    if (commandKind == BridgeCommandKind.ReimportAssets)
+                        ReimportResolvedAssets(operation!.ReimportAssetPaths);
+                    else
+                        AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                    after = CountImports();
+                }))
+                return;
+
+            if (before != null && before == after)
+            {
+                Fail(ToolOutcome.ImportError, "Unity imported nothing, because a script called AssetDatabase.StartAssetEditing() without AssetDatabase.StopAssetEditing(). "
+                                              + $"Call AssetDatabase.StopAssetEditing() with {BridgeCommandTypes.ExecuteCode}, then try again.");
+                return;
+            }
+
+            operation!.Timings?.Split(BridgePhase.Refresh);
             refreshReturned = true;
             TryFinish(countIdleUpdate: false);
         }
+
+        // a refresh scans the project unless Unity monitors its directory, and a forced import always imports.
+        // neither happens while asset editing is active.
+        long? CountImports()
+        {
+            var counters = AssetDatabaseExperimental.counters.import;
+            if (commandKind == BridgeCommandKind.ReimportAssets)
+                return counters.imported.total;
+
+            return AssetDatabase.IsDirectoryMonitoringEnabled()
+                ? null
+                : (scanCounter?.GetValue(counters) as AssetDatabaseExperimental.AssetDatabaseCounters.Counter?)?.total;
+        }
+
+        bool TryImport(Action? import)
+        {
+            if (ConduitOpenSceneDiskChangeGuard.TryImport(operation!.CommandType, operation.ReimportAssetPaths, import) is not { } blocked)
+                return true;
+
+            Fail(ToolOutcome.DirtyScene, blocked);
+            return false;
+        }
+
+        void Fail(string outcome, string diagnostic) => _ = complete(new() { outcome = outcome, diagnostic = diagnostic });
 
         internal void ResumeRestored(PendingOperationState operation, BridgeCommandKind commandKind)
         {
@@ -99,9 +171,6 @@ namespace Conduit
                || isCompiling
                || isUpdating
                || idleUpdateCount < IdleSettleUpdates;
-
-        internal static string BuildRestoredCompileErrorDiagnostic()
-            => "Asset refresh completed, but the project has compilation errors.";
 
         internal static bool IsCompilationInputAssetPath(string assetPath, bool isManagedAssembly)
         {
@@ -158,21 +227,6 @@ namespace Conduit
             return true;
         }
 
-        bool TryCompleteOpenSceneDiskChangeBlock(string commandType)
-        {
-            if (ConduitOpenSceneDiskChangeGuard.PrepareOpenScenesForAssetRefresh(commandType) is not { Length: > 0 } diagnostic)
-                return false;
-
-            _ = complete(
-                new()
-                {
-                    outcome = ToolOutcome.DirtyScene,
-                    diagnostic = diagnostic,
-                }
-            );
-            return true;
-        }
-
         bool TryPrepareReimportAssets(PendingOperationState operation)
         {
             var assetPaths = ConduitSearchUtility.ResolveAssetPaths(operation.Target ?? string.Empty);
@@ -181,8 +235,8 @@ namespace Conduit
                 _ = complete(
                     new()
                     {
-                        outcome = ToolOutcome.Success,
-                        return_value = "No assets matched the query.",
+                        outcome = ToolOutcome.Exception,
+                        diagnostic = $"No assets matched '{operation.Target}'.",
                     }
                 );
                 return false;
@@ -270,7 +324,13 @@ namespace Conduit
         {
             try
             {
-                TryFinish(countIdleUpdate: true);
+                if (packageResolution is not { } resolution)
+                    TryFinish(countIdleUpdate: true);
+                else if (resolution.IsCompleted)
+                {
+                    packageResolution = null;
+                    OnPackagesResolved(resolution);
+                }
             }
             catch (Exception exception)
             {
@@ -283,11 +343,15 @@ namespace Conduit
             if (operation == null || !BridgeCommandKinds.IsAssetImport(commandKind) || !refreshReturned)
                 return;
 
-            var isCompiling = EditorApplication.isCompiling;
+            var isCompiling = ScriptCompilation.IsRequestedOrRunning;
             var isUpdating = EditorApplication.isUpdating;
             if (isCompiling || isUpdating)
             {
                 idleUpdateCount = 0;
+                if (!isCompiling || !ScriptCompilation.IsLocked)
+                    lockedSince = null;
+                else if (EditorApplication.timeSinceStartup - (lockedSince ??= EditorApplication.timeSinceStartup) > LockedReloadSeconds)
+                    Fail(ToolOutcome.CompileError, $"Unity cannot compile the changed scripts, because {LockedReason}. {UnlockAdvice}");
                 return;
             }
 
@@ -308,21 +372,21 @@ namespace Conduit
 
             var compilerMessages = compilerMessageBuffer.Trim().ToString();
             bool hasCompilerMessages = compilerMessages.Length > 0;
-            // restored refreshes miss compilation callbacks that fired before domain reload
-            var hasRestoredCompileFailure = operation.IsRestored
-                                            && !hasCompilerMessages
-                                            && EditorUtility.scriptCompilationFailed;
+            // the errors can predate this refresh, or their callbacks fired before a domain reload
+            var hasEarlierErrors = commandKind == BridgeCommandKind.RefreshAssetDatabase
+                                   && !hasCompilerMessages
+                                   && EditorUtility.scriptCompilationFailed;
             _ = complete(
                 new()
                 {
-                    outcome = !hasCompilerMessages && !hasRestoredCompileFailure
+                    outcome = !hasCompilerMessages && !hasEarlierErrors
                         ? ToolOutcome.Success
                         : ToolOutcome.CompileError,
-                    return_value = commandKind == BridgeCommandKind.ReimportAssets && !hasCompilerMessages && !hasRestoredCompileFailure
+                    return_value = commandKind == BridgeCommandKind.ReimportAssets && !hasCompilerMessages
                         ? FormatReimportedAssetFilenames(operation.ReimportAssetPaths)
                         : null,
                     diagnostic = !hasCompilerMessages
-                        ? hasRestoredCompileFailure ? BuildRestoredCompileErrorDiagnostic() : null
+                        ? hasEarlierErrors ? "Asset refresh completed, but the " + BridgeContract.CompileErrorEnding : null
                         : compilerMessages,
                 }
             );
@@ -362,6 +426,8 @@ namespace Conduit
         {
             refreshReturned = false;
             idleUpdateCount = 0;
+            lockedSince = null;
+            packageResolution = null;
         }
 
         static string[] SplitReimportAssetPaths(string? assetPathPayload)

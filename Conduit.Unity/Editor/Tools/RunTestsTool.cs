@@ -33,7 +33,7 @@ namespace Conduit
         internal static string? BuildBlockedTestRunDiagnostic(string commandType, EditorActivity activity, string? activeTestMode)
             => activity switch
             {
-                { IsBusy: true } => $"Cannot start `{commandType}` while Unity is {activity.DescribeBusy()}. Try again when it finishes.",
+                { IsBusy: true } => $"Cannot start `{commandType}` while Unity is {activity.DescribeBusy()}",
                 { IsInPlayMode: true } when activeTestMode != null
                     => $"Cannot start `{commandType}` while Unity is running {activeTestMode} tests. "
                        + "Wait for them to finish, or call `editmode` to stop them.",
@@ -44,7 +44,7 @@ namespace Conduit
             };
 
         internal static string BuildCompileErrorTestRunDiagnostic(string commandType)
-            => "The project has compilation errors.";
+            => "The " + BridgeContract.CompileErrorEnding;
 
         internal static bool TryCreateUserStoppedPlayModeTestRunResult(
             string message,

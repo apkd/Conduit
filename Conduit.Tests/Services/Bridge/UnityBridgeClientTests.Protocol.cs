@@ -231,6 +231,22 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
+    public async Task PlayerHandshakeHasNoTimeForItsScripts()
+    {
+        // a player leaves the fields empty that only an Editor fills
+        const string payload =
+            """
+            {"protocol_version":10,"message_type":"hello","project":{"project_path":"","process_id":12,"endpoint_kind":"player","session_instance_id":"session","last_seen_utc":"2026-12-24T00:04:37.1018760+00:00","scripts_loaded_utc":""}}
+            """;
+
+        var project = BridgeProtocol.Deserialize(payload)?.Project;
+
+        await Assert.That(project?.ProcessId).IsEqualTo(12);
+        await Assert.That(project!.LastSeenUtc.Year).IsEqualTo(2026);
+        await Assert.That(project.ScriptsLoadedUtc).IsEqualTo(default(DateTimeOffset));
+    }
+
+    [Test]
     public async Task ReceivePumpRoutesCommandStartedWhenTransportLivenessProbeIsFalse(CancellationToken ct)
     {
         var requestId = BridgeIdentifiers.CreateRequestId();

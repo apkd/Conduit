@@ -11,7 +11,8 @@ ref struct CompilationDiagnosticAccumulator
     int errorCount;
     int warningCount;
     bool inBlock;
-    bool sawTundraBlock;
+    bool sawBuild;
+    bool buildStarted;
     bool burstBlockActive;
 
     internal CompilationDiagnosticAccumulator(CompilationDiagnosticsCacheEntry? resume)
@@ -27,7 +28,8 @@ ref struct CompilationDiagnosticAccumulator
         errorCount = resume?.Summary.ErrorCount ?? 0;
         warningCount = resume?.Summary.WarningCount ?? 0;
         inBlock = resume?.InBlock ?? false;
-        sawTundraBlock = resume?.SawTundraBlock ?? false;
+        sawBuild = resume?.SawBuild ?? false;
+        buildStarted = resume?.BuildStarted ?? false;
         burstBlockActive = resume?.BurstBlockActive ?? false;
         AppendCachedText(ref errors, resume?.Summary.ErrorText);
         AppendCachedText(ref warnings, resume?.Summary.WarningText);
@@ -37,14 +39,24 @@ ref struct CompilationDiagnosticAccumulator
     {
         while (reader.ReadLine() is { } line)
         {
-            if (line.Contains("*** Tundra build", StringComparison.Ordinal))
+            if (line.Contains("Starting: ", StringComparison.Ordinal) && line.Contains("bee_backend", StringComparison.Ordinal))
             {
-                sawTundraBlock = true;
+                sawBuild = buildStarted = true;
                 ResetCurrentBlock();
                 continue;
             }
 
-            if (!sawTundraBlock
+            // Unity versions differ in whether they print diagnostics before or after this line.
+            if (line.Contains("*** Tundra build", StringComparison.Ordinal))
+            {
+                if (!buildStarted || line.Contains("build success", StringComparison.Ordinal))
+                    ResetCurrentBlock();
+                sawBuild = true;
+                buildStarted = false;
+                continue;
+            }
+
+            if (!sawBuild
                 && (line.Contains("## Script Compilation Error", StringComparison.Ordinal)
                     || line.Contains("## Script Compilation Warning", StringComparison.Ordinal)))
             {
@@ -103,7 +115,8 @@ ref struct CompilationDiagnosticAccumulator
             lastWriteUtc,
             summary,
             inBlock,
-            sawTundraBlock,
+            sawBuild,
+            buildStarted,
             burstBlockActive,
             seenErrors,
             seenWarnings,

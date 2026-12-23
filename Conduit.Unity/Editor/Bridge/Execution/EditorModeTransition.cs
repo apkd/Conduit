@@ -39,7 +39,7 @@ namespace Conduit
             => scriptCompilationFailed;
 
         internal static string BuildEnterPlayCompileErrorDiagnostic()
-            => "Cannot enter play mode because the project has compilation errors.";
+            => "Cannot enter play mode because the " + BridgeContract.CompileErrorEnding;
 
         internal static string BuildCompletionDiagnostic(bool targetPlayMode, bool changedMode, bool isPaused)
         {
@@ -115,7 +115,7 @@ namespace Conduit
                     enterPlayModeBusyWaitDeadline = now + enterPlayModeBusyWaitTimeout.TotalSeconds;
                 else if (now >= enterPlayModeBusyWaitDeadline)
                     _ = complete(BridgeCommandResult.Error(
-                        $"Cannot enter Play Mode while Unity is {activity.DescribeBusy()}. Try again when it finishes."));
+                        $"Cannot enter Play Mode while Unity is {activity.DescribeBusy()}"));
                 return false;
             }
 

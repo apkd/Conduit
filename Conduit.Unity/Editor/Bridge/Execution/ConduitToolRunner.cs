@@ -20,6 +20,7 @@ namespace Conduit
 
             initialized = true;
             ConduitOpenSceneDiskChangeGuard.Initialize();
+            PackageResolution.Initialize();
             scheduler.Initialize();
         }
 
@@ -125,9 +126,5 @@ namespace Conduit
 
         internal static string FormatReimportedAssetFilenames(string? assetPathPayload)
             => AssetImportMonitor.FormatReimportedAssetFilenames(assetPathPayload);
-
-        internal static string BuildRestoredReimportCompileErrorDiagnostic()
-            => AssetImportMonitor.BuildRestoredCompileErrorDiagnostic();
-
     }
 }

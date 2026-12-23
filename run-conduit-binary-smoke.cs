@@ -771,6 +771,7 @@ sealed class FakeBridge : IAsyncDisposable
                     ["editor_process_id"] = Environment.ProcessId,
                     ["session_instance_id"] = "fake-bridge",
                     ["last_seen_utc"] = DateTimeOffset.UtcNow,
+                    ["scripts_loaded_utc"] = "",
                 },
             });
 

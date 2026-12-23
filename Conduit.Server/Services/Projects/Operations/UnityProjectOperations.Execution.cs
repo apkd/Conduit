@@ -36,10 +36,17 @@ public sealed partial class UnityProjectOperations
         };
         return ToolExecutionResult.Timeout(timeout, diagnostic);
 
-        Task<ToolExecutionResult> Submit(CT token) => queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
-            () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping),
-            dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null,
-            timing: StartTiming(command.CommandType));
+        async Task<ToolExecutionResult> Submit(CT token)
+        {
+            var result = await queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
+                () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping),
+                dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null,
+                timing: StartTiming(command.CommandType));
+            if (!player && bridgeClient.TryGetLiveHandshake(normalizedProjectPath, out var handshake)
+                && UncompiledScripts.Explain(normalizedProjectPath, kind, result, handshake!.ScriptsLoadedUtc) is { } hint)
+                result.Diagnostic = $"{result.Diagnostic}\n\n{hint}".Trim();
+            return result;
+        }
 
         string Describe()
         {
@@ -170,7 +177,8 @@ public sealed partial class UnityProjectOperations
                 refresh ? queuedCommand.ReportCompilationErrors : null, queuedCommand.Timing
             );
             session.MarkReachable(recovery.Reachable);
-            return recovery.Result;
+            bridgeClient.TryGetLiveHandshake(path, out var current);
+            return ListCompileErrors(recovery.Result, current?.EditorLogPath);
         }
 
         var execution = await SendAsync(resumeOnly: false);
@@ -207,13 +215,24 @@ public sealed partial class UnityProjectOperations
             }
         }
 
-        var result = execution.Result ?? ToToolExecutionResult(path, command.CommandType, execution, timeout, environmentInspector);
-        if (BridgeCommandKinds.IsTest(kind) && result.Outcome == ToolOutcome.CompileError
-            && environmentInspector.ReadLatestCompilationDiagnostics(execution.Handshake?.EditorLogPath).ErrorText is { Length: > 0 } errors)
-            result.Diagnostic = $"Tests blocked: {new StringReader(errors).ReadLine()}";
+        var result = ListCompileErrors(
+            execution.Result ?? ToToolExecutionResult(path, command.CommandType, execution, timeout, environmentInspector),
+            execution.Handshake?.EditorLogPath);
         if (kind == BridgeCommandKind.RunTestsPlayer)
             await ShutdownTestPlayersAsync(path, result);
         return result;
+
+        // Unity remembers only that the last compilation failed. its log still lists the errors.
+        ToolExecutionResult ListCompileErrors(ToolExecutionResult result, string? logPath)
+        {
+            if (result is { Outcome: ToolOutcome.CompileError, Diagnostic: { } diagnostic }
+                && diagnostic.EndsWith(BridgeContract.CompileErrorEnding, StringComparison.Ordinal)
+                && environmentInspector.ReadLatestCompilationDiagnostics(logPath).ErrorText is { Length: > 0 } errors)
+                result.Diagnostic = BridgeCommandKinds.IsTest(kind)
+                    ? $"Tests blocked: {new StringReader(errors).ReadLine()}"
+                    : $"{diagnostic.TrimEnd('.')}:\n{errors}";
+            return result;
+        }
 
         async Task<BridgeClientResult> SendAsync(bool resumeOnly)
         {

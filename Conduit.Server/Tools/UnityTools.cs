@@ -239,15 +239,15 @@ public sealed class UnityTools
     [McpServerTool(Name = CMD.FromJsonOverwrite, ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         """
-        Resolves a single Unity object, applies EditorJsonUtility.FromJsonOverwrite to it, persists asset changes,
-        leaves scene-object changes dirty for save_scenes/discard_scenes, and returns the changed serialized property paths
+        Changes fields of a single Unity object and returns the changed serialized property paths. Saves asset changes,
+        but leaves scene and Prefab Mode changes dirty for save_scenes/discard_scenes. Fails without a change if a field is unknown
         """
     )]
     public static Task<CallToolResult> FromJsonOverwrite(
         [Description(ProjectOrPlayer)] string projectPath,
         [Description("Entity ID, asset path, hierarchy path, or Unity search query")]
         string query,
-        [Description("JSON patch payload. Fields omitted from the payload remain unchanged")]
+        [Description("JSON patch with the fields to change, using the names from to_json. Example: {\"m_IsActive\": false}")]
         string json,
         UnityProjectOperations operations,
         CancellationToken ct
@@ -255,12 +255,12 @@ public sealed class UnityTools
 
     [McpServerTool(Name = CMD.SaveScenes, ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        """Saves dirty open scenes. When no specific scene path is provided, saves all dirty open scenes"""
+        """Saves open scenes and the prefab open in Prefab Mode. Without a path, saves everything that has unsaved changes"""
     )]
     public static Task<CallToolResult> SaveScenes(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
-        [Description("Optional exact open scene path to save. Omit to save all dirty open scenes")]
+        [Description("Optional path of one open scene or prefab. Also saves changes that Unity was not told about, such as snippet edits without Undo")]
         string? scenePath = null,
         CancellationToken ct = default
     ) => ToToolResponseAsync(operations.SaveScenesAsync(projectPath, scenePath, ct));
@@ -268,14 +268,14 @@ public sealed class UnityTools
     [McpServerTool(Name = CMD.DiscardScenes, ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         """
-        Discards changes in dirty open scenes. When specific no scene path is provided, discards all dirty open scenes;
-        untitled/temp scenes are discarded
+        Discards changes in open scenes and the prefab open in Prefab Mode. Without a path, discards everything that has
+        unsaved changes, including untitled scenes
         """
     )]
     public static Task<CallToolResult> DiscardScenes(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
-        [Description("Optional exact open scene path to discard. Omit to discard all dirty open scenes")]
+        [Description("Optional path of one open scene or prefab. Also discards changes that Unity was not told about, such as snippet edits without Undo")]
         string? scenePath = null,
         CancellationToken ct = default
     ) => ToToolResponseAsync(operations.DiscardScenesAsync(projectPath, scenePath, ct));

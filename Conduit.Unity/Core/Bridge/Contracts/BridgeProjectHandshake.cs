@@ -26,6 +26,7 @@ namespace Conduit
         public string session_instance_id = string.Empty;
         public string handoff_token = string.Empty;
         public string last_seen_utc = string.Empty;
+        public string scripts_loaded_utc = string.Empty;
 
         public string ProjectPath { get => project_path; set => project_path = value; }
         public string DisplayName { get => display_name; set => display_name = value; }
@@ -45,13 +46,24 @@ namespace Conduit
         public string HandoffToken { get => handoff_token; set => handoff_token = value; }
         public DateTimeOffset LastSeenUtc
         {
-            get => DateTimeOffset.TryParse(last_seen_utc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value)
-                ? value
-                : default;
-            set => last_seen_utc = value == default ? string.Empty : value.ToString("O", CultureInfo.InvariantCulture);
+            get => ParseTime(last_seen_utc);
+            set => last_seen_utc = FormatTime(value);
+        }
+
+        /// <summary>When the Editor loaded its script assemblies.</summary>
+        public DateTimeOffset ScriptsLoadedUtc
+        {
+            get => ParseTime(scripts_loaded_utc);
+            set => scripts_loaded_utc = FormatTime(value);
         }
 
         internal int EffectiveProcessId => process_id > 0 ? process_id : editor_process_id;
         internal bool IsPlayer => endpoint_kind == BridgeEndpointKinds.Player;
+
+        static DateTimeOffset ParseTime(string text)
+            => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value) ? value : default;
+
+        static string FormatTime(DateTimeOffset value)
+            => value == default ? string.Empty : value.ToString("O", CultureInfo.InvariantCulture);
     }
 }

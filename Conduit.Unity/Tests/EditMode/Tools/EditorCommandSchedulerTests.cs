@@ -236,7 +236,7 @@ public sealed class EditorCommandSchedulerTests
         var previous = OperationPersistence.RestoreActiveOperation();
         var import = BridgeMessage.CreateCommand("import", new()
         {
-            command_type = BridgeCommandTypes.ReimportAssets, target = Guid.NewGuid().ToString("N"),
+            command_type = BridgeCommandTypes.ReimportAssets, target = Guid.NewGuid().ToString("N"), // matches nothing
         });
         editor.Command("running");
         editor.Receive(import);
@@ -253,7 +253,7 @@ public sealed class EditorCommandSchedulerTests
 
             var (client, result) = editor.Results["import"];
             Assert.That(client, Is.EqualTo(2));
-            Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Success));
+            Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Exception));
             editor.Runner.Pump(); // process the successful result write
             editor.Receive(import, 3);
             editor.Runner.Pump();

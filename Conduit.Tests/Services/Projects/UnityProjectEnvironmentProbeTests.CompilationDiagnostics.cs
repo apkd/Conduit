@@ -203,6 +203,42 @@ public sealed partial class UnityProjectEnvironmentProbeTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ReadCompilationDiagnosticsSupportsErrorsOnEitherSideOfTheBuildResult(bool errorsFirst)
+    {
+        const string start = "Starting: /unity/bee_backend --ipc ScriptAssemblies\n";
+        const string error = "Assets/Broken.cs(3,21): error CS0029: Cannot implicitly convert type 'string' to 'int'\n";
+        const string failure = "*** Tundra build failed (3.57 seconds), 3 items updated, 944 evaluated\n";
+        var output = $"## Script Compilation Error for: Csc Library/Bee/Broken.dll\n## Output:\n{error}\n{error}";
+        var logPath = CreateTempLog("");
+
+        try
+        {
+            var reader = new UnityCompilationDiagnosticsReader();
+            Append($"{start}*** Tundra build success (1.08 seconds), 5 items updated, 918 evaluated\n");
+            await Assert.That(Read().ErrorCount).IsEqualTo(0);
+
+            Append(start + (errorsFirst ? output + failure : failure + output));
+            await Assert.That(Read().ErrorCount).IsEqualTo(1);
+            await Assert.That(Read().ErrorText).IsEqualTo(error.TrimEnd());
+            await Assert.That(new UnityCompilationDiagnosticsReader().ReadLatestCompilationDiagnostics(logPath).ErrorCount).IsEqualTo(1);
+
+            Append(start);
+            await Assert.That(Read().ErrorCount).IsEqualTo(0);
+            Append("*** Tundra build success (1.08 seconds), 5 items updated, 918 evaluated\n");
+            await Assert.That(Read().ErrorCount).IsEqualTo(0);
+
+            void Append(string text) => File.AppendAllText(logPath, text);
+            CompilationDiagnosticSummary Read() => reader.ReadLatestCompilationDiagnostics(logPath);
+        }
+        finally
+        {
+            DeleteTempLog(logPath);
+        }
+    }
+
+    [Test]
     public async Task ReadCompilationDiagnosticsTracksAppendedBlocksWithoutRetainingOldDiagnostics()
     {
         const string compilationError = "Assets/Broken.cs(1,1): error CS0001: Broken";

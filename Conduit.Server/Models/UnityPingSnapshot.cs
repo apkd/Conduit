@@ -18,6 +18,8 @@ sealed class UnityPingSnapshot
 
     public bool IsCompiling { get; set; }
 
+    public bool IsReloadLocked { get; set; }
+
     public bool LastCompilationFailed { get; set; }
 
     public bool IsUpdating { get; set; }

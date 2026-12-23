@@ -1,7 +1,6 @@
 #nullable enable
 
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Conduit
@@ -16,8 +15,6 @@ namespace Conduit
                     return false;
 
             ConduitSceneCommandUtility.SaveScenes(null);
-            if (PrefabStageUtility.GetCurrentPrefabStage() is { } stage && stage.scene.isDirty)
-                ConduitSceneCommandUtility.SavePrefabStage(stage);
             AssetDatabase.SaveAssets();
 
             foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())

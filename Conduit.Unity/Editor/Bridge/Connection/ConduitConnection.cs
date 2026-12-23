@@ -39,6 +39,7 @@ namespace Conduit
         static int inboundMessageCount;
         static int nextClientId;
         static readonly string sessionInstanceId = Guid.NewGuid().ToString("N");
+        static readonly DateTimeOffset scriptsLoadedUtc = DateTimeOffset.UtcNow;
 
         internal static bool HasIncomingMessages => Volatile.Read(ref inboundMessageCount) > 0;
         internal static bool IsClientConnected(int clientId) => clientSessions.ContainsKey(clientId);
@@ -283,7 +284,8 @@ namespace Conduit
                 preserve_snippets = ConduitSnippetStorage.PreserveSnippets,
                 editor_log_path = Application.consoleLogPath,
                 session_instance_id = sessionInstanceId,
-                last_seen_utc = DateTimeOffset.UtcNow.ToString("O"),
+                LastSeenUtc = DateTimeOffset.UtcNow,
+                ScriptsLoadedUtc = scriptsLoadedUtc,
             };
         }
 

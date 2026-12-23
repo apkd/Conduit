@@ -3,100 +3,166 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
-using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Conduit
 {
-    static partial class ConduitOpenSceneDiskChangeGuard
+    /// <summary>
+    /// Loads open scenes again when their files change on disk. When Unity imports a scene that is loaded, it asks
+    /// whether to reload it in a modal prompt, which would stop Conduit. The scene is therefore unloaded during its import.
+    /// </summary>
+    static class ConduitOpenSceneDiskChangeGuard
     {
-        const double FileChangeSettleSeconds = 0.5d;
-        const string AssetsPrefix = "Assets/";
-        static readonly object gate = new();
-        static readonly BindingFlags StaticNonPublic = BindingFlags.Static | BindingFlags.NonPublic;
-        static readonly Dictionary<string, SceneFileStamp> knownSceneStamps = new(StringComparer.OrdinalIgnoreCase);
-        static readonly Dictionary<string, SceneFileStamp?> observedSceneStamps = new(StringComparer.OrdinalIgnoreCase);
-        static readonly Dictionary<string, PendingSceneFileChange> pendingSceneFileChanges = new(StringComparer.OrdinalIgnoreCase);
-        static int pendingSceneFileChangeCount;
+        const double SettleSeconds = 0.5;
 
-        // unity keeps the prompt decision behind native editor bindings.
-        // using them before refresh avoids entering the modal loop where conduit cannot pump commands.
-        static readonly MethodInfo? reloadSceneMethod = typeof(EditorSceneManager).GetMethod(
-            "ReloadScene",
-            StaticNonPublic,
-            null,
-            new[] { typeof(Scene) },
-            null
-        );
-        static readonly MethodInfo? clearOpenScenesChangedOnDiskMethod = typeof(EditorSceneManager).GetMethod(
-            "ClearOpenScenesChangedOnDisk",
-            StaticNonPublic
-        );
-
-        static bool initialized;
-        static string? projectRootPath;
-        static double nextSceneFileCheck;
+        static readonly DateTime domainLoadTime = DateTime.UtcNow;
+        // the version of each file that Unity has imported
+        static readonly Dictionary<string, FileVersion> imported = new(StringComparer.OrdinalIgnoreCase);
+        // a writer may still be busy with a file, so a change waits until it is stable. it is handled only once.
+        static readonly Dictionary<string, (FileVersion Version, double Since, bool Handled)> changes = new(StringComparer.OrdinalIgnoreCase);
+        static double nextCheck;
 
         internal static void Initialize()
         {
-            if (initialized)
-                return;
-
-            initialized = true;
             if (AssetDatabase.IsAssetImportWorkerProcess())
                 return;
 
-            var assetsPath = Application.dataPath;
-            var rootPath = Path.GetFullPath(Path.Combine(assetsPath, ".."));
-            projectRootPath = rootPath[^1] is '/' or '\\'
-                ? rootPath
-                : rootPath + Path.DirectorySeparatorChar;
-            SnapshotOpenSceneStamps();
-
+            foreach (var scene in GetLoadedScenes())
+                RememberImported(scene.path);
+            if (PrefabStageUtility.GetCurrentPrefabStage() is { } stage)
+                RememberImported(stage.assetPath);
+            PrefabStage.prefabStageOpened += static stage => RememberImported(stage.assetPath);
             EditorPump.Update += OnEditorUpdate;
-            EditorSceneManager.sceneOpened += OnSceneOpened;
-            EditorSceneManager.sceneClosed += OnSceneClosed;
-            EditorSceneManager.sceneSaved += OnSceneSaved;
-            AssemblyReloadEvents.beforeAssemblyReload += Shutdown;
         }
 
-        internal static string? PrepareOpenScenesForAssetRefresh(string commandType)
+        /// <summary>
+        /// Runs an import of files that may belong to open scenes. Returns why it cannot run, or null.
+        /// Unity also prompts for unchanged files if they are in <paramref name="reimportedPaths"/>.
+        /// Without an <paramref name="import"/>, only the changed scenes are imported.
+        /// </summary>
+        internal static string? TryImport(string commandType, string[] reimportedPaths, Action? import)
         {
-            Initialize();
+            var scenes = GetLoadedScenes().Where(scene => IsImported(scene.path)).ToArray();
+            var stage = ConduitSceneCommandUtility.GetDirtyPrefabStage();
+            if (GetUnsaved(scenes, stage != null && IsImported(stage.assetPath)) is { Length: > 0 } unsaved)
+                return BuildUnsavedDiagnostic($"Cannot run '{commandType}'", unsaved);
 
-            using var pooledBlockedScenes = ConduitPool.GetPooledList<string>(out var blockedScenes);
-            if (ReloadChangedOpenScenes(
-                    EditorApplication.timeSinceStartup,
-                    scanAllOpenScenes: true,
-                    respectSettleDelay: false,
-                    blockedScenes: blockedScenes
-                ) is { Length: > 0 } report)
-                ConduitDiagnostics.Info(report);
+            ImportWhileUnloaded(scenes, import);
+            return null;
 
-            return blockedScenes.Count == 0 ? null : BuildBlockedDirtySceneDiagnostic(commandType, blockedScenes);
+            bool IsImported(string path) => reimportedPaths.Contains(path) || IsUnimported(path, out _);
         }
 
-        static void Shutdown()
+        static void OnEditorUpdate()
         {
-            EditorPump.Update -= OnEditorUpdate;
-            EditorSceneManager.sceneOpened -= OnSceneOpened;
-            EditorSceneManager.sceneClosed -= OnSceneClosed;
-            EditorSceneManager.sceneSaved -= OnSceneSaved;
-            AssemblyReloadEvents.beforeAssemblyReload -= Shutdown;
+            var now = EditorApplication.timeSinceStartup;
+            if (now < nextCheck || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating
+                || PrefabStageUtility.GetCurrentPrefabStage() != null) // loading a scene would close it
+                return;
 
-            lock (gate)
+            nextCheck = now + SettleSeconds;
+            CheckForSceneChanges(now);
+        }
+
+        internal static void CheckForSceneChanges(double now)
+        {
+            using var pooled = ConduitPool.GetPooledList<Scene>(out var changed);
+            foreach (var scene in GetLoadedScenes())
             {
-                pendingSceneFileChanges.Clear();
-                knownSceneStamps.Clear();
-                observedSceneStamps.Clear();
-                UpdatePendingChangeCount();
+                if (!IsUnimported(scene.path, out var version))
+                    changes.Remove(scene.path);
+                else if (!changes.TryGetValue(scene.path, out var change) || !change.Version.Equals(version))
+                    changes[scene.path] = (version, now, false);
+                else if (!change.Handled && now - change.Since >= SettleSeconds)
+                {
+                    changes[scene.path] = (version, change.Since, true);
+                    changed.Add(scene);
+                }
+            }
+            if (changed.Count == 0)
+                return;
+
+            if (GetUnsaved(changed, stageChanged: false) is { Length: > 0 } unsaved)
+                ConduitDiagnostics.Warn(BuildUnsavedDiagnostic("Open scenes were not reloaded", unsaved));
+
+            ImportWhileUnloaded(changed.Where(static scene => !scene.isDirty).ToArray(), import: null);
+        }
+
+        static void ImportWhileUnloaded(IReadOnlyCollection<Scene> scenes, Action? import)
+        {
+            if (scenes.Count == 0)
+            {
+                import?.Invoke();
+                return;
             }
 
-            nextSceneFileCheck = 0d;
-            initialized = false;
+            var paths = scenes.Select(scene => scene.path).ToArray();
+            ConduitDiagnostics.Info($"Reloading open scenes from their files:\n- {string.Join("\n- ", paths)}");
+            ConduitSceneCommandUtility.ReloadScenes(paths, import ?? (() => Array.ForEach(paths, AssetDatabase.ImportAsset)));
+        }
+
+        // loading a scene also leaves Prefab Mode, which prompts if the prefab has unsaved changes
+        static string[] GetUnsaved(IReadOnlyCollection<Scene> changedScenes, bool stageChanged)
+        {
+            var unsaved = changedScenes.Where(static scene => scene.isDirty).Select(static scene => scene.path);
+            if ((stageChanged || changedScenes.Count > 0) && ConduitSceneCommandUtility.GetDirtyPrefabStage() is { } stage)
+                unsaved = unsaved.Append(ConduitSceneCommandUtility.Describe(stage));
+            return unsaved.ToArray();
+        }
+
+        static string BuildUnsavedDiagnostic(string failure, string[] unsaved)
+            => $"{failure}, because loading the files from disk would lose unsaved changes:\n- {string.Join("\n- ", unsaved)}\n"
+               + $"Use '{BridgeCommandTypes.DiscardScenes}' to load the files, or '{BridgeCommandTypes.SaveScenes}' to replace them.";
+
+        static IEnumerable<Scene> GetLoadedScenes()
+        {
+            for (var index = 0; index < SceneManager.sceneCount; index++)
+                if (SceneManager.GetSceneAt(index) is { isLoaded: true, path: { Length: > 0 } } scene)
+                    yield return scene;
+        }
+
+        static bool IsUnimported(string assetPath, out FileVersion version)
+            => TryReadVersion(assetPath, out version)
+               && (imported.TryGetValue(assetPath, out var known) ? !known.Equals(version) : version.Time > domainLoadTime);
+
+        static void RememberImported(string assetPath)
+        {
+            if (TryReadVersion(assetPath, out var version))
+                imported[assetPath] = version;
+        }
+
+        static bool TryReadVersion(string assetPath, out FileVersion version)
+        {
+            var file = new FileInfo(FileUtil.GetPhysicalPath(assetPath));
+            version = file.Exists ? new(file.LastWriteTimeUtc, file.Length) : default;
+            return file.Exists;
+        }
+
+        readonly struct FileVersion : IEquatable<FileVersion>
+        {
+            internal readonly DateTime Time;
+            readonly long length;
+
+            internal FileVersion(DateTime time, long length)
+            {
+                Time = time;
+                this.length = length;
+            }
+
+            public bool Equals(FileVersion other) => Time == other.Time && length == other.length;
+        }
+
+        sealed class ImportRecorder : AssetPostprocessor
+        {
+            static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
+            {
+                foreach (var path in importedAssets)
+                    if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) || imported.ContainsKey(path))
+                        RememberImported(path);
+            }
         }
     }
 }

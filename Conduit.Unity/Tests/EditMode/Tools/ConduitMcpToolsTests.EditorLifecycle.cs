@@ -402,12 +402,4 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(diagnostic, Does.Contain("side effects may have occurred"));
         Assert.That(diagnostic, Does.Contain("not re-executed"));
     }
-
-    [Test]
-    public void RestoredRefreshCompileErrorDiagnostic_IsStable()
-    {
-        Assert.That(
-            ConduitToolRunner.BuildRestoredReimportCompileErrorDiagnostic(),
-            Is.EqualTo("Asset refresh completed, but the project has compilation errors."));
-    }
 }

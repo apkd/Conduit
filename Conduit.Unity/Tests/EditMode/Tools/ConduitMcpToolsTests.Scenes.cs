@@ -73,6 +73,46 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void SceneDiskChanges_ReloadCleanSceneNextToADirtyOne()
+    {
+        var paths = new[] { "Clean", "Dirty" }
+            .Select(name => ConduitTestAssets.GetTemporaryPath("UnitTests", $"DiskChange{name}_{Guid.NewGuid():N}.unity"))
+            .ToArray();
+        ConduitOpenSceneDiskChangeGuard.Initialize();
+        AssetDatabase.DisallowAutoRefresh();
+        try
+        {
+            foreach (var path in paths)
+            {
+                CreateTemporaryScreenshotSceneAsset(path);
+                EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            }
+            GetRoot(paths[1]).name = "UnsavedSceneChange";
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetSceneByPath(paths[1]));
+            foreach (var path in paths)
+                File.WriteAllText(path, File.ReadAllText(path).Replace("m_Name: ScreenshotCube", "m_Name: ChangedOnDisk"));
+
+            var now = EditorApplication.timeSinceStartup + 10;
+            ConduitOpenSceneDiskChangeGuard.CheckForSceneChanges(now);
+            ConduitOpenSceneDiskChangeGuard.CheckForSceneChanges(now + 10);
+
+            Assert.That(paths.Select(path => GetRoot(path).name), Is.EqualTo(new[] { "ChangedOnDisk", "UnsavedSceneChange" }));
+        }
+        finally
+        {
+            foreach (var path in paths)
+            {
+                if (SceneManager.GetSceneByPath(path) is { isLoaded: true } scene)
+                    EditorSceneManager.CloseScene(scene, true);
+                DeleteTemporaryAsset(path);
+            }
+            AssetDatabase.AllowAutoRefresh();
+        }
+
+        static GameObject GetRoot(string path) => SceneManager.GetSceneByPath(path).GetRootGameObjects().Single();
+    }
+
+    [Test]
     public void SaveScenes_SavesDirtyOpenScene()
     {
         var assetPath = ConduitTestAssets.GetTemporaryPath(
@@ -98,6 +138,103 @@ public sealed partial class ConduitMcpToolsTests
 
             DeleteTemporaryAsset(assetPath);
         }
+    }
+
+    [Test]
+    public void NamedSceneIsSavedAndDiscardedEvenIfUnityConsidersItClean()
+    {
+        var prefabPath = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Unmarked_{Guid.NewGuid():N}.prefab");
+        var scenePath = Path.ChangeExtension(prefabPath, ".unity");
+        CreateTemporaryPrefab(prefabPath);
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath), scene);
+            Assert.That(EditorSceneManager.SaveScene(scene, scenePath), Is.True);
+
+            instance.transform.localPosition = Vector3.up * 3;
+            Assert.That(scene.isDirty, Is.False);
+            ConduitSceneCommandUtility.SaveScenes(scenePath);
+            GetInstance().transform.localPosition = Vector3.up * 5;
+            ConduitSceneCommandUtility.DiscardScenes(scenePath);
+            Assert.That(GetInstance().transform.localPosition, Is.EqualTo(Vector3.up * 3));
+        }
+        finally
+        {
+            EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(scenePath), true);
+            DeleteTemporaryAsset(scenePath);
+            DeleteTemporaryAsset(prefabPath);
+        }
+
+        GameObject GetInstance() => SceneManager.GetSceneByPath(scenePath).GetRootGameObjects().Single();
+    }
+
+    [Test]
+    public void PrefabModeCountsAsUnsavedWork()
+    {
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Stage_{Guid.NewGuid():N}.prefab");
+        CreateTemporaryPrefab(path);
+        var stage = PrefabStageUtility.OpenPrefab(path);
+        var autoSave = typeof(PrefabStage).GetProperty("autoSave", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var previousAutoSave = autoSave.GetValue(stage);
+        autoSave.SetValue(stage, false);
+        try
+        {
+            Assert.That(ConduitSceneCommandUtility.GetDirtySceneDescriptions(), Has.None.Contains(path));
+            Edit(2);
+            Assert.That(ConduitSceneCommandUtility.BuildDirtySceneDiagnostic(BridgeCommandTypes.Restart), Does.Contain(path));
+            Assert.That(StatusTool.Status(), Does.Contain($"{path} [dirty]"));
+            Assert.Throws<ToolInputException>(() => ConduitSceneCommandUtility.DiscardScenes(SceneAsset));
+
+            var rootPath = $"{path}:{stage.prefabContentsRoot.name}";
+            Assert.That(ConduitSearchUtility.Resolve(rootPath).Single().Target, Is.EqualTo(stage.prefabContentsRoot));
+            Assert.That(ConduitSearchUtility.Resolve("/" + stage.prefabContentsRoot.name).Single().Location, Is.EqualTo(rootPath));
+
+            ConduitSceneCommandUtility.SaveScenes(null);
+            Assert.That(GetSavedHeight(), Is.EqualTo(2));
+            Assert.That(ConduitSceneCommandUtility.GetDirtySceneDescriptions(), Has.None.Contains(path));
+
+            Edit(4);
+            var imported = false;
+            Assert.That(TryImport(), Is.Null);
+            Assert.That(imported, Is.True);
+            imported = false;
+            Assert.That(TryImport(path), Does.Contain(path));
+            File.AppendAllText(path, "\n");
+            Assert.That(TryImport(), Does.Contain(path));
+            Assert.That(imported, Is.False);
+
+            string? TryImport(params string[] reimportedPaths)
+                => ConduitOpenSceneDiskChangeGuard.TryImport("refresh", reimportedPaths, () => imported = true);
+
+            ConduitSceneCommandUtility.DiscardScenes(null);
+            stage = PrefabStageUtility.GetCurrentPrefabStage();
+            Assert.That(stage.assetPath, Is.EqualTo(path));
+            Assert.That(stage.prefabContentsRoot.transform.localPosition.y, Is.EqualTo(2));
+            Assert.That(ConduitSceneCommandUtility.GetDirtyPrefabStage(), Is.Null);
+        }
+        finally
+        {
+            autoSave.SetValue(stage, previousAutoSave);
+            stage.ClearDirtiness();
+            StageUtility.GoToMainStage();
+            DeleteTemporaryAsset(path);
+        }
+
+        void Edit(float height)
+        {
+            stage.prefabContentsRoot.transform.localPosition = Vector3.up * height;
+            EditorSceneManager.MarkSceneDirty(stage.scene);
+        }
+
+        float GetSavedHeight() => AssetDatabase.LoadAssetAtPath<GameObject>(path).transform.localPosition.y;
+    }
+
+    static void CreateTemporaryPrefab(string path)
+    {
+        var root = new GameObject(Path.GetFileNameWithoutExtension(path));
+        PrefabUtility.SaveAsPrefabAsset(root, path);
+        UnityEngine.Object.DestroyImmediate(root);
     }
 
     [Test]

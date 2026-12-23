@@ -2,6 +2,7 @@
 
 using System;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -27,6 +28,7 @@ namespace Conduit
                 editor_mode = EditorApplication.isPlaying ? "play mode" : "edit mode",
                 is_paused = EditorApplication.isPaused,
                 is_compiling = EditorApplication.isCompiling,
+                is_reload_locked = ScriptCompilation.IsLocked,
                 last_compilation_failed = EditorUtility.scriptCompilationFailed,
                 is_updating = EditorApplication.isUpdating,
                 is_test_runner_active = ConduitToolRunner.IsTestRunnerActive(),
@@ -68,6 +70,14 @@ namespace Conduit
                 scenes.Add($"{scenePath} [{state}]");
             }
 
+            if (PrefabStageUtility.GetCurrentPrefabStage() is { } stage)
+            {
+                var description = ConduitSceneCommandUtility.Describe(stage);
+                scenes.Add($"{description} [{(stage.scene.isDirty ? "dirty" : "clean")}]");
+                if (stage.scene.isDirty)
+                    dirty.Add(description);
+            }
+
             dirtyScenes = dirty.ToArray();
             return scenes.ToArray();
         }
@@ -83,6 +93,7 @@ namespace Conduit
             public string editor_mode = string.Empty;
             public bool is_paused;
             public bool is_compiling;
+            public bool is_reload_locked;
             public bool last_compilation_failed;
             public bool is_updating;
             public bool is_test_runner_active;

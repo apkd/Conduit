@@ -244,7 +244,7 @@ static class UnityProjectStatusFormatter
         var detail = isTestRunActive
             ? FormatTestRunDetail(pingSnapshot.ActiveTestMode)
             : pingSnapshot.IsCompiling
-                ? "compiling..."
+                ? pingSnapshot.IsReloadLocked ? "cannot compile, EditorApplication.LockReloadAssemblies() is active" : "compiling..."
                 : pingSnapshot.IsUpdating || BridgeCommandKinds.IsAssetImport(commandKind)
                     ? "importing assets..."
                     : null;

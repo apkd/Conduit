@@ -25,6 +25,9 @@ static class HelpTool
                 `show` prints the IDs of objects and components, also inside a prefab asset. Pass one to `to_json` or
                 `from_json_overwrite` to read or edit exactly that component: `show Assets/Foo.prefab`, then `{eid}:12345`.
 
+                `from_json_overwrite` accepts the JSON of `to_json`, or an object with just the fields that change.
+                It changes nothing if a field does not exist. Scene and Prefab Mode edits stay unsaved until `save_scenes`.
+
                 # Development players
 
                 `status` on the Unity project lists its running players as `player:<pid>`. Pass that as `projectPath` to use
@@ -59,6 +62,7 @@ static class HelpTool
 
                 Fallback project queries index `Assets/`. Package assets resolve by exact `Packages/...` path;
                 `UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages()` exposes package roots inside `execute_code`.
+                Words with `t:` and `l:` find an asset right after its import. The other filters can miss it for about a minute.
 
                 # Refresh and run tests (Editor only)
 
@@ -83,6 +87,9 @@ static class HelpTool
                 Pass a prior snippet's filename, such as `7.cs` instead of source code to run it again.
                 `execute_code` supplies `ct`, a `CancellationToken` signalled when the caller cancels that request.
                 Use `await Task.Delay(60_000, ct);` for a cancellable wait or `ct.ThrowIfCancellationRequested();` in a loop.
+
+                Call `Undo.RecordObject(target, "name")` before you change a scene object, or `EditorSceneManager.MarkSceneDirty(scene)`
+                after it. Otherwise Unity does not know about unsaved changes, and only `save_scenes` with that `scenePath` saves them.
 
                 # `view_il`
 
