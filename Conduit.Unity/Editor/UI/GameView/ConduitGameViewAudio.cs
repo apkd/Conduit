@@ -1,6 +1,8 @@
 #nullable enable
 
+using System;
 using UnityEditor;
+using UnityEngine;
 
 namespace Conduit
 {
@@ -9,12 +11,17 @@ namespace Conduit
     {
         // session state survives the domain reloads on both sides of play mode
         const string ActiveStateKey = "Conduit.GameViewAudio.Active";
-        const string PreviousMuteStateKey = "Conduit.GameViewAudio.PreviousMute";
+        // unity saves the mute button, so a crash in play mode would leave every later session silent
+        internal static readonly string MutedKey = "Conduit.GameViewAudio.Muted." + Hash128.Compute(Application.dataPath);
 
         static ConduitGameViewAudio()
         {
+            if (AssetDatabase.IsAssetImportWorkerProcess())
+                return;
+
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             EditorApplication.quitting += Restore;
+            RestoreAfterCrash();
         }
 
         internal static bool IsPrepared => SessionState.GetBool(ActiveStateKey, false);
@@ -24,12 +31,25 @@ namespace Conduit
 
         internal static void Prepare(bool enabled)
         {
-            if (!enabled || IsPrepared)
+            if (!enabled || IsPrepared || EditorUtility.audioMasterMute)
                 return;
 
-            SessionState.SetBool(PreviousMuteStateKey, EditorUtility.audioMasterMute);
-            SessionState.SetBool(ActiveStateKey, true);
-            EditorUtility.audioMasterMute = true;
+            try
+            {
+                ConduitEditorPrefs.SetDurable(MutedKey, "1");
+                SessionState.SetBool(ActiveStateKey, true);
+                EditorUtility.audioMasterMute = true;
+            }
+            catch (Exception exception)
+            {
+                ConduitDiagnostics.Warn($"Could not mute Play Mode audio: {exception.Message}");
+            }
+        }
+
+        internal static void RestoreAfterCrash()
+        {
+            if (!IsPrepared)
+                Restore();
         }
 
         internal static void RestoreIfInEditMode()
@@ -40,18 +60,12 @@ namespace Conduit
 
         internal static void Restore()
         {
-            if (!IsPrepared)
+            if (!EditorPrefs.HasKey(MutedKey))
                 return;
 
-            try
-            {
-                EditorUtility.audioMasterMute = SessionState.GetBool(PreviousMuteStateKey, false);
-            }
-            finally
-            {
-                SessionState.EraseBool(ActiveStateKey);
-                SessionState.EraseBool(PreviousMuteStateKey);
-            }
+            EditorUtility.audioMasterMute = false;
+            SessionState.EraseBool(ActiveStateKey);
+            EditorPrefs.DeleteKey(MutedKey);
         }
 
         static void OnPlayModeStateChanged(PlayModeStateChange state)

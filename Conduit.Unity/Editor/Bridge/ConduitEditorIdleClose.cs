@@ -55,6 +55,7 @@ namespace Conduit
             }
 
             EditorApplication.focusChanged += OnFocusChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             EditorApplication.quitting += Dispose;
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             if (launchOwnership == EditorIdleOwnership.Agent)
@@ -192,6 +193,9 @@ namespace Conduit
             EditorThrottle.Invalidate();
         }
 
+        // unity reloads the General preferences on both sides of play mode
+        static void OnPlayModeStateChanged(PlayModeStateChange change) => EditorThrottle.Invalidate();
+
         static void Dispose()
         {
             initialized = false;
@@ -201,6 +205,7 @@ namespace Conduit
             inputSubscription?.Dispose();
             inputSubscription = null;
             EditorApplication.focusChanged -= OnFocusChanged;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             EditorApplication.quitting -= Dispose;
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
         }

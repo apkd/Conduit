@@ -69,6 +69,9 @@ namespace Conduit
                     )
                     : null,
             };
+            // player runs leave the preferences alone
+            if (!playerRun)
+                EditorThrottle.BeforeTestRun();
             operation.TestRunGuid = GetOrCreateTestRunnerApi().Execute(settings);
             OperationPersistence.SaveActiveOperation(operation, operation.Kind);
             Observe(operation);

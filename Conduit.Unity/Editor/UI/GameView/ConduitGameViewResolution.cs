@@ -2,7 +2,6 @@
 
 using System;
 using System.Linq;
-using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using Preset = Conduit.GameViewPresets.Preset;
@@ -123,11 +122,8 @@ namespace Conduit
         {
             var updated = new Catalog { entries = Backups.entries.Append(backup).ToArray() };
 
-            // Flush before selecting the marker: a forced quit can skip Unity's normal preferences save.
-            var sync = typeof(EditorPrefs).GetMethod("Sync", BindingFlags.Static | BindingFlags.NonPublic)
-                       ?? throw new MissingMethodException("UnityEditor.EditorPrefs.Sync");
-            EditorPrefs.SetString(backupsKey, JsonUtility.ToJson(updated));
-            sync.Invoke(null, null);
+            // the marker must not be selected before its backup is safe
+            ConduitEditorPrefs.SetDurable(backupsKey, JsonUtility.ToJson(updated));
             catalog = updated;
             if (this == Project && updated.entries.Length == 1)
                 EditorApplication.update += CheckForStaleSelections;

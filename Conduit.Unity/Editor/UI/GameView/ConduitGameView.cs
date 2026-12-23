@@ -54,26 +54,26 @@ namespace Conduit
                     existingGameView ??= gameView;
                 }
 
+            // a floating view plays just as well. docking it would change the user's layout for good.
+            if (existingGameView != null)
+                return existingGameView;
+
             var target = ConduitEditorWindowDocking.FindPreferredMainDockTarget(GameViewType);
             if (target is null)
                 throw new InvalidOperationException(
                     "Could not find a docked main-editor window for the Game View."
                 );
 
-            bool createdGameView = existingGameView == null;
-            var dockedGameView = existingGameView
-                                 ?? ScriptableObject.CreateInstance(GameViewType) as EditorWindow
-                                 ?? throw new InvalidOperationException("Could not create the Unity Game View.");
+            var createdGameView = ScriptableObject.CreateInstance(GameViewType) as EditorWindow
+                                  ?? throw new InvalidOperationException("Could not create the Unity Game View.");
             try
             {
-                ConduitEditorWindowDocking.DockAsTab(dockedGameView, target);
-                return dockedGameView;
+                ConduitEditorWindowDocking.DockAsTab(createdGameView, target);
+                return createdGameView;
             }
             catch
             {
-                if (createdGameView)
-                    dockedGameView.Close();
-
+                createdGameView.Close();
                 throw;
             }
         }

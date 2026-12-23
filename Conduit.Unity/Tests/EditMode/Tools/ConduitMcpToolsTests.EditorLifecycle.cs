@@ -297,6 +297,33 @@ public sealed partial class ConduitMcpToolsTests
         }
     }
 
+    [Test]
+    public void GameViewAudio_NextSessionUnmutesAfterACrashInPlayMode()
+    {
+        bool originalMute = EditorUtility.audioMasterMute;
+        try
+        {
+            ConduitGameViewAudio.Restore();
+            EditorUtility.audioMasterMute = false;
+            ConduitGameViewAudio.Prepare(true);
+            ConduitGameViewAudio.RestoreAfterCrash(); // a domain reload in the same session
+            Assert.That(EditorUtility.audioMasterMute, Is.True);
+
+            SessionState.EraseBool("Conduit.GameViewAudio.Active");
+            ConduitGameViewAudio.RestoreAfterCrash();
+            Assert.That(EditorUtility.audioMasterMute, Is.False);
+
+            EditorUtility.audioMasterMute = true; // the user's own choice
+            ConduitGameViewAudio.RestoreAfterCrash();
+            Assert.That(EditorUtility.audioMasterMute, Is.True);
+        }
+        finally
+        {
+            ConduitGameViewAudio.Restore();
+            EditorUtility.audioMasterMute = originalMute;
+        }
+    }
+
     [UnityTest]
     public IEnumerator RestoredPlayMode_ObservesAVetoOfAnExistingTransition()
     {
