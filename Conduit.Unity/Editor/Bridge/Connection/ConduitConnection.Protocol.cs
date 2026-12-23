@@ -71,6 +71,11 @@ namespace Conduit
                     && (message.message_type is BridgeMessageTypes.CancelCommand or BridgeMessageTypes.ResumeCommand
                         || message.message_type == BridgeMessageTypes.Command && message.command != null))
                 {
+                    if (message.command?.command_type is BridgeCommandTypes.FindHangingScript or BridgeCommandTypes.StopHangingScript)
+                    {
+                        _ = AnswerAboutHangingScriptAsync(session.ID, message);
+                        continue;
+                    }
                     if (!ConduitToolRunner.AcceptIncomingSnippet(session.ID, message))
                         continue;
                     inboundMessages.Enqueue(new(session.ID, message));
@@ -117,6 +122,15 @@ namespace Conduit
             }
         }
 
+        static async Task AnswerAboutHangingScriptAsync(int clientId, BridgeMessage message)
+        {
+            var command = message.command!.command_type;
+            var result = command == BridgeCommandTypes.StopHangingScript
+                ? await HangingScript.StopAsync().ConfigureAwait(false)
+                : BridgeCommandResult.Success(HangingScript.Duration?.TotalSeconds.ToString("0"));
+            await TrySendResultAsync(clientId, message.request_id!, result, command).ConfigureAwait(false);
+        }
+
         // the main thread can stay blocked for minutes by a snippet, an import or a dialog. it cannot say so itself.
         static async Task EnsurePickedUpAsync(int clientId, BridgeMessage message, CancellationToken cancellationToken)
         {
@@ -134,7 +148,9 @@ namespace Conduit
                 return;
 
             var commands = ConduitToolRunner.RunningCommands;
-            var cause = commands.Length > 0 ? $" It is running {commands}." : " It may be importing, compiling or showing a dialog.";
+            var cause = HangingScript.Duration != null ? " A script in Play Mode probably does not return. Call `playmode` with paused=true to stop it."
+                : commands.Length > 0 ? $" It is running {commands}."
+                : " It may be importing, compiling or showing a dialog.";
             await TrySendResultAsync(clientId, message.request_id!, new()
             {
                 outcome = ToolOutcome.Timeout,

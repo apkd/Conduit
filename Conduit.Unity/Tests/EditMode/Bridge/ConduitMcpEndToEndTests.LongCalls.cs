@@ -30,6 +30,23 @@ public sealed partial class ConduitMcpEndToEndTests
     }
 
     [Test]
+    public async Task ExecuteCode_EndlessLoopCanBeStopped()
+    {
+        using var impatient = await StartImpatientAsync("12");
+
+        // the snippet blocks the thread that this test would continue on. it ends by itself if the test fails.
+        var reply = await Task.Run(async () =>
+        {
+            var early = await RunAsync(impatient, "for (var time = System.Diagnostics.Stopwatch.StartNew(); time.Elapsed.TotalSeconds < 60;) { } return \"ended\";");
+            return await RunAsync(impatient, FindFollowUp(early.Text, "Cancel"));
+        });
+
+        Assert.That(reply.IsError, Is.True, reply.Text);
+        Assert.That(reply.Text, Does.Contain("Conduit stopped it").And.Not.Contain("ended"));
+        Assert.That((await RunAsync(impatient, "return \"works\";")).Text, Does.Contain("works"));
+    }
+
+    [Test]
     public async Task ExecuteCode_DialogIsAnsweredWithCancel()
     {
         if (Application.isBatchMode)

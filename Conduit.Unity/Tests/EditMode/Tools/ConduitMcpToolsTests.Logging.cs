@@ -42,6 +42,20 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void SimplifyStackTrace_OmitsLocationsWithoutASourceFile()
+    {
+        string stackTrace = string.Join("\n",
+            "System.Diagnostics.Stopwatch.get_Elapsed () <0x4032c240 + 0x00004> in <b5bea03a21454c798d8a356071301d1d>:0",
+            "System.Threading.Thread.Sleep (System.Int32 millisecondsTimeout) [0x00000] in <94b103fb80364239bfc0542bee09d001>:0",
+            "HK.Spawner.Update () [0x00012] in /src/Farm/Assets/Scripts/Spawner.cs:42");
+
+        Assert.That(
+            BridgeExceptionFormatter.SimplifyStackTrace(stackTrace),
+            Is.EqualTo("System.Diagnostics.Stopwatch.get_Elapsed\nSystem.Threading.Thread.Sleep\nHK.Spawner.Update (Spawner.cs:42)")
+        );
+    }
+
+    [Test]
     public void LogStackCleanup_KeepsProjectLocationsAndTrimsEngineTail()
     {
         string stackTrace = string.Join("\n",

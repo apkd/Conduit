@@ -64,6 +64,7 @@ namespace Conduit
             BridgeTimings? timings = null)
         {
             var displayName = requestedDisplayName;
+            var watchdog = SnippetWatchdog.Start(ct);
             try
             {
                 var snippet = Load(artifacts, typeName, requestedDisplayName, decode);
@@ -89,18 +90,22 @@ namespace Conduit
                     timings?.Split(BridgePhase.Await);
                 }
 
-                return new()
-                {
-                    display_name = displayName,
-                    return_value = BridgeValueFormatter.Format(value),
-                };
+                var text = BridgeValueFormatter.Format(value);
+                watchdog.Finish();
+                return new() { display_name = displayName, return_value = text };
             }
             catch (Exception exception)
             {
+                watchdog.Finish();
                 exception = BridgeExceptionFormatter.UnwrapTargetInvocationException(exception);
                 if (exception is OperationCanceledException)
                     ct.ThrowIfCancellationRequested();
                 var result = BridgeCommandResult.FromException(exception);
+                if (exception is ThreadAbortException && ct.IsCancellationRequested)
+                {
+                    result.outcome = ToolOutcome.Cancelled;
+                    result.diagnostic = "The snippet was cancelled, but it kept Unity's main thread busy. Conduit stopped it. Its changes so far remain.";
+                }
                 result.display_name = displayName;
                 return result;
             }

@@ -13,6 +13,10 @@ public sealed partial class UnityProjectOperations
         var editor = player ? null : projectRegistry.GetOrAddProject(normalizedProjectPath);
         var kind = BridgeCommandKinds.Parse(command.CommandType);
         bool import = !player && BridgeCommandKinds.IsAssetImport(kind);
+        var timeout = UnityToolTimeouts.ForCommand(kind);
+        if (clientWaits?.ReplyAfter < timeout)
+            timeout = clientWaits.ReplyAfter;
+        string? hangingScript = null;
         if (clientWaits != null && (import || !player && BridgeCommandKinds.IsTest(kind)))
             return await clientWaits.RunAsync(
                 new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
@@ -21,9 +25,6 @@ public sealed partial class UnityProjectOperations
         if (import || longSnippets != null && kind == BridgeCommandKind.ExecuteCode)
             return await Submit(ct);
 
-        var timeout = UnityToolTimeouts.ForCommand(kind);
-        if (clientWaits?.ReplyAfter < timeout)
-            timeout = clientWaits.ReplyAfter;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
         var result = await Submit(timeoutCts.Token);
@@ -39,7 +40,7 @@ public sealed partial class UnityProjectOperations
                 $"{DescribeReload(reload)} '{command.CommandType}' waited {timeout} for it. Try again, or check the Editor.",
             _ => $"Unity did not start or finish '{command.CommandType}' within {timeout}.",
         };
-        return ToolExecutionResult.Timeout(timeout, diagnostic);
+        return ToolExecutionResult.Timeout(timeout, $"{diagnostic} {hangingScript}".TrimEnd());
 
         async Task<ToolExecutionResult> Submit(CT token)
         {
@@ -49,10 +50,19 @@ public sealed partial class UnityProjectOperations
                 dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null,
                 timing: StartTiming(command.CommandType));
             var dialogs = CreateDialogResponder(normalizedProjectPath);
-            if (!player && !await dialogs.AnswerWhileAsync(work))
+            if (!player)
             {
-                abandoned.Cancel();
-                return ToolExecutionResult.NotConnected(normalizedProjectPath, $"{dialogs.Report} Call unity.restart to close the Editor.");
+                using var watch = new CancellationTokenSource();
+                var blocked = WatchScriptsAsync(watch.Token);
+                var responsive = await dialogs.AnswerWhileAsync(Task.WhenAny(work, blocked));
+                await watch.CancelAsync();
+                if (!work.IsCompleted)
+                {
+                    abandoned.Cancel();
+                    return responsive
+                        ? ToolExecutionResult.Timeout(timeout, $"Conduit cancelled this `{command.CommandType}` call. {hangingScript}")
+                        : ToolExecutionResult.NotConnected(normalizedProjectPath, $"{dialogs.Report} Call unity.restart to close the Editor.");
+                }
             }
             var result = await work;
             if (!player && ReportDialogs(dialogs, normalizedProjectPath) is { } report)
@@ -63,10 +73,22 @@ public sealed partial class UnityProjectOperations
             return result;
         }
 
+        async Task WatchScriptsAsync(CT token)
+        {
+            do
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), timeProvider, token);
+                hangingScript = await DescribeHangingScriptAsync(normalizedProjectPath, token);
+            }
+            // the first frame of Play Mode and a test can take longer on purpose
+            while (hangingScript == null || BridgeCommandKinds.IsTest(kind) || kind == BridgeCommandKind.PlayMode);
+        }
+
         string Describe()
         {
             var (running, path) = editor!.InspectWait(command);
-            return EditorLogProgress.Report(normalizedProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
+            var progress = EditorLogProgress.Report(normalizedProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
+            return $"{hangingScript}\n{progress}".TrimStart();
         }
     }
 

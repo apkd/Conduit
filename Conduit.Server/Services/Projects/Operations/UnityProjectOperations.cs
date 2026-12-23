@@ -86,16 +86,18 @@ public sealed partial class UnityProjectOperations(
         }
     }
 
-    public Task<ToolExecutionResult> EnterPlayModeAsync(string projectPath, bool? paused, CT ct)
-        => EnqueueAsync(
-            projectPath: projectPath,
-            command: new()
-            {
-                CommandType = BridgeCommandTypes.PlayMode,
-                Args = paused is { } value ? [$"paused={(value ? "true" : "false")}"] : [],
-            },
-            ct: ct
-        );
+    public async Task<ToolExecutionResult> EnterPlayModeAsync(string projectPath, bool? paused, CT ct)
+        => paused == true && await StopHangingScriptAsync(BridgeTarget.Normalize(projectPath), ct) is { } stopped
+            ? stopped
+            : await EnqueueAsync(
+                projectPath: projectPath,
+                command: new()
+                {
+                    CommandType = BridgeCommandTypes.PlayMode,
+                    Args = paused is { } value ? [$"paused={(value ? "true" : "false")}"] : [],
+                },
+                ct: ct
+            );
 
     public Task<ToolExecutionResult> EnterEditModeAsync(string projectPath, CT ct)
         => EnqueueAsync(

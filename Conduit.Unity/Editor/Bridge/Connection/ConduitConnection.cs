@@ -63,7 +63,16 @@ namespace Conduit
             EditorApplication.quitting += OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
             serverLoopCts = new();
+            // a script can hang while Unity enters Play Mode, before the first update
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                IntroduceEditor();
             StartServer(serverLoopCts.Token);
+        }
+
+        static void IntroduceEditor()
+        {
+            RefreshHandshake();
+            TryUpdateReloadMarker(BridgeReloadMarker.Clear);
         }
 
         internal static ConduitConnectionStatus GetConnectionStatus()
@@ -165,10 +174,7 @@ namespace Conduit
         {
             EditorWake.OnEditorUpdate();
             if (lastHandshake == null)
-            {
-                RefreshHandshake();
-                TryUpdateReloadMarker(BridgeReloadMarker.Clear);
-            }
+                IntroduceEditor();
 #if UNITY_6000_3_OR_NEWER && MODULE_IMGUI && MODULE_UIELEMENTS
             var refreshToolbar = false;
             var attachmentDeadline = Volatile.Read(ref attachedUntilUtcTicks);

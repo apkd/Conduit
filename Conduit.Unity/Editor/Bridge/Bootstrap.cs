@@ -19,6 +19,7 @@ namespace Conduit
             );
             ConduitToolUsage.CompleteRestartFromEnvironment();
             ScriptUpdaterConsent.Initialize();
+            HangingScript.Initialize();
             ConduitToolRunner.Initialize();
             ConduitConnection.EnsureStarted();
             ConduitSnippetStorage.DeleteExpired();

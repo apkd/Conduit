@@ -18,8 +18,9 @@ namespace Conduit
         const int LeadingFrameLimit = 40;
         const int TrailingFrameLimit = 10;
         // exceptions end frames with "[0x00012] in File.cs:12", while Unity's log callback writes "(at File.cs:12)".
+        // code without a source file has "[0x00012] in <hash>:0" or "<0x4032c240 + 0x00004> in <hash>:0".
         static readonly Regex stackTraceFilePattern = new(
-            @"\s*(?:\[0x[0-9a-fA-F]+\]\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
+            @"\s*(?:(?:\[0x[0-9a-fA-F]+\]|<0x[0-9a-fA-F]+ \+ 0x[0-9a-fA-F]+>)\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
             RegexOptions.Compiled
         );
         static readonly Regex runtimeLocationPattern = new(@"\s*\(<[^>]+>:\d+\)\s*$", RegexOptions.Compiled);
@@ -32,7 +33,7 @@ namespace Conduit
             return new()
             {
                 type = SimplifyTypeName(effective.GetType().FullName ?? effective.GetType().Name),
-                message = NormalizeUserFacingText(effective.Message) ?? string.Empty,
+                message = effective.Message ?? string.Empty,
                 stack_trace = SimplifyStackTrace(effective.StackTrace, keepSnippetLocations: true),
             };
         }
@@ -44,20 +45,12 @@ namespace Conduit
 
         internal static string? NormalizeDiagnostic(string? diagnostic, string? exceptionMessage)
         {
-            if (NormalizeUserFacingText(diagnostic) is not { Length: > 0 } normalizedDiagnostic)
+            if (string.IsNullOrEmpty(diagnostic) || diagnostic == exceptionMessage)
                 return null;
-
-            var normalizedExceptionMessage = NormalizeUserFacingText(exceptionMessage);
-            if (normalizedDiagnostic == normalizedExceptionMessage)
-                return null;
-            return normalizedDiagnostic == TargetInvocationDiagnostic
-                   && !string.IsNullOrWhiteSpace(normalizedExceptionMessage)
+            return diagnostic == TargetInvocationDiagnostic && !string.IsNullOrWhiteSpace(exceptionMessage)
                 ? null
-                : normalizedDiagnostic;
+                : diagnostic;
         }
-
-        internal static string? NormalizeUserFacingText(string? value)
-            => value is not { Length: > 0 } ? value : value.Replace('"', '\'');
 
         internal static string SimplifyTypeName(string typeName)
         {
@@ -225,7 +218,7 @@ namespace Conduit
             var simplified = SimplifyGeneratedMethodFrame(RemoveMethodParameters(frame));
             var path = match.Groups["file"].Value;
             // engine frames point at Unity's build machine, where nobody can open the file.
-            if (!match.Success || path.Contains("/build/output/unity/", StringComparison.Ordinal))
+            if (!match.Success || path.StartsWith("<", StringComparison.Ordinal) || path.Contains("/build/output/unity/", StringComparison.Ordinal))
                 return (simplified.Text, simplified.Text, simplified.IsStateMachine);
 
             var fileName = Path.GetFileName(path.Replace('/', Path.DirectorySeparatorChar));

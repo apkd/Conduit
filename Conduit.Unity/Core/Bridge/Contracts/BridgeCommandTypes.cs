@@ -39,5 +39,7 @@ namespace Conduit
         internal const string CompilationReferences = "compilation_references";
         internal const string AssemblyBlob = "assembly_blob";
         internal const string QuitPlayer = "quit_player";
+        internal const string FindHangingScript = "find_hanging_script";
+        internal const string StopHangingScript = "stop_hanging_script";
     }
 }
