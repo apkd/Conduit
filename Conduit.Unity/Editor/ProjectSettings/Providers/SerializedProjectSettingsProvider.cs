@@ -88,7 +88,7 @@ namespace Conduit
             SerializedObject serializedObject,
             Func<string, string?>? mapPath,
             Func<string, string> read,
-            Action<string, string>? write,
+            Func<string, string, string?>? write,
             Action<string>? remove)
         {
             string? Map(string path) => mapPath == null ? ToKey(path) : mapPath(path);
@@ -117,10 +117,10 @@ namespace Conduit
                     {
                         int appendIndex = array.arraySize;
                         string appendPath = $"{arrayPath}.Array.data[{appendIndex}]";
-                        registry.AddCollectionAppend(
+                        registry.Register(
                             $"{prefix}.{relativeArrayKey}.{appendIndex}",
                             () => read(appendPath),
-                            value => write(appendPath, value)
+                            add: value => write(appendPath, value)
                         );
                     }
 
@@ -135,23 +135,15 @@ namespace Conduit
                     continue;
 
                 string capturedPath = propertyPath;
-                bool isCollectionElement = IsArrayElementPath(propertyPath);
-                var writer = write == null || IsReadOnly(iterator)
-                    ? null
-                    : new Action<string>(value => write(capturedPath, value));
+                bool isWritable = write != null && !IsReadOnly(iterator);
                 string key = $"{prefix}.{relativeKey}";
-                if (writer == null)
-                    registry.Add(key, () => read(capturedPath));
-                else if (isCollectionElement)
-                    registry.AddCollectionElement(
-                        key,
-                        () => read(capturedPath),
-                        writer,
-                        () => remove!(capturedPath),
-                        clearsOnRemove: key.StartsWith("tag_manager.layers.", StringComparison.Ordinal)
-                    );
-                else
-                    registry.Add(key, () => read(capturedPath), writer);
+                registry.Register(
+                    key,
+                    () => read(capturedPath),
+                    isWritable ? value => write!(capturedPath, value) : null,
+                    remove: isWritable && IsArrayElementPath(propertyPath) ? () => remove!(capturedPath) : null,
+                    clearsOnRemove: isWritable && key.StartsWith("tag_manager.layers.", StringComparison.Ordinal)
+                );
             }
             while (iterator.NextVisible(true));
         }
@@ -165,11 +157,11 @@ namespace Conduit
             return ReadValue(serializedObject, propertyPath);
         }
 
-        internal static void WriteFile(string path, string propertyPath, string value)
+        internal static string? WriteFile(string path, string propertyPath, string value)
         {
             var target = LoadSettingsAsset(path)
                          ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
-            Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, value, remove: false);
+            return Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, value, remove: false);
         }
 
         static void RemoveFile(string path, string propertyPath)
@@ -179,7 +171,8 @@ namespace Conduit
             Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, null, remove: true);
         }
 
-        static void Modify(
+        // returns the written value as Unity formats it, before Unity validates its settings
+        static string? Modify(
             Object target,
             Action save,
             string propertyPath,
@@ -189,6 +182,7 @@ namespace Conduit
             using var serializedObject = new SerializedObject(target);
             serializedObject.Update();
             SerializedProperty? appendedArray = null;
+            string? requested = null;
             try
             {
                 if (remove)
@@ -206,10 +200,12 @@ namespace Conduit
                         while (id == 0 || SortingLayer.IsValid(id));
                         property.FindPropertyRelative("uniqueID").uintValue = unchecked((uint)id);
                     }
+                    requested = ReadValue(property);
                 }
                 serializedObject.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(target);
                 save();
+                return requested;
             }
             catch
             {

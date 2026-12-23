@@ -11,6 +11,9 @@ sealed class ProjectSettingsArrayFixture : ScriptableObject
     int[] values = { 1 };
 
     [SerializeField]
+    internal Color tint = new(0.25f, 0.5f, 0.75f, 1f);
+
+    [SerializeField]
     internal UnityEngine.Object?[] references = Array.Empty<UnityEngine.Object?>();
 
     [SerializeField]

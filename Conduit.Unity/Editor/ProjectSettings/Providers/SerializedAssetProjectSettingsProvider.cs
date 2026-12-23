@@ -1,6 +1,8 @@
 #nullable enable
 
 using System;
+using System.Globalization;
+using System.Linq;
 
 namespace Conduit
 {
@@ -42,6 +44,35 @@ namespace Conduit
                         _                   => null,
                     }
                 );
+
+            // newer versions of Unity store the step as a fraction, which is hard to set
+            if (registry.Settings.Any(setting => setting.Key == "time_settings.fixed_timestep.count"))
+                RegisterFixedTimestep(registry);
+        }
+
+        static void RegisterFixedTimestep(ProjectSettingsRegistry registry)
+        {
+            const string path = "ProjectSettings/TimeManager.asset";
+            const string count = "Fixed Timestep.m_Count";
+            registry.Register(
+                "time_settings.fixed_timestep",
+                () => FormatSeconds(SerializedProjectSettingsProvider.ReadFile(path, count)),
+                value =>
+                {
+                    var seconds = (float)ProjectSettingValueCodec.Parse(value, typeof(float))!;
+                    var ticks = (long)Math.Round((decimal)seconds * ReadTicksPerSecond());
+                    return FormatSeconds(SerializedProjectSettingsProvider.WriteFile(path, count, ticks.ToString(CultureInfo.InvariantCulture))!);
+                }
+            );
+
+            static string FormatSeconds(string ticks)
+                => ProjectSettingValueCodec.Format((float)(decimal.Parse(ticks, CultureInfo.InvariantCulture) / ReadTicksPerSecond()), typeof(float));
+
+            static decimal ReadTicksPerSecond()
+                => Read("Fixed Timestep.m_Rate.m_Numerator") / Read("Fixed Timestep.m_Rate.m_Denominator");
+
+            static decimal Read(string property)
+                => decimal.Parse(SerializedProjectSettingsProvider.ReadFile(path, property), CultureInfo.InvariantCulture);
         }
 
         static string? MapGraphicsSettingsPath(string propertyPath)

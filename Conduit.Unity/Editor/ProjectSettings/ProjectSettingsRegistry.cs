@@ -15,16 +15,10 @@ namespace Conduit
     /// <summary>Builds the catalog used by the <c>project_settings</c> tool.</summary>
     public sealed class ProjectSettingsRegistry
     {
-        static readonly object cacheGate = new();
-        static ProjectSettingsRegistry? cachedRegistry;
-        static uint cachedDependencyVersion;
         readonly List<ProjectSetting> settings = new(2048);
         List<ProjectSetting>? distinctSettings;
         Dictionary<string, (ProjectSetting Setting, int Count)>? registrations;
         string[]? topLevelGroups;
-
-        static ProjectSettingsRegistry()
-            => EditorApplication.projectChanged += Invalidate;
 
         internal IReadOnlyList<ProjectSetting> Settings => settings;
 
@@ -52,38 +46,51 @@ namespace Conduit
             if (read == null)
                 throw new ArgumentNullException(nameof(read));
 
-            Add(
+            Register(
                 key,
                 () => ProjectSettingValueCodec.Format(read(), typeof(T)),
                 write == null
                     ? null
-                    : value => write((T)ProjectSettingValueCodec.Parse(value, typeof(T))!)
+                    : value =>
+                    {
+                        var parsed = (T)ProjectSettingValueCodec.Parse(value, typeof(T))!;
+                        write(parsed);
+                        return ProjectSettingValueCodec.Format(parsed, typeof(T));
+                    }
             );
         }
 
         internal void Add(string key, Func<string> read, Action<string>? write = null)
-            => Register(key, read, write, null, null);
+            => Register(key, read, WithoutResult(write));
 
         internal void AddCollectionAppend(
             string key,
             Func<string> read,
             Action<string> add)
-            => Register(key, read, null, add, null);
+            => Register(key, read, add: WithoutResult(add));
 
         internal void AddCollectionElement(
             string key,
             Func<string> read,
             Action<string> set,
-            Action remove,
-            bool clearsOnRemove = false)
-            => Register(key, read, set, null, remove, clearsOnRemove);
+            Action remove)
+            => Register(key, read, WithoutResult(set), remove: remove);
 
-        void Register(
+        static Func<string, string?>? WithoutResult(Action<string>? write)
+            => write == null
+                ? null
+                : value =>
+                {
+                    write(value);
+                    return null;
+                };
+
+        internal void Register(
             string key,
             Func<string> read,
-            Action<string>? set,
-            Action<string>? add,
-            Action? remove,
+            Func<string, string?>? set = null,
+            Func<string, string?>? add = null,
+            Action? remove = null,
             bool clearsOnRemove = false)
         {
             string canonicalKey = ProjectSettingKey.Canonicalize(key);
@@ -137,11 +144,7 @@ namespace Conduit
             var distinct = new List<ProjectSetting>(indexed.Count);
             foreach (var registration in indexed.Values)
                 distinct.Add(registration.Setting);
-            distinct.Sort(static (left, right) => string.Compare(
-                left.Key,
-                right.Key,
-                StringComparison.Ordinal
-            ));
+            distinct.Sort(static (left, right) => ProjectSettingKey.Comparer.Compare(left.Key, right.Key));
             var groups = new HashSet<string>(StringComparer.Ordinal);
             foreach (var setting in distinct)
             {
@@ -158,59 +161,44 @@ namespace Conduit
 
         internal static ProjectSettingsRegistry Build()
         {
-            var dependencyVersion = AssetDatabase.GlobalArtifactDependencyVersion;
-            lock (cacheGate)
+            var registry = new ProjectSettingsRegistry();
+
+            // built-in and package providers share one discovery and failure-isolation path.
+            foreach (var method in TypeCache.GetMethodsWithAttribute<ConduitProjectSettingsProviderAttribute>())
             {
-                if (cachedRegistry != null
-                    && cachedDependencyVersion == dependencyVersion)
-                    return cachedRegistry;
-
-                var registry = new ProjectSettingsRegistry();
-
-                // built-in and package providers share one discovery and failure-isolation path.
-                foreach (var method in TypeCache.GetMethodsWithAttribute<ConduitProjectSettingsProviderAttribute>())
+                string provider = $"{method.DeclaringType?.FullName}.{method.Name}";
+                int initialCount = registry.settings.Count;
+                try
                 {
-                    string provider = $"{method.DeclaringType?.FullName}.{method.Name}";
-                    int initialCount = registry.settings.Count;
-                    try
+                    var parameters = method.GetParameters();
+                    if (!method.IsStatic
+                        || method.ReturnType != typeof(void)
+                        || parameters.Length != 1
+                        || parameters[0].ParameterType != typeof(ProjectSettingsRegistry))
                     {
-                        var parameters = method.GetParameters();
-                        if (!method.IsStatic
-                            || method.ReturnType != typeof(void)
-                            || parameters.Length != 1
-                            || parameters[0].ParameterType != typeof(ProjectSettingsRegistry))
-                        {
-                            ConduitDiagnostics.Warn(
-                                $"Ignoring invalid project settings provider '{provider}'. " +
-                                "Providers must be static void methods with one ProjectSettingsRegistry parameter."
-                            );
-                            continue;
-                        }
-
-                        method.Invoke(null, new object[] { registry });
-                    }
-                    catch (Exception exception)
-                    {
-                        // provider registration is atomic; a failure must not leave a partial catalog behind.
-                        registry.settings.RemoveRange(initialCount, registry.settings.Count - initialCount);
                         ConduitDiagnostics.Warn(
-                            $"Project settings provider '{provider}' failed: " +
-                            (exception is TargetInvocationException { InnerException: { } inner }
-                                ? inner.Message
-                                : exception.Message)
+                            $"Ignoring invalid project settings provider '{provider}'. " +
+                            "Providers must be static void methods with one ProjectSettingsRegistry parameter."
                         );
+                        continue;
                     }
+
+                    method.Invoke(null, new object[] { registry });
                 }
-
-                cachedDependencyVersion = AssetDatabase.GlobalArtifactDependencyVersion;
-                return cachedRegistry = registry;
+                catch (Exception exception)
+                {
+                    // provider registration is atomic; a failure must not leave a partial catalog behind.
+                    registry.settings.RemoveRange(initialCount, registry.settings.Count - initialCount);
+                    ConduitDiagnostics.Warn(
+                        $"Project settings provider '{provider}' failed: " +
+                        (exception is TargetInvocationException { InnerException: { } inner }
+                            ? inner.Message
+                            : exception.Message)
+                    );
+                }
             }
-        }
 
-        internal static void Invalidate()
-        {
-            lock (cacheGate)
-                cachedRegistry = null;
+            return registry;
         }
     }
 }

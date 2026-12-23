@@ -46,7 +46,7 @@ namespace Conduit
                 if (!type.IsValueType || nullableType != null)
                     return null;
 
-                throw new FormatException($"'{declaredType.Name}' cannot be cleared with null.");
+                throw new ToolInputException($"'{declaredType.Name}' cannot be cleared with null.");
             }
 
             if (type == typeof(string))
@@ -55,13 +55,22 @@ namespace Conduit
             {
                 string parsed = ParseString(value);
                 if (parsed.Length != 1)
-                    throw new FormatException("A character setting requires exactly one character.");
+                    throw new ToolInputException("A character setting requires exactly one character.");
                 return parsed[0];
             }
             if (type == typeof(bool))
                 return ParseBoolean(value);
             if (type.IsEnum)
-                return Enum.Parse(type, value, ignoreCase: true);
+            {
+                bool isFlags = type.IsDefined(typeof(FlagsAttribute), false);
+                return Enum.TryParse(type, value.Replace('|', ','), ignoreCase: true, out var parsedEnum)
+                       && (isFlags || value.IndexOfAny(new[] { '|', ',' }) < 0 && Enum.IsDefined(type, parsedEnum))
+                    ? parsedEnum
+                    : throw new ToolInputException(
+                        $"Unknown value '{value}'. Expected {(isFlags ? "a combination" : "one")} "
+                        + $"of: {string.Join(", ", Enum.GetNames(type))}."
+                    );
+            }
             if (typeof(Object).IsAssignableFrom(type))
                 return ParseObjectReference(value, type);
 
@@ -79,7 +88,7 @@ namespace Conduit
                                               or ArgumentException
                                               or InvalidCastException)
             {
-                throw new FormatException($"Could not parse '{value}' as {declaredType.Name}.", exception);
+                throw new ToolInputException($"Could not parse '{value}' as {declaredType.Name}.", exception);
             }
         }
 
@@ -109,7 +118,7 @@ namespace Conduit
 
             return ConduitSimpleJson.ParseValue(value) is ConduitSimpleJson.JsonStringValue text
                 ? text.Value
-                : throw new FormatException($"Could not parse '{value}' as String.");
+                : throw new ToolInputException($"Could not parse '{value}' as String.");
         }
 
         static bool ParseBoolean(string value)
@@ -117,7 +126,7 @@ namespace Conduit
             {
                 "true" or "1" or "yes" or "on"  => true,
                 "false" or "0" or "no" or "off" => false,
-                _ => throw new FormatException($"Could not parse '{value}' as Boolean."),
+                _ => throw new ToolInputException($"Expected true or false, not '{value}'."),
             };
 
         internal static string FormatObjectReference(Object value)
@@ -141,12 +150,12 @@ namespace Conduit
             if (value.StartsWith("{", StringComparison.Ordinal))
             {
                 if (ConduitSimpleJson.ParseValue(value) is not ConduitSimpleJson.JsonObjectValue reference)
-                    throw new FormatException("An object reference requires a JSON object.");
+                    throw new ToolInputException("An object reference requires a JSON object.");
 
                 if (reference.Properties.TryGetValue("guid", out var guidValue))
                 {
                     if (guidValue is not ConduitSimpleJson.JsonStringValue { Value: { Length: > 0 } } guid)
-                        throw new FormatException("An object reference guid must be a non-empty string.");
+                        throw new ToolInputException("An object reference guid must be a non-empty string.");
 
                     string referencePath = AssetDatabase.GUIDToAssetPath(guid.Value);
                     if (!reference.Properties.TryGetValue("file_id", out var fileIdValue))
@@ -157,7 +166,7 @@ namespace Conduit
                     else
                     {
                         if (fileIdValue is not ConduitSimpleJson.JsonNumberValue fileId)
-                            throw new FormatException("An object reference file_id must be an integer.");
+                            throw new ToolInputException("An object reference file_id must be an integer.");
 
                         long expectedFileId = long.Parse(
                             fileId.Value,
@@ -175,7 +184,7 @@ namespace Conduit
                                 return candidate;
                     }
 
-                    throw new FormatException(
+                    throw new ToolInputException(
                         $"Object reference '{value}' does not resolve to an asset assignable to {expectedType.Name}."
                     );
                 }
@@ -194,12 +203,12 @@ namespace Conduit
                         && expectedType.IsInstanceOfType(target))
                         return target;
 
-                    throw new FormatException(
+                    throw new ToolInputException(
                         $"Object reference '{value}' does not resolve to a live {expectedType.Name}."
                     );
                 }
 
-                throw new FormatException("An object reference JSON object requires guid or entity_id.");
+                throw new ToolInputException("An object reference JSON object requires guid or entity_id.");
             }
 
             var result = AssetDatabase.LoadAssetAtPath(value, expectedType);
@@ -209,7 +218,7 @@ namespace Conduit
             string path = AssetDatabase.GUIDToAssetPath(value);
             result = path.Length == 0 ? null : AssetDatabase.LoadAssetAtPath(path, expectedType);
             if (result == null)
-                throw new FormatException(
+                throw new ToolInputException(
                     $"'{value}' does not resolve to a project asset assignable to {expectedType.Name}."
                 );
             return result;

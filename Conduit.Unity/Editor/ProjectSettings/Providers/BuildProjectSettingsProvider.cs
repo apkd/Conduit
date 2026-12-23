@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Profile;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -46,13 +47,13 @@ namespace Conduit
 
                     var group = BuildPipeline.GetBuildTargetGroup(target);
                     if (group == BuildTargetGroup.Unknown)
-                        throw new InvalidOperationException($"Build target '{target}' has no build target group.");
+                        throw new ToolInputException($"Build target '{target}' has no build target group.");
                     if (!BuildPipeline.IsBuildTargetSupported(group, target))
-                        throw new InvalidOperationException(
+                        throw new ToolInputException(
                             $"Build target '{target}' is not installed or supported by this Unity Editor."
                         );
                     if (!EditorUserBuildSettings.SwitchActiveBuildTarget(group, target))
-                        throw new InvalidOperationException($"Unity declined to switch to build target '{target}'.");
+                        throw new ToolInputException($"Unity declined to switch to build target '{target}'.");
                 }
             );
 
@@ -87,62 +88,67 @@ namespace Conduit
                 registry.Add(
                     $"build_settings.scenes.{index}.path",
                     () => EditorBuildSettings.scenes[capturedIndex].path,
-                    value => UpdateBuildScene(capturedIndex, scene => new(value, scene.enabled))
+                    value => EditBuildScenes(capturedIndex, scenes => scenes[capturedIndex] = CreateBuildScene(value, scenes[capturedIndex].enabled))
                 );
                 registry.Add(
                     $"build_settings.scenes.{index}.enabled",
                     () => EditorBuildSettings.scenes[capturedIndex].enabled,
-                    value => UpdateBuildScene(capturedIndex, scene => new(scene.path, value))
+                    value => EditBuildScenes(capturedIndex, scenes => scenes[capturedIndex] = new(scenes[capturedIndex].path, value))
                 );
             }
 
             static EditorBuildSettingsScene ParseBuildScene(string value)
             {
-                var parsed = JsonUtility.FromJson<BuildSceneValue>(value)
-                             ?? throw new FormatException(
-                                 "A build scene requires JSON with path and enabled fields."
-                             );
-                return new(parsed.path ?? string.Empty, parsed.enabled);
+                if ((BuildSceneValue?)ProjectSettingValueCodec.Parse(value, typeof(BuildSceneValue)) is not { path: { Length: > 0 } path } parsed)
+                    throw new ToolInputException(
+                        "A build scene needs JSON with path and enabled fields. "
+                        + "To change one field, set build_settings.scenes.<index>.enabled or .path."
+                    );
+
+                return CreateBuildScene(path, parsed.enabled);
             }
+
+            static EditorBuildSettingsScene CreateBuildScene(string path, bool enabled)
+                => AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(SceneAsset)
+                    ? new(path, enabled)
+                    : throw new ToolInputException($"'{path}' is not a scene asset.");
 
             static void AddBuildScene(int index, EditorBuildSettingsScene scene)
             {
                 var current = EditorBuildSettings.scenes.ToList();
                 if (index != current.Count)
-                    throw new InvalidOperationException(
+                    throw new ToolInputException(
                         $"Append at index {index} is invalid; the next build scene index is {current.Count}."
                     );
                 current.Add(scene);
-                EditorBuildSettings.scenes = current.ToArray();
+                WriteBuildScenes(current);
             }
 
             static void SetBuildScene(int index, EditorBuildSettingsScene scene)
-            {
-                var current = EditorBuildSettings.scenes;
-                if (index >= current.Length)
-                    throw new InvalidOperationException($"Build scene index {index} does not exist.");
-                current[index] = scene;
-                EditorBuildSettings.scenes = current;
-            }
+                => EditBuildScenes(index, scenes => scenes[index] = scene);
 
             static void RemoveBuildScene(int index)
+                => EditBuildScenes(index, scenes => scenes.RemoveAt(index));
+
+            static void EditBuildScenes(int index, Action<List<EditorBuildSettingsScene>> edit)
             {
                 var current = EditorBuildSettings.scenes.ToList();
                 if (index >= current.Count)
-                    throw new InvalidOperationException($"Build scene index {index} does not exist.");
-                current.RemoveAt(index);
-                EditorBuildSettings.scenes = current.ToArray();
+                    throw new ToolInputException($"Build scene index {index} does not exist.");
+                edit(current);
+                WriteBuildScenes(current);
             }
 
-            static void UpdateBuildScene(
-                int index,
-                Func<EditorBuildSettingsScene, EditorBuildSettingsScene> update)
+            static void WriteBuildScenes(List<EditorBuildSettingsScene> scenes)
             {
-                var current = EditorBuildSettings.scenes;
-                if (index >= current.Length)
-                    throw new InvalidOperationException($"Build scene index {index} does not exist.");
-                current[index] = update(current[index]);
-                EditorBuildSettings.scenes = current;
+                EditorBuildSettings.scenes = scenes.ToArray();
+                // the active build profile can hold the scene list. Unity does not mark it as changed.
+                var profile = BuildProfile.GetActiveBuildProfile();
+                if (profile != null)
+                {
+                    EditorUtility.SetDirty(profile);
+                    SelectiveAssetSave.Save(profile);
+                }
             }
         }
 
@@ -206,7 +212,7 @@ namespace Conduit
                                 : AssetDatabase.GUIDToAssetPath(value);
                             profile = AssetDatabase.LoadAssetAtPath(path, type);
                             if (profile == null)
-                                throw new FormatException($"'{value}' does not resolve to a BuildProfile asset.");
+                                throw new ToolInputException($"'{value}' does not resolve to a BuildProfile asset.");
                         }
 
                         if (ReferenceEquals(getActive.Invoke(null, null), profile))

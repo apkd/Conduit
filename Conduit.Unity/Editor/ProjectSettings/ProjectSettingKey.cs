@@ -16,6 +16,9 @@ namespace Conduit
     {
         static readonly char[] tokenSeparators = { '.', '_' };
 
+        // lists layers.2 before layers.10
+        internal static readonly IComparer<string> Comparer = Comparer<string>.Create(EditorUtility.NaturalCompare);
+
         internal static string Canonicalize(string value)
         {
             if (IsCanonical(value.AsSpan()))
@@ -60,7 +63,9 @@ namespace Conduit
 
                 if (kind == CharacterKind.Upper
                     && (previous is CharacterKind.Lower or CharacterKind.Digit
-                        || previous == CharacterKind.Upper && next == CharacterKind.Lower))
+                        || previous == CharacterKind.Upper
+                        && next == CharacterKind.Lower
+                        && !IsPluralSuffix(trimmed[(index + 1)..])))
                     AppendWordSeparator(builder);
 
                 builder.Append(char.ToLowerInvariant(character));
@@ -71,6 +76,10 @@ namespace Conduit
                 builder.Length--;
 
             return builder.ToString();
+
+            // the lowercase letter in APIs or GUIDsList ends the acronym instead of starting a word.
+            static bool IsPluralSuffix(ReadOnlySpan<char> rest)
+                => rest[0] == 's' && (rest.Length == 1 || !char.IsLower(rest[1]));
 
             static CharacterKind GetKind(char value)
                 => char.IsUpper(value)

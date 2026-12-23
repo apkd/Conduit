@@ -124,7 +124,7 @@ namespace Conduit
                     string text = (string)ProjectSettingValueCodec.Parse(value, typeof(string))!;
                     var valueProperty = guidValueProperty!;
                     var guid = Activator.CreateInstance(valueProperty.PropertyType, text)
-                               ?? throw new FormatException($"Could not construct GUID '{text}'.");
+                               ?? throw new ToolInputException($"Could not construct GUID '{text}'.");
                     valueProperty.SetValue(property, guid);
                     return;
                 }
@@ -132,7 +132,9 @@ namespace Conduit
                 switch (property.propertyType)
                 {
                     case SerializedPropertyType.Integer:
-                        property.longValue = long.Parse(value, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                        property.longValue = ResolveIntegerEnumType(property) is { } enumType
+                            ? Convert.ToInt64(ProjectSettingValueCodec.Parse(value, enumType), CultureInfo.InvariantCulture)
+                            : long.Parse(value, NumberStyles.Integer, CultureInfo.InvariantCulture);
                         break;
                     case SerializedPropertyType.Boolean:
                         property.boolValue = (bool)ProjectSettingValueCodec.Parse(value, typeof(bool))!;
@@ -144,7 +146,7 @@ namespace Conduit
                         property.stringValue = (string?)ProjectSettingValueCodec.Parse(value, typeof(string));
                         break;
                     case SerializedPropertyType.Color:
-                        property.colorValue = JsonUtility.FromJson<Color>(value);
+                        property.colorValue = Merge(property.colorValue, value);
                         break;
                     case SerializedPropertyType.ObjectReference:
                         property.objectReferenceValue = value == "null"
@@ -169,16 +171,16 @@ namespace Conduit
                         WriteEnum(property, (string)ProjectSettingValueCodec.Parse(value, typeof(string))!);
                         break;
                     case SerializedPropertyType.Vector2:
-                        property.vector2Value = JsonUtility.FromJson<Vector2>(value);
+                        property.vector2Value = Merge(property.vector2Value, value);
                         break;
                     case SerializedPropertyType.Vector3:
-                        property.vector3Value = JsonUtility.FromJson<Vector3>(value);
+                        property.vector3Value = Merge(property.vector3Value, value);
                         break;
                     case SerializedPropertyType.Vector4:
-                        property.vector4Value = JsonUtility.FromJson<Vector4>(value);
+                        property.vector4Value = Merge(property.vector4Value, value);
                         break;
                     case SerializedPropertyType.Rect:
-                        property.rectValue = JsonUtility.FromJson<Rect>(value);
+                        property.rectValue = Merge(property.rectValue, value);
                         break;
                     case SerializedPropertyType.Character:
                         property.intValue = (char)ProjectSettingValueCodec.Parse(value, typeof(char))!;
@@ -187,22 +189,22 @@ namespace Conduit
                         property.animationCurveValue = JsonUtility.FromJson<AnimationCurveValue>(value).value;
                         break;
                     case SerializedPropertyType.Bounds:
-                        property.boundsValue = JsonUtility.FromJson<Bounds>(value);
+                        property.boundsValue = Merge(property.boundsValue, value);
                         break;
                     case SerializedPropertyType.Quaternion:
-                        property.quaternionValue = JsonUtility.FromJson<Quaternion>(value);
+                        property.quaternionValue = Merge(property.quaternionValue, value);
                         break;
                     case SerializedPropertyType.Vector2Int:
-                        property.vector2IntValue = JsonUtility.FromJson<Vector2Int>(value);
+                        property.vector2IntValue = Merge(property.vector2IntValue, value);
                         break;
                     case SerializedPropertyType.Vector3Int:
-                        property.vector3IntValue = JsonUtility.FromJson<Vector3Int>(value);
+                        property.vector3IntValue = Merge(property.vector3IntValue, value);
                         break;
                     case SerializedPropertyType.RectInt:
-                        property.rectIntValue = JsonUtility.FromJson<RectInt>(value);
+                        property.rectIntValue = Merge(property.rectIntValue, value);
                         break;
                     case SerializedPropertyType.BoundsInt:
-                        property.boundsIntValue = JsonUtility.FromJson<BoundsInt>(value);
+                        property.boundsIntValue = Merge(property.boundsIntValue, value);
                         break;
                     case SerializedPropertyType.Gradient:
                         property.gradientValue = JsonUtility.FromJson<GradientValue>(value).value;
@@ -228,11 +230,19 @@ namespace Conduit
                     or ArgumentException
                     or TargetInvocationException)
             {
-                throw new FormatException(
+                throw new ToolInputException(
                     $"Could not parse '{value}' for serialized setting "
                     + $"'{property.propertyPath}' ({property.propertyType}).",
                     exception
                 );
+            }
+
+            // a partial object changes only the fields it names.
+            static T Merge<T>(T current, string json) where T : struct
+            {
+                object merged = current;
+                JsonUtility.FromJsonOverwrite(json, merged);
+                return (T)merged;
             }
         }
 
@@ -247,7 +257,7 @@ namespace Conduit
             if (property.isArray)
             {
                 if (value is not ConduitSimpleJson.JsonArrayValue arrayValue)
-                    throw new FormatException($"'{property.propertyPath}' requires a JSON array.");
+                    throw new ToolInputException($"'{property.propertyPath}' requires a JSON array.");
                 property.arraySize = arrayValue.Items.Count;
                 for (int index = 0, count = arrayValue.Items.Count; index < count; ++index)
                     ApplyJson(property.GetArrayElementAtIndex(index), arrayValue.Items[index]);
@@ -255,7 +265,7 @@ namespace Conduit
             }
 
             if (value is not ConduitSimpleJson.JsonObjectValue objectValue)
-                throw new FormatException($"'{property.propertyPath}' requires a JSON object.");
+                throw new ToolInputException($"'{property.propertyPath}' requires a JSON object.");
 
             var children = GetDirectChildren(property)
                 .ToDictionary(child => ToKey(child.name), StringComparer.Ordinal);
@@ -263,7 +273,7 @@ namespace Conduit
             {
                 string key = ProjectSettingKey.Canonicalize(field.Key);
                 if (!children.TryGetValue(key, out var child))
-                    throw new FormatException(
+                    throw new ToolInputException(
                         $"Unknown field '{field.Key}' for serialized setting '{property.propertyPath}'."
                     );
                 ApplyJson(child, field.Value);
@@ -310,7 +320,7 @@ namespace Conduit
                     return;
                 }
 
-            throw new FormatException(
+            throw new ToolInputException(
                 $"Unknown value '{value}'. Expected one of: {string.Join(", ", property.enumNames)}."
             );
         }

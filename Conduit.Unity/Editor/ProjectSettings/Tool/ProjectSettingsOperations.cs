@@ -4,49 +4,31 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Compilation;
 
 namespace Conduit
 {
     static class ProjectSettingsOperations
     {
-        internal static string Execute(PendingOperationState operation)
+        static readonly string[] compilerSettings =
         {
-            var requestedOperation = ParseOperation(
-                operation.Args.Length > 0 ? operation.Args[0] : null
-            );
-            try
-            {
-                return Execute(
-                    operation,
-                    ProjectSettingsRegistry.Build(),
-                    requestedOperation
-                );
-            }
-            finally
-            {
-                if (requestedOperation != ProjectSettingsOperation.Get)
-                    ProjectSettingsRegistry.Invalidate();
-            }
-        }
+            "scripting_define_symbols", "additional_compiler_arguments", "api_compatibility_level", "scripting_backend",
+            "allow_unsafe_code", "use_deterministic_compilation", "suppress_common_warnings",
+        };
+        static readonly string[] restartSettings = { "player_settings.active_input_handler", "player_settings.gc_incremental" };
+
+        internal static string Execute(PendingOperationState operation)
+            => Execute(operation, ProjectSettingsRegistry.Build());
 
         internal static string Execute(
             PendingOperationState operation,
             ProjectSettingsRegistry registry)
-            => Execute(
-                operation,
-                registry,
-                ParseOperation(operation.Args.Length > 0 ? operation.Args[0] : null)
-            );
-
-        static string Execute(
-            PendingOperationState operation,
-            ProjectSettingsRegistry registry,
-            ProjectSettingsOperation requestedOperation)
         {
+            var requestedOperation = ParseOperation(operation.Args.Length > 0 ? operation.Args[0] : null);
             var key = operation.Target ?? string.Empty;
             if (requestedOperation != ProjectSettingsOperation.Get
                 && EditorApplication.isPlayingOrWillChangePlaymode)
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     "Project settings cannot be changed while Unity is in or entering play mode."
                 );
 
@@ -67,9 +49,8 @@ namespace Conduit
                 "set"            => ProjectSettingsOperation.Set,
                 "add_element"    => ProjectSettingsOperation.AddElement,
                 "remove_element" => ProjectSettingsOperation.RemoveElement,
-                _ => throw new ArgumentException(
-                    "Project settings operation must be get, set, add_element, or remove_element.",
-                    nameof(operation)
+                _ => throw new ToolInputException(
+                    "Project settings operation must be get, set, add_element, or remove_element."
                 ),
             };
 
@@ -149,8 +130,10 @@ namespace Conduit
             }
 
             operation.Target = setting.Key;
-            SaveAndApply(operation, () => setting.SetValue!(operation.Snippet ?? "null"));
-            return $"Set {setting.Key}: {previous} -> {setting.Read()}";
+            string? requested = null;
+            SaveAndApply(operation, () => requested = setting.SetValue!(operation.Snippet ?? "null"));
+            var stored = ReadStored(setting, requested, previous);
+            return $"Set {setting.Key}: {previous} -> {stored}{(stored == previous ? string.Empty : ApplyEffect(setting.Key))}";
         }
 
         static string AddElement(
@@ -192,7 +175,7 @@ namespace Conduit
 
             var candidates = appendSettings[matches[0]].ToList();
             if (candidates.Count != 1)
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     $"Project setting collection '{matches[0]}' has {candidates.Count} append registrations. "
                     + "Each provider must register globally unique collection keys."
                 );
@@ -200,8 +183,10 @@ namespace Conduit
             var setting = candidates[0];
             RequireOperation(setting, ProjectSettingOperations.AddElement, "add_element");
             operation.Target = setting.Key;
-            SaveAndApply(operation, () => setting.AddValue!(operation.Snippet ?? "null"));
-            return $"Added {setting.Key}: <absent> -> {setting.Read()}";
+            string previous = setting.Read();
+            string? requested = null;
+            SaveAndApply(operation, () => requested = setting.AddValue!(operation.Snippet ?? "null"));
+            return $"Added {setting.Key}: <absent> -> {ReadStored(setting, requested, previous)}{ApplyEffect(setting.Key)}";
         }
 
         static string RemoveElement(
@@ -230,12 +215,37 @@ namespace Conduit
             string previous = operation.ProjectSettingPrevious ??= setting.Read();
             operation.Target = setting.Key;
             SaveAndApply(operation, setting.RemoveElement!);
-            return DescribeRemoval(setting.Key, previous);
+            if (setting.ClearsOnRemove)
+                ReadStored(setting, ProjectSettingValueCodec.Format(string.Empty, typeof(string)), previous);
+            return DescribeRemoval(setting.Key, previous) + ApplyEffect(setting.Key);
 
             string DescribeRemoval(string key, string value)
                 => registry.TryGetDistinct(key, out var slot) && slot.ClearsOnRemove
                     ? $"Cleared {key}: {value}"
                     : $"Removed {key}: {value} -> <removed>";
+        }
+
+        // Unity validates its settings after a write. it can store another value, or keep the previous one.
+        static string ReadStored(ProjectSetting setting, string? requested, string previous)
+        {
+            string stored = setting.Read();
+            if (requested == null || stored == requested)
+                return stored;
+            return stored != previous
+                ? $"{stored}\nUnity adjusted the requested value {requested}."
+                : throw new ToolInputException($"Unity rejected the change. {setting.Key} is still {stored}.");
+        }
+
+        static string ApplyEffect(string key)
+        {
+            if (restartSettings.Contains(key))
+                return "\nThe change takes effect after the Editor restarts.";
+            if (!key.StartsWith("player_settings.", StringComparison.Ordinal) || !compilerSettings.Any(name => key.Contains(name, StringComparison.Ordinal)))
+                return string.Empty;
+
+            // Unity notices a changed file by itself, but only some seconds later
+            CompilationPipeline.RequestScriptCompilation();
+            return $"\nUnity compiles the scripts again. Call {BridgeCommandTypes.RefreshAssetDatabase} to wait for the result.";
         }
 
         static void EnsureUniqueWhenExact(
@@ -275,9 +285,9 @@ namespace Conduit
             if (Supports(setting, required))
                 return;
             if (setting.Operations == ProjectSettingOperations.None)
-                throw new InvalidOperationException($"Project setting '{setting.Key}' is read-only.");
+                throw new ToolInputException($"Project setting '{setting.Key}' is read-only.");
 
-            throw new InvalidOperationException(
+            throw new ToolInputException(
                 $"Project setting '{setting.Key}' does not support {operation}."
             );
         }

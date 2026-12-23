@@ -17,8 +17,8 @@ namespace Conduit
         internal ProjectSetting(
             string key,
             Func<string> read,
-            Action<string>? set,
-            Action<string>? add,
+            Func<string, string?>? set,
+            Func<string, string?>? add,
             Action? remove,
             bool clearsOnRemove)
         {
@@ -36,8 +36,10 @@ namespace Conduit
         internal string CompactKey { get; }
         internal string[] Tokens { get; }
         internal Func<string> Read { get; }
-        internal Action<string>? SetValue { get; }
-        internal Action<string>? AddValue { get; }
+        /// <summary>Writes a value and returns it in the format of <see cref="Read"/>, or null if that is unknown.</summary>
+        internal Func<string, string?>? SetValue { get; }
+        /// <inheritdoc cref="SetValue"/>
+        internal Func<string, string?>? AddValue { get; }
         internal Action? RemoveElement { get; }
         internal bool ClearsOnRemove { get; }
         internal ProjectSettingOperations Operations

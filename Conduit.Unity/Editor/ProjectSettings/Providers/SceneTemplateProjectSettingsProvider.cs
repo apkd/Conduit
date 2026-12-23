@@ -263,7 +263,7 @@ namespace Conduit
 
             static ConduitSimpleJson.JsonObjectValue ParseRecord(string json)
                 => ConduitSimpleJson.ParseValue(json) as ConduitSimpleJson.JsonObjectValue
-                   ?? throw new FormatException("A scene template collection element requires a JSON object.");
+                   ?? throw new ToolInputException("A scene template collection element requires a JSON object.");
 
             static void ApplyRecord(
                 object record,
@@ -278,7 +278,7 @@ namespace Conduit
                 {
                     string key = ProjectSettingKey.Canonicalize(pair.Key);
                     if (!available.TryGetValue(key, out var field))
-                        throw new FormatException($"Unknown scene template field '{pair.Key}'.");
+                        throw new ToolInputException($"Unknown scene template field '{pair.Key}'.");
                     field.SetValue(record, ParseJsonValue(pair.Value, field.FieldType));
                 }
             }
@@ -312,7 +312,7 @@ namespace Conduit
                                  == ProjectSettingKey.Canonicalize(typeField.Name)
                 );
                 if (pair.Key == null || ParseJsonValue(pair.Value, typeof(string)) is not string typeName)
-                    throw new FormatException("An appended dependency type requires a 'type' string field.");
+                    throw new ToolInputException("An appended dependency type requires a 'type' string field.");
 
                 var constructor = itemType.GetConstructor(new[] { typeof(string), typeof(string) })
                                   ?? throw new InvalidOperationException(

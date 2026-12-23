@@ -15,7 +15,7 @@ namespace Conduit
             var distinct = settings
                 .GroupBy(setting => setting.Key, StringComparer.Ordinal)
                 .Select(group => group.First())
-                .OrderBy(setting => setting.Key, StringComparer.Ordinal)
+                .OrderBy(setting => setting.Key, ProjectSettingKey.Comparer)
                 .ToList();
             return MatchDistinct(distinct, query);
         }
@@ -69,7 +69,7 @@ namespace Conduit
             string normalized = ProjectSettingKey.Canonicalize(query);
             var keys = candidates
                 .Distinct(StringComparer.Ordinal)
-                .OrderBy(key => key, StringComparer.Ordinal)
+                .OrderBy(key => key, ProjectSettingKey.Comparer)
                 .ToList();
             if (normalized.Length == 0)
                 return keys;

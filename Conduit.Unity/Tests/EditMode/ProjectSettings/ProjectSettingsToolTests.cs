@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using Conduit;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 public sealed class ProjectSettingsToolTests
@@ -23,6 +24,12 @@ public sealed class ProjectSettingsToolTests
 
     [TearDown]
     public void TearDown() => OperationPersistence.ClearActiveOperation();
+
+    [TestCase("BuildTargetGraphicsAPIs", "build_target_graphics_apis")]
+    [TestCase("GUIDsList", "guids_list")]
+    [TestCase("HTTPServer", "http_server")]
+    public void Canonicalize_KeepsAcronymsTogether(string name, string expected)
+        => Assert.That(ProjectSettingKey.Canonicalize(name), Is.EqualTo(expected));
 
     [TestCase("TestProjectSettings.EmptyValue")]
     [TestCase("test project settings empty value")]
@@ -86,7 +93,7 @@ public sealed class ProjectSettingsToolTests
     [Test]
     public void ReadOnlySettingRejectsSet()
     {
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<ToolInputException>(
             () => Execute(
                 "set",
                 "test_project_settings.read_only",
@@ -300,7 +307,6 @@ public sealed class ProjectSettingsToolTests
             UnityEditorInternal.InternalEditorUtility.RemoveTag(tag);
             SelectiveAssetSave.SaveProjectSettings();
             ConduitTestAssets.CleanupTemporaryRoot();
-            ProjectSettingsRegistry.Invalidate();
         }
     }
 
@@ -330,7 +336,6 @@ public sealed class ProjectSettingsToolTests
                     UnityEditor.AssetDatabase.SaveAssets();
                     break;
                 }
-            ProjectSettingsRegistry.Invalidate();
         }
     }
 
@@ -387,6 +392,115 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void IntegerSerializedEnumsUseTheirNames()
+    {
+        Assert.That(
+            Execute("get", "editor_settings.enter_play_mode_options"),
+            Is.EqualTo($"editor_settings.enter_play_mode_options = {EditorSettings.enterPlayModeOptions}")
+        );
+
+        var error = Assert.Throws<ToolInputException>(
+            () => Execute("set", "editor_settings.enter_play_mode_options", "DisableDomainReload | Nope")
+        );
+        Assert.That(error!.Message, Does.Contain(nameof(EnterPlayModeOptions.DisableSceneReload)));
+    }
+
+    [TestCase("build_settings.scenes.0", "{\"enabled\":false}")]
+    [TestCase("build_settings.scenes.0", "{\"path\":\"Assets/AlsoMissing.unity\",\"enabled\":false}")]
+    [TestCase("build_settings.scenes.0.path", "\"\"")]
+    public void InvalidBuildSceneLeavesTheEntryAlone(string key, string value)
+    {
+        var previous = EditorBuildSettings.scenes;
+        try
+        {
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene("Assets/Missing.unity", true) };
+            Assert.Throws<ToolInputException>(() => Execute("set", key, value));
+            var scene = EditorBuildSettings.scenes.Single();
+            Assert.That((scene.path, scene.enabled), Is.EqualTo(("Assets/Missing.unity", true)));
+        }
+        finally
+        {
+            EditorBuildSettings.scenes = previous;
+        }
+    }
+
+    [Test]
+    public void OnlyFlagsAcceptACombinationOfNames()
+    {
+        Assert.That(
+            ProjectSettingValueCodec.Parse("Default|Static", typeof(System.Reflection.BindingFlags)),
+            Is.EqualTo(System.Reflection.BindingFlags.Static)
+        );
+        Assert.That(ProjectSettingValueCodec.Parse("linear", typeof(ColorSpace)), Is.EqualTo(ColorSpace.Linear));
+        foreach (var invalid in new[] { "Gamma|Linear", "Gamma, Linear", "1000" })
+            Assert.Throws<ToolInputException>(() => ProjectSettingValueCodec.Parse(invalid, typeof(ColorSpace)));
+    }
+
+    [Test]
+    public void WriteThatUnityRejectsIsAnError()
+    {
+        var renamed = Assert.Throws<ToolInputException>(() => Execute("set", "tag_manager.layers.0", "Renamed"));
+        Assert.That(renamed!.Message, Does.Contain("still Default"));
+        Assert.Throws<ToolInputException>(() => Execute("remove_element", "tag_manager.layers.4"));
+        Assert.That(LayerMask.LayerToName(0), Is.EqualTo("Default"));
+        Assert.That(LayerMask.LayerToName(4), Is.EqualTo("Water"));
+    }
+
+    [Test]
+    public void FixedTimestepIsSetInSecondsAndReportsUnitysMinimum()
+    {
+        const string key = "time_settings.fixed_timestep";
+        var previous = Execute("get", key).Split(" = ")[1];
+        try
+        {
+            Assert.That(Execute("set", key, "0.01"), Does.Not.Contain("adjusted"));
+            Assert.That(Time.fixedDeltaTime, Is.EqualTo(0.01f).Within(1e-6f));
+            Assert.That(Execute("set", key, "0"), Does.Contain("adjusted"));
+            Assert.That(Time.fixedDeltaTime, Is.GreaterThan(0));
+        }
+        finally
+        {
+            Execute("set", key, previous);
+        }
+    }
+
+    [Test]
+    public void ScenesThatOthersAddedHaveKeysRightAway()
+    {
+        var previous = EditorBuildSettings.scenes;
+        try
+        {
+            EditorBuildSettings.scenes = Array.Empty<EditorBuildSettingsScene>();
+            Execute("get", "build_settings.scenes");
+            EditorBuildSettings.scenes = Enumerable.Range(0, 11).Select(index => new EditorBuildSettingsScene($"Assets/Missing{index}.unity", true)).ToArray();
+
+            Execute("set", "build_settings.scenes.10.enabled", "false");
+            Assert.That(EditorBuildSettings.scenes[10].enabled, Is.False);
+            var listed = Execute("get", "build_settings.scenes.enabled");
+            Assert.That(listed.IndexOf("scenes.2.", StringComparison.Ordinal), Is.LessThan(listed.IndexOf("scenes.10.", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            EditorBuildSettings.scenes = previous;
+        }
+    }
+
+    [Test]
+    public void PartialValueChangesOnlyTheNamedFields()
+    {
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            Execute(RegisterArray(target), "set", "serialized_array.tint", "{\"r\":1}");
+            Assert.That(target.tint, Is.EqualTo(new Color(1f, 0.5f, 0.75f, 1f)));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+    }
+
+    [Test]
     public void CollectionOperationsAddAndRemoveSerializedElements()
     {
         var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
@@ -408,7 +522,7 @@ public sealed class ProjectSettingsToolTests
             );
 
             OperationPersistence.ClearActiveOperation();
-            Assert.Throws<FormatException>(
+            Assert.Throws<ToolInputException>(
                 () => Execute(afterAdd, "set", "serialized_array.values.1")
             );
             Assert.That(

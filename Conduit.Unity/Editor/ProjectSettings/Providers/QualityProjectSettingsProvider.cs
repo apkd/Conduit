@@ -84,19 +84,19 @@ namespace Conduit
             string path,
             (List<string> Levels, List<string> Platforms) catalog)
         {
-            registry.Add(
+            registry.Register(
                 "quality_settings.current_level",
                 () => FormatLevel(SerializedProjectSettingsProvider.ReadFile(path, "m_CurrentQuality")),
-                value => SerializedProjectSettingsProvider.WriteFile(path, "m_CurrentQuality", ParseLevel(value))
+                value => FormatLevel(SerializedProjectSettingsProvider.WriteFile(path, "m_CurrentQuality", ParseLevel(value))!)
             );
 
             for (int index = 0, count = catalog.Platforms.Count; index < count; ++index)
             {
                 string propertyPath = $"m_PerPlatformDefaultQuality.Array.data[{index}].second";
-                registry.Add(
+                registry.Register(
                     $"quality_settings.platforms.{catalog.Platforms[index]}.default_level",
                     () => FormatLevel(SerializedProjectSettingsProvider.ReadFile(path, propertyPath)),
-                    value => SerializedProjectSettingsProvider.WriteFile(path, propertyPath, ParseLevel(value))
+                    value => FormatLevel(SerializedProjectSettingsProvider.WriteFile(path, propertyPath, ParseLevel(value))!)
                 );
             }
 
@@ -114,13 +114,13 @@ namespace Conduit
                 {
                     if (index >= 0 && index < catalog.Levels.Count)
                         return index.ToString(CultureInfo.InvariantCulture);
-                    throw new FormatException($"Quality level index {index} is outside 0..{catalog.Levels.Count - 1}.");
+                    throw new ToolInputException($"Quality level index {index} is outside 0..{catalog.Levels.Count - 1}.");
                 }
 
                 string canonical = ProjectSettingKey.Canonicalize(value);
                 index = catalog.Levels.FindIndex(level => level == canonical);
                 if (index < 0)
-                    throw new FormatException(
+                    throw new ToolInputException(
                         $"Unknown quality level '{value}'. Expected one of: {string.Join(", ", catalog.Levels)}."
                     );
                 return index.ToString(CultureInfo.InvariantCulture);

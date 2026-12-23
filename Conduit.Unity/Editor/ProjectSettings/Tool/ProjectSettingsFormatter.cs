@@ -81,7 +81,7 @@ namespace Conduit
         {
             var keys = matchingKeys
                 .Distinct(StringComparer.Ordinal)
-                .OrderBy(key => key, StringComparer.Ordinal)
+                .OrderBy(key => key, ProjectSettingKey.Comparer)
                 .ToList();
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             builder
