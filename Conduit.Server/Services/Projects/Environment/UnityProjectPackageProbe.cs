@@ -18,6 +18,27 @@ static class UnityProjectPackageProbe
                || PackageFileContainsConduitDependency(Path.Combine(platformProjectPath, "Packages", "packages-lock.json"));
     }
 
+    /// <summary>Explains why Unity's Package Manager could not read the manifest at all.</summary>
+    internal static string? ReadManifestError(string projectPath)
+    {
+        var path = Path.Combine(ProjectPathNormalizer.ToPlatformPath(projectPath), "Packages", "manifest.json");
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var document = JsonDocument.Parse(stream);
+            return null;
+        }
+        catch (JsonException exception)
+        {
+            return $"Packages/manifest.json is not valid JSON (line {exception.LineNumber + 1}, position {exception.BytePositionInLine + 1}). "
+                   + "Fix it, then call unity.restart.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     static bool PackageFileContainsConduitDependency(string path)
     {
         if (!File.Exists(path))

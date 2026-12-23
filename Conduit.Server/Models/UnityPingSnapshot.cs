@@ -41,4 +41,7 @@ sealed class UnityPingSnapshot
     public string[] Scenes { get; set; } = [];
 
     public string[] DirtyScenes { get; set; } = [];
+
+    /// <summary>Listed only when the status request asks for it.</summary>
+    public string[] UnsavedAssets { get; set; } = [];
 }

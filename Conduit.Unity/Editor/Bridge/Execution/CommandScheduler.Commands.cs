@@ -16,7 +16,7 @@ namespace Conduit
                 if (command.command_type == BridgeCommandTypes.Restart)
                     result = isClientConnected(clientId) ? RestartTool.RequestExit() : BridgeCommandResult.RequestCancelled();
                 else
-                    result = BridgeCommandResult.Success(StatusTool.Status());
+                    result = BridgeCommandResult.Success(StatusTool.Status(Array.IndexOf(command.args, BridgeContract.UnsavedAssetsArgument) >= 0));
             }
             catch (Exception exception)
             {

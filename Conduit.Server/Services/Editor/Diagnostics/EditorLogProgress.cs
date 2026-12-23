@@ -9,9 +9,11 @@ sealed class EditorLogProgress
     readonly TimeProvider clock;
     internal static readonly TimeSpan QuietPeriod = TimeSpan.FromMinutes(3);
     static readonly TimeSpan minute = TimeSpan.FromMinutes(1);
+    const long startupLogLength = 256 * 1024;
     readonly Queue<(DateTimeOffset When, long Lines)> samples = new();
     readonly Lock gate = new();
     DateTimeOffset lastActivity;
+    long start;
     long offset;
     bool readable;
 
@@ -22,8 +24,9 @@ sealed class EditorLogProgress
         var snapshot = UnityEditorLogProbe.GetEditorLogSnapshot(path);
         readable = snapshot.LastWriteUtc.HasValue;
         offset = snapshot.Length;
-        lastActivity = editorStarted is { } start
-            ? (snapshot.LastWriteUtc > start ? snapshot.LastWriteUtc.Value : start) : clock.GetUtcNow();
+        start = editorStarted.HasValue ? 0 : offset; // the log of a known Editor belongs to it alone
+        lastActivity = editorStarted is { } launch
+            ? (snapshot.LastWriteUtc > launch ? snapshot.LastWriteUtc.Value : launch) : clock.GetUtcNow();
     }
 
     internal bool IsQuiet
@@ -46,7 +49,7 @@ sealed class EditorLogProgress
                 readable = true;
                 long end = stream.Length;
                 if (end < offset)
-                    offset = 0;
+                    start = offset = 0;
                 if (offset == end)
                     return;
                 stream.Position = offset;
@@ -94,9 +97,72 @@ sealed class EditorLogProgress
             samples.Dequeue();
     }
 
-    internal static string Report(string project, string diagnostic, string? logPath, bool includeTail = true)
+    /// <summary>Reads the package error that stops Unity at startup, before it loads any code.</summary>
+    internal string? ReadPackageError()
     {
-        var report = $"Project: {project}\nDiagnostic: {diagnostic}";
+        const int startupContinued = 40;
+        lock (gate)
+            return ReadBlock(Path, start, startupLogLength, startupContinued,
+                    static line => line.Contains("An error occurred while resolving packages", StringComparison.Ordinal))
+                ?.Split('\n') is { Length: < startupContinued } lines ? string.Join('\n', lines.Take(8)) : null;
+    }
+
+    /// <summary>Reads the first crash report logged since sampling began.</summary>
+    internal string? ReadCrash()
+    {
+        lock (gate)
+            return ReadBlock(Path, start, long.MaxValue, 11, IsCrash);
+    }
+
+    /// <summary>Whether Unity got past the Safe Mode prompt, which it shows for compile errors during startup.</summary>
+    internal bool FinishedLoading()
+    {
+        lock (gate)
+            return ReadBlock(Path, start, long.MaxValue, 1,
+                static line => line.StartsWith("[Project] Loading completed", StringComparison.Ordinal)) != null;
+    }
+
+    /// <summary>Reads the first crash report near the end of the log.</summary>
+    internal static string? ReadRecentCrash(string? path) =>
+        UnityEditorLogProbe.GetEditorLogSnapshot(path) is { Length: > 0 } log
+            ? ReadBlock(path!, Math.Max(0, log.Length - (1 << 20)), long.MaxValue, 11, IsCrash) : null;
+
+    static bool IsCrash(string line)
+        => line.Contains("Caught fatal signal", StringComparison.Ordinal)
+           || line.Contains("Crash!!!", StringComparison.Ordinal)
+           || line.Contains("Unhandled exception", StringComparison.OrdinalIgnoreCase)
+           // libc assertions abort the process. Unity's own "Assertion failed on expression" does not.
+           || line.Contains("Assertion `", StringComparison.Ordinal)
+           || line.Contains("Assertion '", StringComparison.Ordinal);
+
+    static string? ReadBlock(string path, long start, long length, int lineCount, Func<string, bool> isFirstLine)
+    {
+        try
+        {
+            using var stream = Open(path);
+            stream.Position = start;
+            using var reader = new StreamReader(stream);
+            var lines = Lines().SkipWhile(line => !isFirstLine(line)).Take(lineCount);
+            return string.Join('\n', lines).TrimEnd() is { Length: > 0 } block ? block : null;
+
+            IEnumerable<string> Lines()
+            {
+                while (stream.Position - start < length && reader.ReadLine() is { } line)
+                    yield return ConduitText.RemoveControlCharacters(line);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static string Report(string project, string diagnostic, string? logPath, bool includeTail = true)
+        => AppendLog($"Project: {project}\nDiagnostic: {diagnostic}", logPath, includeTail);
+
+    /// <summary>Reports a restart that made progress, which starts with the project.</summary>
+    internal static string Report(StringBuilder progress, string diagnostic, string? logPath)
+        => AppendLog($"{progress.ToTrimmedString()}\nDiagnostic: {diagnostic}", logPath, includeTail: true);
+
+    static string AppendLog(string report, string? logPath, bool includeTail)
+    {
         if (string.IsNullOrEmpty(logPath))
             return report;
         report += $"\nEditor log: {logPath}";
@@ -109,7 +175,7 @@ sealed class EditorLogProgress
             stream.Seek(-size, SeekOrigin.End);
             Span<byte> tail = stackalloc byte[size];
             var read = stream.ReadAtLeast(tail, size, throwOnEndOfStream: false);
-            var lines = Encoding.UTF8.GetString(tail[..read]).TrimEnd().Split('\n');
+            var lines = ConduitText.RemoveControlCharacters(Encoding.UTF8.GetString(tail[..read])).TrimEnd().Split('\n');
             if (lines[^1].Length > 0)
                 report += "\n" + string.Join('\n', lines.TakeLast(8));
         }

@@ -72,6 +72,7 @@ public sealed class UnityEditorCrashTests
             using (var owner = ProjectRestartLock.TryAcquire(project.FullName)!)
             {
                 wait = controller.RestartAsync(project.FullName, false, null, null, ct);
+                File.WriteAllText(UnityEditorLogProbe.GetRestartLogPath(project.FullName), "Starting\nCaught fatal signal - signo:6\n#0 abort\n");
                 owner.BeginLaunch(launch, null);
                 await Assert.That(CommandLine(orphan)).Contains(project.FullName);
                 await Assert.That(UnityProjectEnvironmentProbe.Inspect(project.FullName).HasEditorClaim).IsTrue();
@@ -79,7 +80,9 @@ public sealed class UnityEditorCrashTests
             clock.Advance(UnityToolTimeouts.RestartStartupPollInterval);
             var result = await wait.WaitAsync(ct);
             await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
-            await Assert.That(result.Diagnostic).IsNotEqualTo(UnityEditorProcessController.RestartedProcessExitedDiagnostic);
+            await Assert.That(result.Diagnostic!).DoesNotContain(UnityEditorProcessController.RestartedProcessExitedDiagnostic);
+            await Assert.That(result.Diagnostic!).Contains("Another restart is already in progress.");
+            await Assert.That(result.Diagnostic!).Contains("signo:6\n#0 abort");
             await Assert.That(await output.ReadLineAsync(ct)).IsNull();
             await Assert.That(UnityProjectEnvironmentProbe.Inspect(project.FullName).HasEditorClaim).IsFalse();
         }

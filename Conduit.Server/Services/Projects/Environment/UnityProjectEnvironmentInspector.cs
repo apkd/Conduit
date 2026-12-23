@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Conduit;
 
@@ -54,8 +55,10 @@ public sealed class UnityProjectEnvironmentInspector
     internal string FormatPingReport(UnityPingSnapshot pingSnapshot, string? fallbackEditorLogPath = null) =>
         UnityProjectStatusFormatter.FormatPingReport(pingSnapshot, fallbackEditorLogPath);
 
-    internal string? ResolveUnityEditorPath(UnityProjectEnvironmentSnapshot snapshot, Process? process) =>
-        UnityEditorPathResolver.ResolveUnityEditorPath(snapshot, process);
+    internal bool TryResolveUnityEditorPath(
+        UnityProjectEnvironmentSnapshot snapshot, Process? process,
+        [NotNullWhen(true)] out string? path, [NotNullWhen(false)] out string? diagnostic) =>
+        UnityEditorPathResolver.TryResolve(snapshot, process, out path, out diagnostic);
 
     internal string GetRestartLogPath(string projectPath) =>
         UnityEditorLogProbe.GetRestartLogPath(projectPath);

@@ -10,6 +10,9 @@ namespace Conduit
         /// <summary>Ends a diagnostic that the server completes with the errors in the Editor log.</summary>
         public const string CompileErrorEnding = "project has compilation errors.";
 
+        /// <summary>Asks `status` to list edited assets, which needs a scan of every loaded object.</summary>
+        public const string UnsavedAssetsArgument = "unsaved_assets";
+
         public static string FormatProtocolMismatch(int serverVersion, int unityVersion)
             => serverVersion < unityVersion
                 ? $"Conduit server protocol {serverVersion} is older than Unity Editor bridge protocol {unityVersion}."

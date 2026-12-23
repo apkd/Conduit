@@ -270,24 +270,38 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
-    public async Task PreserveSceneBackupsCopiesRenamesAndDeletesOriginalFiles()
+    public async Task SceneRecoveryReopensTheUsersScenesAndCopiesOnlyUnsavedBackups()
     {
         var projectPath = CreateTempProject();
         try
         {
             var backupDirectoryPath = Path.Combine(projectPath, "Temp", "__Backupscenes");
             Directory.CreateDirectory(backupDirectoryPath);
-            var backupFilePath = Path.Combine(backupDirectoryPath, "SampleScene.backup");
-            File.WriteAllText(backupFilePath, "scene-backup");
+            Directory.CreateDirectory(Path.Combine(projectPath, "Library", "Conduit"));
+            Directory.CreateDirectory(Path.Combine(projectPath, "Assets"));
+            var setupPath = Path.Combine(projectPath, "Library", "LastSceneManagerSetup.txt");
+            File.WriteAllText(setupPath, "sceneSetups:\n- path: Assets/Fixture.unity\n");
+            File.WriteAllText(Path.Combine(projectPath, "Assets", "Clean.unity"), "");
+            File.WriteAllText(Path.Combine(projectPath, "Assets", "It's dirty.unity"), "");
+            File.WriteAllText(OpenSceneRecord.GetPath(projectPath), """
+                {"scenes":[
+                {"path":"Assets/Clean.unity","is_loaded":true,"is_active":false,"is_sub_scene":false,"is_dirty":false},
+                {"path":"Assets/Unloaded.unity","is_loaded":false,"is_active":false,"is_sub_scene":false,"is_dirty":false},
+                {"path":"Assets/It's dirty.unity","is_loaded":true,"is_active":true,"is_sub_scene":false,"is_dirty":true}]}
+                """);
+            File.WriteAllText(Path.Combine(backupDirectoryPath, "0.backup"), "clean");
+            File.WriteAllText(Path.Combine(backupDirectoryPath, "1.backup"), "unsaved");
 
-            var copiedPaths = UnityEditorProcessController.PreserveSceneBackups(projectPath);
+            var report = new System.Text.StringBuilder();
+            EditorSceneRecovery.Run(projectPath, report);
 
-            var recoveryFilePath = Path.Combine(projectPath, "Assets", "_Recovery", "SampleScene.unity");
-            var copiedPath = await Assert.That(copiedPaths).HasSingleItem();
-            await Assert.That(copiedPath).IsEqualTo(recoveryFilePath);
-            await Assert.That(File.Exists(recoveryFilePath)).IsTrue();
-            await Assert.That(File.ReadAllText(recoveryFilePath)).IsEqualTo("scene-backup");
-            await Assert.That(File.Exists(backupFilePath)).IsFalse();
+            var setup = File.ReadAllText(setupPath);
+            await Assert.That(setup).Contains("- path: 'Assets/It''s dirty.unity'\n  isLoaded: 1\n  isActive: 1\n");
+            await Assert.That(setup).Contains("Assets/Clean.unity");
+            await Assert.That(setup).DoesNotContain("Fixture").And.DoesNotContain("Unloaded");
+            var copy = await Assert.That(Directory.GetFiles(Path.Combine(projectPath, "Assets", "_Recovery"))).HasSingleItem();
+            await Assert.That(File.ReadAllText(copy!)).IsEqualTo("unsaved");
+            await Assert.That(report.ToString()).Contains("Assets/It's dirty.unity in Assets/_Recovery/" + Path.GetFileName(copy));
             await Assert.That(Directory.Exists(backupDirectoryPath)).IsFalse();
         }
         finally
@@ -297,7 +311,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
-    public async Task PreserveSceneBackupsAvoidsRecoveryNameCollisions()
+    public async Task SceneRecoveryKeepsEveryBackupItCannotIdentify()
     {
         var projectPath = CreateTempProject();
         try
@@ -305,25 +319,13 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             var backupDirectoryPath = Path.Combine(projectPath, "Temp", "__Backupscenes");
             var recoveryDirectoryPath = Path.Combine(projectPath, "Assets", "_Recovery");
             Directory.CreateDirectory(backupDirectoryPath);
-            Directory.CreateDirectory(recoveryDirectoryPath);
-            File.WriteAllText(Path.Combine(recoveryDirectoryPath, "SampleScene.unity"), "existing-scene");
-            File.WriteAllText(Path.Combine(backupDirectoryPath, "SampleScene.backup"), "first-backup");
-            File.WriteAllText(Path.Combine(backupDirectoryPath, "SampleScene.unity.backup"), "second-backup");
+            File.WriteAllText(Path.Combine(backupDirectoryPath, "0.backup"), "first-backup");
+            File.WriteAllText(Path.Combine(backupDirectoryPath, "1.backup"), "second-backup");
 
-            var copiedPaths = UnityEditorProcessController.PreserveSceneBackups(projectPath);
+            EditorSceneRecovery.Run(projectPath, new());
 
-            await Assert.That(copiedPaths.Length).IsEqualTo(2);
-            foreach (var path in copiedPaths)
-            {
-                await Assert.That(path).StartsWith(recoveryDirectoryPath).WithComparison(StringComparison.OrdinalIgnoreCase);
-                await Assert.That(path).EndsWith(".unity").WithComparison(StringComparison.OrdinalIgnoreCase);
-                await Assert.That(path).IsNotEqualTo(Path.Combine(recoveryDirectoryPath, "SampleScene.unity"));
-                await Assert.That(File.Exists(path)).IsTrue();
-            }
-
-            await Assert.That(File.ReadAllText(Path.Combine(recoveryDirectoryPath, "SampleScene.unity"))).IsEqualTo("existing-scene");
             await Assert.That(
-                    copiedPaths
+                    Directory.GetFiles(recoveryDirectoryPath, "*.unity")
                         .Select(File.ReadAllText)
                         .OrderBy(static value => value, StringComparer.Ordinal)
                         .ToArray()
@@ -358,14 +360,15 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
-    [Arguments(true, true, false)]
-    [Arguments(false, true, false)]
-    [Arguments(true, false, false)]
-    [Arguments(false, false, false)]
-    [Arguments(true, true, true)]
+    [Arguments(true, true, false, false)]
+    [Arguments(false, true, false, false)]
+    [Arguments(true, false, false, false)]
+    [Arguments(false, false, false, false)]
+    [Arguments(true, true, true, false)]
+    [Arguments(true, false, false, true)]
     [Timeout(60_000)]
     public async Task ReleasedLockRequiresConfirmationOfAnUnchangedStalledReplacement(
-        bool recordedByObserver, bool stalled, bool resumed, CancellationToken ct)
+        bool recordedByObserver, bool stalled, bool resumed, bool finishedLoading, CancellationToken ct)
     {
         var project = CreateRestartProject();
         Process? editor = null;
@@ -417,8 +420,20 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             var replaced = stalled && !resumed;
             await Assert.That(editor.HasExited).IsEqualTo(replaced);
             await Assert.That(result.Outcome).IsEqualTo(replaced ? ToolOutcome.NotConnected : ToolOutcome.CompileError);
-            if (replaced)
-                await Assert.That(result.Diagnostic!).Contains("duplicate");
+            if (finishedLoading)
+            {
+                // the user continued without Safe Mode, and may have unsaved work by now
+                File.WriteAllText(logPath, log + "[Project] Loading completed in 9.9 seconds\n");
+                result = await Call();
+                await Assert.That(editor.HasExited).IsFalse();
+                await Assert.That(result.Diagnostic!).Contains("unity.restart");
+                return;
+            }
+            // the reply about compile errors announced that the next call closes the Editor
+            if (!replaced)
+                result = await Call();
+            await Assert.That(editor.HasExited).IsTrue();
+            await Assert.That(result.Diagnostic!).Contains("duplicate");
             await Assert.That(File.ReadAllText(logPath)).IsEqualTo(log);
 
             Task<ToolExecutionResult> Call() => confirmations.RunAsync(key, ct,
@@ -500,6 +515,62 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             File.Delete(path);
             log.Sample();
             await Assert.That(log.Describe()).Contains("unavailable");
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Test]
+    public async Task CrashExcerptSkipsOlderAndNonFatalLines()
+    {
+        await CheckLogAsync(async (path, log) =>
+        {
+            File.AppendAllText(path, "Assertion failed on expression: 'x'\nnative.c:12: Close: Assertion `fd < max' failed.\n\0\0Caught fatal signal - signo:6\n");
+            File.AppendAllLines(path, Enumerable.Range(0, 100).Select(x => $"#{x} frame"));
+
+            var crash = log.ReadCrash()!.Split('\n');
+            await Assert.That(crash[0]).Contains("fd < max");
+            await Assert.That(crash[1]).IsEqualTo("Caught fatal signal - signo:6");
+            await Assert.That(crash.Length).IsLessThan(20);
+
+            File.WriteAllText(path, "Exiting\n");
+            log.Sample();
+            await Assert.That(log.ReadCrash()).IsNull();
+        });
+    }
+
+    [Test]
+    public async Task PackageErrorCountsOnlyIfStartupStoppedThere()
+    {
+        await CheckLogAsync(async (path, log) =>
+        {
+            await Assert.That(log.ReadPackageError()).IsNull();
+            File.AppendAllText(path, "[Package Manager] Done\nAn error occurred while resolving packages:\n  Project has invalid dependencies:\n    com.example: not found\n");
+            await Assert.That(log.ReadPackageError()!).EndsWith("com.example: not found");
+
+            File.AppendAllLines(path, Enumerable.Range(0, 100).Select(x => $"Importing {x}"));
+            await Assert.That(log.ReadPackageError()).IsNull();
+        });
+    }
+
+    [Test]
+    public async Task StartupIsFinishedOnceTheProjectLoaded()
+    {
+        await CheckLogAsync(async (path, log) =>
+        {
+            File.AppendAllText(path, "Assets/A.cs(1,1): error CS0103: x\n");
+            await Assert.That(log.FinishedLoading()).IsFalse();
+            File.AppendAllText(path, "[Project] Loading completed in 31.8 seconds\n");
+            await Assert.That(log.FinishedLoading()).IsTrue();
+        });
+    }
+
+    static async Task CheckLogAsync(Func<string, EditorLogProgress, Task> check)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "Caught fatal signal - signo:11\n");
+            await check(path, new(path, new FakeTimeProvider(DateTimeOffset.UtcNow)));
         }
         finally { File.Delete(path); }
     }

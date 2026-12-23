@@ -105,6 +105,7 @@ public sealed partial class UnityBridgeClientTests
         public Func<JsonNode, BridgeCommandResult?>? ReplyAfterAck { get; set; }
         public Func<JsonNode, IEnumerable<BridgeMessage>>? ProgressAfterAck { get; set; }
         public Action<JsonObject>? RefreshHello { get; set; }
+        public string EditorLogPath { get; set; } = "";
         public bool WithholdFirstResult { get; set; }
         public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
 
@@ -231,6 +232,7 @@ public sealed partial class UnityBridgeClientTests
                         ["display_name"] = Path.GetFileName(projectPath),
                         ["unity_version"] = "6000.3.10f1",
                         ["editor_process_id"] = editorProcessId,
+                        ["editor_log_path"] = EditorLogPath,
                         ["endpoint_kind"] = endpointKind,
                         ["session_instance_id"] = changeSessionOnReconnect
                             ? "fake-bridge-" + connectionNumber

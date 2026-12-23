@@ -25,6 +25,22 @@ public sealed partial class UnityProjectEnvironmentProbeTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResolveUnityEditorPathFollowsTheProjectVersion(bool installed)
+    {
+        const string running = "/data/Editors/6000.4.5f1/Editor/Unity";
+        const string required = "/data/Editors/6000.3.2f1/Editor/Unity";
+
+        var resolved = UnityEditorPathResolver.ResolveUnityEditorPath(
+            "6000.3.2f1", running, null, null, userHome: "", programFiles: "", isWindows: false, isLinux: true,
+            fileExists: path => path == running || installed && path == required
+        );
+
+        await Assert.That(resolved).IsEqualTo(installed ? required : null);
+    }
+
+    [Test]
     public async Task FindMatchingProjectProcessRecognizesCreateProjectEditorAndIgnoresImportWorker()
     {
         const string projectPath = @"C:\Users\runneradmin\AppData\Local\Temp\conduit-project";

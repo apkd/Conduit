@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Conduit;
 
-readonly record struct RestartTarget(UnityEditorProcessRuntimeInfo Editor, EditorLogSnapshot? StalledLog = null);
+readonly record struct RestartTarget(UnityEditorProcessRuntimeInfo Editor, EditorLogSnapshot? StalledLog = null, bool Unresponsive = false);
 readonly record struct RestartCaller(string? ThreadId, string? SessionId);
 
 sealed class RestartPrompt(RestartTarget target)

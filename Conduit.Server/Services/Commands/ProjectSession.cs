@@ -28,6 +28,15 @@ sealed class ProjectSession
 
     public string ProjectPath { get; }
 
+    internal string[] ActiveCommandTypes
+    {
+        get
+        {
+            lock (gate)
+                return activeCommands.Values.Select(command => command.CommandType).Distinct().ToArray();
+        }
+    }
+
     public string DisplayName { get; private set; }
 
     public string UnityVersion { get; private set; }

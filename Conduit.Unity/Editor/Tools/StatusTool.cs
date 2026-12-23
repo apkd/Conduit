@@ -1,16 +1,32 @@
 #nullable enable
 
 using System;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace Conduit
 {
     static class StatusTool
     {
-        internal static string Status() => JsonUtility.ToJson(CreateSnapshot());
+        internal static string Status(bool listUnsavedAssets = false)
+        {
+            var snapshot = CreateSnapshot();
+            if (listUnsavedAssets)
+                // importers leave their own output dirty, and Unity never writes it back
+                snapshot.unsaved_assets = Resources.FindObjectsOfTypeAll<Object>()
+                    .Where(target => EditorUtility.IsDirty(target)
+                                     && (AssetDatabase.IsNativeAsset(target) || PrefabUtility.IsPartOfPrefabAsset(target)))
+                    .Select(AssetDatabase.GetAssetPath)
+                    .Where(path => path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal))
+                    .Distinct()
+                    .OrderBy(path => path, StringComparer.Ordinal)
+                    .ToArray();
+            return JsonUtility.ToJson(snapshot);
+        }
 
         static PingSnapshot CreateSnapshot()
         {
@@ -105,6 +121,7 @@ namespace Conduit
             public string? recording_status_line;
             public string[] scenes = Array.Empty<string>();
             public string[] dirty_scenes = Array.Empty<string>();
+            public string[] unsaved_assets = Array.Empty<string>();
         }
     }
 }

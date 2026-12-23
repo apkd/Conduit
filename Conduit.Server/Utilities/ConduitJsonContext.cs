@@ -21,6 +21,7 @@ namespace Conduit;
 [JsonSerializable(typeof(BridgeAssemblyReferenceManifest))]
 [JsonSerializable(typeof(BridgeAssemblyReference))]
 [JsonSerializable(typeof(UnityPingSnapshot))]
+[JsonSerializable(typeof(OpenSceneRecord))]
 [JsonSerializable(typeof(RecentProjectDocument))]
 [JsonSerializable(typeof(RecentProjectRecord))]
 [JsonSerializable(typeof(ToolExecutionResult))]

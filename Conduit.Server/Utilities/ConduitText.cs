@@ -18,6 +18,12 @@ static class ConduitText
     }
 
     /// <summary>Formats a duration using at most two human-readable units.</summary>
+    /// <summary>Removes null bytes, colors and other characters that only waste space in a log excerpt.</summary>
+    internal static string RemoveControlCharacters(string text) =>
+        text.Any(IsUnwanted) ? string.Concat(text.Where(character => !IsUnwanted(character))) : text;
+
+    static bool IsUnwanted(char character) => char.IsControl(character) && character is not ('\n' or '\t');
+
     internal static string FormatDuration(TimeSpan duration)
     {
         if (duration < TimeSpan.Zero)

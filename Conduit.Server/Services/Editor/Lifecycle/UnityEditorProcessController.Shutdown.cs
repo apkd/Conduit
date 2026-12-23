@@ -5,13 +5,13 @@ namespace Conduit;
 
 public sealed partial class UnityEditorProcessController
 {
-    async Task<(BridgeProjectHandshake? Session, ToolExecutionResult? Dirty)> CheckRestartStateAsync(
+    async Task<(BridgeProjectHandshake? Session, UnityPingSnapshot? Status, ToolExecutionResult? Dirty)> CheckRestartStateAsync(
         string projectPath, int? processIdHint, CancellationToken ct)
     {
         var pingExecution = await bridgeClient.ExecuteCommandAsync(
             projectPath,
             BridgeIdentifiers.CreateRequestId(),
-            new() { CommandType = BridgeCommandTypes.Status },
+            new() { CommandType = BridgeCommandTypes.Status, Args = [BridgeContract.UnsavedAssetsArgument] },
             UnityToolTimeouts.StatusCommand,
             processIdHint,
             ct
@@ -20,9 +20,9 @@ public sealed partial class UnityEditorProcessController
         if (pingExecution.Result?.Outcome != ToolOutcome.Success
             || string.IsNullOrWhiteSpace(pingExecution.Result.ReturnValue)
             || !UnityPingSnapshotParser.TryParse(pingExecution.Result.ReturnValue, out var pingSnapshot))
-            return (null, null);
+            return (null, null, null);
         if (pingSnapshot.DirtyScenes.Length == 0)
-            return (pingExecution.Handshake, null);
+            return (pingExecution.Handshake, pingSnapshot, null);
 
         var builder = new StringBuilder();
         builder.AppendLine("Cannot run 'restart' while scenes have unsaved changes.");
@@ -35,7 +35,61 @@ public sealed partial class UnityEditorProcessController
         builder.Append("' to save them or '");
         builder.Append(BridgeCommandTypes.DiscardScenes);
         builder.Append("' to discard them.");
-        return (pingExecution.Handshake, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()));
+        return (pingExecution.Handshake, pingSnapshot, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()));
+    }
+
+    static ToolExecutionResult ResponsivePrompt(UnityEditorProcessRuntimeInfo editor, UnityPingSnapshot? status)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine($"The Unity Editor is responsive (pid={editor.ProcessId}). For code changes, use unity.refresh_asset_database.");
+        if (status != null)
+        {
+            List<string> work = [];
+            if (status.ActiveCommandType is { Length: > 0 } command)
+                work.Add($"'{command}'");
+            else if (status.IsTestRunnerActive)
+                work.Add($"{status.ActiveTestMode} tests".Trim());
+            if (status.EditorMode == "play mode")
+                work.Add("Play Mode");
+            if (status.IsCompiling)
+                work.Add("script compilation");
+            if (status.IsUpdating)
+                work.Add("an asset import");
+            if (status.RecordingStatusLine is { Length: > 0 })
+                work.Add("a recording");
+            if (work.Count > 0)
+                builder.AppendLine($"A restart would interrupt {string.Join(", ", work)}.");
+            if (status.UnsavedAssets.Length > 0)
+            {
+                builder.AppendLine("Unity would save these edited assets when it quits:");
+                foreach (var asset in status.UnsavedAssets)
+                    builder.AppendLine("- " + asset);
+            }
+        }
+        return new()
+        {
+            Outcome = ToolOutcome.Success,
+            ReturnValue = builder.Append(RepeatInstruction).ToString(),
+            RestartPrompt = new(new(editor)),
+        };
+    }
+
+    ToolExecutionResult UnresponsivePrompt(string projectPath, UnityEditorProcessRuntimeInfo editor, string logPath)
+    {
+        var commands = projectRegistry.GetOrAddProject(projectPath).ActiveCommandTypes;
+        var waiting = commands.Length == 0 ? "" : $" Conduit is waiting for {string.Join(", ", commands.Select(type => $"'{type}'"))}.";
+        return new()
+        {
+            Outcome = ToolOutcome.NotConnected,
+            Diagnostic = EditorLogProgress.Report(
+                projectPath,
+                $"The Unity Editor is running (pid={editor.ProcessId}) but did not answer within {UnityToolTimeouts.StatusCommand.TotalSeconds:0} seconds."
+                + $" It may be importing, building or running a snippet.{waiting}"
+                + $" A restart would kill it. Conduit could not check for unsaved scenes, prefabs or assets, which would be lost. {RepeatInstruction}",
+                logPath
+            ),
+            RestartPrompt = new(new(editor, Unresponsive: true)),
+        };
     }
 
     async Task<ToolExecutionResult?> TryTerminateExistingEditorAsync(
@@ -97,7 +151,9 @@ public sealed partial class UnityEditorProcessController
             || environmentInspector.TryReadProcessRuntime(process.Id) != editor
             || checkedSession != null && bridgeClient.TryGetLiveHandshake(projectPath, out var live)
                 && live?.SessionInstanceId != checkedSession.SessionInstanceId)
-            return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during shutdown. Conduit did not force a restart.");
+            // the Editor can also finish quitting just after the wait
+            return await WaitForExitAsync(process, TimeSpan.FromSeconds(2), ct) ? null
+                : ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during shutdown. Conduit did not force a restart.");
 
         ct.ThrowIfCancellationRequested();
         builder.AppendLine("Force stopping the Unity Editor.");

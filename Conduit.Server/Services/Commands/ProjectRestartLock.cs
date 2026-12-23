@@ -7,7 +7,8 @@ sealed class ProjectRestartLock(FileStream stream) : IDisposable
 {
     // the launcher can be a short-lived shell, not the Editor. only the launch
     // tag survives successful startup, so a later server can drain crash forks.
-    readonly record struct State(Guid LaunchId, bool Starting, UnityEditorProcessRuntimeInfo? Process);
+    readonly record struct State(
+        Guid LaunchId, bool Starting, UnityEditorProcessRuntimeInfo? Process, bool OwnsLibraryMarker = false, bool ReplacementAnnounced = false);
 
     State state = Read(stream);
 
@@ -15,6 +16,16 @@ sealed class ProjectRestartLock(FileStream stream) : IDisposable
     internal UnityEditorProcessRuntimeInfo? Launcher => state.Starting ? state.Process : null;
     internal UnityEditorProcessRuntimeInfo? PendingEditor => state.Starting ? null : state.Process;
     internal bool HasPendingStartup => state.Starting || state.Process != null;
+
+    /// <summary>True if a reply told the caller that the next restart closes the pending Editor, which cannot finish starting.</summary>
+    internal bool ReplacementAnnounced => state.ReplacementAnnounced;
+
+    /// <summary>True if the file that Unity keeps while it creates a Library folder can only come from the last launch.</summary>
+    internal bool OwnsLibraryMarker
+    {
+        get => state.OwnsLibraryMarker;
+        set => Write(state with { OwnsLibraryMarker = value });
+    }
 
     internal static ProjectRestartLock? TryAcquire(string projectPath)
     {
@@ -41,12 +52,14 @@ sealed class ProjectRestartLock(FileStream stream) : IDisposable
     static bool IsSharingViolation(IOException ex) => (ex.HResult & 0xffff) is 11 or 32;
 
     internal void BeginLaunch(Guid id, UnityEditorProcessRuntimeInfo? launcher) =>
-        Write(new(id, true, launcher));
+        Write(state with { LaunchId = id, Starting = true, Process = launcher, ReplacementAnnounced = false });
 
     internal void Remember(UnityEditorProcessRuntimeInfo editor) =>
-        Write(new(LaunchId, false, editor));
+        Write(state with { Starting = false, Process = editor, ReplacementAnnounced = ReplacementAnnounced && PendingEditor == editor });
 
-    internal void Clear() => Write(new(LaunchId, false, null));
+    internal void AnnounceReplacement() => Write(state with { ReplacementAnnounced = true });
+
+    internal void Clear() => Write(state with { Starting = false, Process = null, ReplacementAnnounced = false });
 
     static State Read(FileStream stream)
     {

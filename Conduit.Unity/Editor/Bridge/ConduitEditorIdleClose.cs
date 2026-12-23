@@ -113,6 +113,7 @@ namespace Conduit
 
             nextCheck = now + 1d;
             EditorThrottle.Update(state, now, inputSubscription != null);
+            OpenSceneRecorder.Update();
             if (ShouldClose(now))
                 TryClose();
         }
@@ -161,6 +162,7 @@ namespace Conduit
                     if (!ShouldClose(EditorApplication.timeSinceStartup))
                         return;
 
+                    OpenSceneRecorder.Update(); // saving gives untitled scenes a path
                     BridgeIdleCloseMarker.Write(projectPath);
                     ConduitDiagnostics.Info("Closing Unity after a long idle period. Changes have been saved.");
                     EditorApplication.Exit(0);
@@ -193,8 +195,13 @@ namespace Conduit
             EditorThrottle.Invalidate();
         }
 
-        // unity reloads the General preferences on both sides of play mode
-        static void OnPlayModeStateChanged(PlayModeStateChange change) => EditorThrottle.Invalidate();
+        static void OnPlayModeStateChanged(PlayModeStateChange change)
+        {
+            // unity reloads the General preferences on both sides of play mode
+            EditorThrottle.Invalidate();
+            if (change == PlayModeStateChange.ExitingEditMode)
+                OpenSceneRecorder.Update();
+        }
 
         static void Dispose()
         {

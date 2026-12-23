@@ -4,10 +4,14 @@ namespace Conduit;
 
 public sealed partial class UnityEditorProcessController
 {
+    /// <summary>Moves the old log away. Orphans of a killed Editor still write to it, at offsets that would pad a new one with null bytes.</summary>
     internal static void PrepareRestartLogPath(string restartLogPath)
     {
         if (string.IsNullOrWhiteSpace(restartLogPath))
             return;
+
+        try { File.Move(restartLogPath, Path.ChangeExtension(restartLogPath, null) + "-prev.log", overwrite: true); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // still open on Windows, or missing
 
         try
         {
@@ -24,41 +28,19 @@ public sealed partial class UnityEditorProcessController
         }
     }
 
-    internal static string[] PreserveSceneBackups(string projectPath)
+    /// <summary>Removes the file that makes every later launch stall if startup stopped while Unity created the Library folder.</summary>
+    static void PrepareLibrary(string projectPath, ProjectRestartLock restartLock, StringBuilder report)
     {
-        var platformProjectPath = ProjectPathNormalizer.ToPlatformPath(projectPath);
-        var backupDirectoryPath = Path.Combine(platformProjectPath, "Temp", "__Backupscenes");
-        if (!Directory.Exists(backupDirectoryPath))
-            return Array.Empty<string>();
-
-        var sourceFilePaths = Directory
-            .EnumerateFiles(backupDirectoryPath, "*", SearchOption.TopDirectoryOnly)
-            .ToArray();
-
-        if (sourceFilePaths.Length == 0)
-            return Array.Empty<string>();
-
-        var recoveryDirectoryPath = Path.Combine(platformProjectPath, "Assets", "_Recovery");
-        Directory.CreateDirectory(recoveryDirectoryPath);
-
-        var copiedFilePaths = new string[sourceFilePaths.Length];
-        for (var index = 0; index < sourceFilePaths.Length; index++)
+        const string marker = "Library/LibraryInitializing";
+        var path = Path.Combine(projectPath, marker);
+        if (File.Exists(path) && restartLock.OwnsLibraryMarker)
         {
-            var sourceFilePath = sourceFilePaths[index];
-            var recoveryFileName = NormalizeRecoveryFileName(Path.GetFileName(sourceFilePath));
-            copiedFilePaths[index] = GetUniqueRecoveryPath(recoveryDirectoryPath, recoveryFileName, copiedFilePaths, index);
+            File.Delete(path);
+            report.AppendLine($"Removed {marker}, left by the interrupted launch.");
         }
-
-        for (var index = 0; index < sourceFilePaths.Length; index++)
-            File.Copy(sourceFilePaths[index], copiedFilePaths[index], overwrite: false);
-
-        foreach (var sourceFilePath in sourceFilePaths)
-            File.Delete(sourceFilePath);
-
-        if (!Directory.EnumerateFileSystemEntries(backupDirectoryPath).Any())
-            Directory.Delete(backupDirectoryPath);
-
-        return copiedFilePaths;
+        restartLock.OwnsLibraryMarker = !File.Exists(path);
+        if (!restartLock.OwnsLibraryMarker)
+            report.AppendLine($"An earlier interrupted startup left {marker}. If Unity stalls, delete it and call unity.restart again.");
     }
 
     static void AppendLatestCompilationDiagnostics(StringBuilder builder, CompilationDiagnosticSummary restartCompilationDiagnostics)
@@ -72,44 +54,5 @@ public sealed partial class UnityEditorProcessController
 
         builder.AppendLine();
         builder.AppendLine(footer);
-    }
-
-    static string NormalizeRecoveryFileName(string fileName)
-    {
-        if (!fileName.EndsWith(".backup", StringComparison.OrdinalIgnoreCase))
-            return fileName;
-
-        var withoutBackupSuffix = fileName[..^".backup".Length];
-        return withoutBackupSuffix.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)
-            ? withoutBackupSuffix
-            : withoutBackupSuffix + ".unity";
-    }
-
-    static string GetUniqueRecoveryPath(string directoryPath, string fileName, IReadOnlyList<string> pendingPaths, int pendingCount)
-    {
-        var nameWithoutExtension = Path.GetFileNameWithoutExtension(fileName);
-        var extension = Path.GetExtension(fileName);
-        var candidatePath = Path.Combine(directoryPath, fileName);
-        if (!PathExists(candidatePath, pendingPaths, pendingCount))
-            return candidatePath;
-
-        for (var suffix = 2;; suffix++)
-        {
-            candidatePath = Path.Combine(directoryPath, $"{nameWithoutExtension} ({suffix}){extension}");
-            if (!PathExists(candidatePath, pendingPaths, pendingCount))
-                return candidatePath;
-        }
-    }
-
-    static bool PathExists(string candidatePath, IReadOnlyList<string> pendingPaths, int pendingCount)
-    {
-        if (File.Exists(candidatePath))
-            return true;
-
-        for (var index = 0; index < pendingCount; index++)
-            if (string.Equals(pendingPaths[index], candidatePath, StringComparison.OrdinalIgnoreCase))
-                return true;
-
-        return false;
     }
 }

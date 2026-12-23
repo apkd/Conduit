@@ -1,13 +1,20 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 
 namespace Conduit;
 
-static class UnityEditorPathResolver
+static partial class UnityEditorPathResolver
 {
-    internal static string? ResolveUnityEditorPath(UnityProjectEnvironmentSnapshot snapshot, Process? process)
+    [GeneratedRegex(@"(?<=[/\\])\d+\.\d+\.\d+[abfp]\d+(?=[/\\])", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionDirectoryRegex();
+
+    internal static bool TryResolve(
+        UnityProjectEnvironmentSnapshot snapshot, Process? process,
+        [NotNullWhen(true)] out string? path, [NotNullWhen(false)] out string? diagnostic)
     {
         var processPath = ProcessInspection.TryGetProcessPath(process) ?? snapshot.MatchedProcess?.ExecutablePath;
-        return ResolveUnityEditorPath(
+        path = ResolveUnityEditorPath(
             snapshot.EditorVersion,
             processPath,
             Environment.GetEnvironmentVariable("CONDUIT_UNITY_EDITOR"),
@@ -18,7 +25,20 @@ static class UnityEditorPathResolver
             OperatingSystem.IsLinux(),
             File.Exists
         );
+        diagnostic = path != null ? null
+            : IsOtherVersion(processPath, snapshot.EditorVersion)
+                ? $"This project is set to Unity {snapshot.EditorVersion}, which is not installed. The running Editor is {VersionDirectoryRegex().Match(processPath!).Value}. "
+                  + "Opening the project in it shows a version prompt that blocks startup. "
+                  + "Install the project's version, or set CONDUIT_UNITY_EDITOR to choose an Editor."
+                : "Could not locate a Unity editor executable for this project.";
+        return path != null;
     }
+
+    // a pull can change the project version while an older Editor is running
+    static bool IsOtherVersion([NotNullWhen(true)] string? processPath, string? editorVersion)
+        => editorVersion is { Length: > 0 }
+           && VersionDirectoryRegex().Match(processPath ?? "") is { Success: true } match
+           && match.Value != editorVersion;
 
     internal static string? ResolveUnityEditorPath(
         string? editorVersion,
@@ -59,7 +79,8 @@ static class UnityEditorPathResolver
         bool isLinux
     )
     {
-        if (!string.IsNullOrWhiteSpace(processPath))
+        var otherVersion = IsOtherVersion(processPath, editorVersion);
+        if (!string.IsNullOrWhiteSpace(processPath) && !otherVersion)
             yield return processPath;
 
         if (!string.IsNullOrWhiteSpace(conduitEditorOverride))
@@ -70,6 +91,9 @@ static class UnityEditorPathResolver
 
         if (string.IsNullOrWhiteSpace(editorVersion))
             yield break;
+
+        if (otherVersion)
+            yield return VersionDirectoryRegex().Replace(processPath!, editorVersion);
 
         if (isWindows && !string.IsNullOrWhiteSpace(programFiles))
         {
