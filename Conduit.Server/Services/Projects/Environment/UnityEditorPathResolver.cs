@@ -40,6 +40,9 @@ static partial class UnityEditorPathResolver
            && VersionDirectoryRegex().Match(processPath ?? "") is { Success: true } match
            && match.Value != editorVersion;
 
+    internal static bool HasVersion(string editorPath, string? editorVersion)
+        => VersionDirectoryRegex().Match(editorPath) is { Success: true } match && match.Value == editorVersion;
+
     internal static string? ResolveUnityEditorPath(
         string? editorVersion,
         string? processPath,

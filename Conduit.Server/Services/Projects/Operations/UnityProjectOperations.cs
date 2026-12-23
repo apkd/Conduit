@@ -13,7 +13,6 @@ public sealed partial class UnityProjectOperations(
     DetourCompiler detourCompiler,
     UnityProjectEnvironmentInspector environmentInspector,
     UnityEditorProcessController processController,
-    UnitySceneReloadPromptRecovery sceneReloadPromptRecovery,
     IHostApplicationLifetime applicationLifetime,
     TimeProvider timeProvider,
     ILoggerFactory loggerFactory,
@@ -40,7 +39,7 @@ public sealed partial class UnityProjectOperations(
         ? new(ClientOperationWaits.GetReplyTime(snippetTimeout), timeProvider) : null;
 
     readonly RefreshAssetDatabaseRecoveryCoordinator refreshAssetDatabaseRecoveryCoordinator
-        = new(bridgeClient, projectRegistry, environmentInspector, sceneReloadPromptRecovery, loggerFactory.CreateLogger<RefreshAssetDatabaseRecoveryCoordinator>());
+        = new(bridgeClient, projectRegistry, environmentInspector, loggerFactory.CreateLogger<RefreshAssetDatabaseRecoveryCoordinator>());
 
     internal string? GetIdleCloseDiagnostic(string projectPath)
     {

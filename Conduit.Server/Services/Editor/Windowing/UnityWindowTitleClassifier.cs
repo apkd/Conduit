@@ -17,15 +17,4 @@ static partial class UnityWindowTitleClassifier
     internal static bool IsProgressTitle(string? title) =>
         !string.IsNullOrWhiteSpace(title)
         && ProgressTitleRegex().IsMatch(title.Trim());
-
-    internal static bool IsSceneReloadPromptText(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        return text.Contains("open scene", StringComparison.OrdinalIgnoreCase)
-               && text.Contains("reload", StringComparison.OrdinalIgnoreCase)
-               && (text.Contains("changed on disk", StringComparison.OrdinalIgnoreCase)
-                   || text.Contains("modified externally", StringComparison.OrdinalIgnoreCase));
-    }
 }

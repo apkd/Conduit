@@ -29,6 +29,17 @@ public sealed partial class ConduitMcpEndToEndTests
         Assert.That((await RunAsync(impatient, collect)).IsError, Is.True);
     }
 
+    [Test]
+    public async Task ExecuteCode_DialogIsAnsweredWithCancel()
+    {
+        if (Application.isBatchMode)
+            Assert.Ignore("Unity shows no dialogs in batch mode.");
+
+        var reply = await RunAsync(client, "return UnityEditor.EditorUtility.DisplayDialog(\"Conduit test\", \"Continue?\", \"Yes\", \"No\") ? \"yes\" : \"no\";");
+
+        Assert.That(reply.Text, Does.Contain("no").And.Contain("Responded \"Cancel\" to the Unity \"Conduit test\" dialog"));
+    }
+
     async Task<McpStdioTestClient> StartImpatientAsync(string clientSideTimeout)
     {
         var impatient = await McpStdioTestClient.StartAsync(StartupTimeout, "--client-side-timeout", clientSideTimeout);

@@ -299,7 +299,6 @@ static void ConfigureCommon(
     services.AddSingleton<DetourCompiler>();
     services.AddSingleton<UnityProjectEnvironmentInspector>();
     services.AddSingleton<UnityEditorProcessController>();
-    services.AddSingleton<UnitySceneReloadPromptRecovery>();
     services.AddSingleton<UnityProjectOperations>();
 }
 

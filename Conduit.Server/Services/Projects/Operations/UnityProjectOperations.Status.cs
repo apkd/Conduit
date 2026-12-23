@@ -12,6 +12,16 @@ public sealed partial class UnityProjectOperations
         var normalizedProjectPath = BridgeTarget.Normalize(projectPath);
         if (PlayerSelector.TryParse(normalizedProjectPath, out var playerSelector))
             return await StatusPlayerAsync(playerSelector, ct);
+
+        var dialogs = CreateDialogResponder(normalizedProjectPath);
+        var status = ReadStatusAsync(normalizedProjectPath, ct);
+        await dialogs.AnswerWhileAsync(status);
+        var report = await status;
+        return ReportDialogs(dialogs, normalizedProjectPath) is { } answered ? $"{answered}\n{report}" : report;
+    }
+
+    async Task<string> ReadStatusAsync(string normalizedProjectPath, CT ct)
+    {
         if (processController.DescribeRestart(normalizedProjectPath, includeTail: false) is { } restart)
             return restart;
         if (!bridgeClient.TryGetLiveHandshake(normalizedProjectPath, out _)

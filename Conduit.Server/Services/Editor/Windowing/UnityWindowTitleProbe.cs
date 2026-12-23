@@ -56,6 +56,24 @@ static class UnityWindowTitleProbe
         return titles;
     }
 
+    /// <summary>Asks a window to close, like a click on its close button.</summary>
+    internal static void Close(int processId, nint window)
+    {
+        if (OperatingSystem.IsWindows())
+            WindowsWindowTitleProbe.Close(window);
+        if (OperatingSystem.IsLinux())
+            X11WindowTitleProbe.Close(LinuxProcessEnvironment.Read(processId).GetValue("DISPLAY"), window);
+    }
+
+    /// <summary>Presses Enter in a dialog, which clicks its default button. The dialog does not need the focus.</summary>
+    internal static void PressEnter(int processId, nint window)
+    {
+        if (OperatingSystem.IsWindows())
+            WindowsWindowTitleProbe.PressEnter(window);
+        if (OperatingSystem.IsLinux())
+            X11WindowTitleProbe.PressEnter(LinuxProcessEnvironment.Read(processId).GetValue("DISPLAY"), window);
+    }
+
     internal static string? TryReadMainWindowTitle(int processId)
     {
         using var process = ProcessInspection.TryGetProcess(processId);
@@ -80,7 +98,9 @@ static class UnityWindowTitleProbe
         List<UnityWindowTitleSignal> titles,
         string? title,
         bool isFocused,
-        string source)
+        string source,
+        bool isDialog = false,
+        nint window = 0)
     {
         var normalizedTitle = title?.Trim();
         if (normalizedTitle is not { Length: > 0 })
@@ -92,11 +112,11 @@ static class UnityWindowTitleProbe
             if (!string.Equals(existing.Title, normalizedTitle, StringComparison.Ordinal))
                 continue;
 
-            if (isFocused && !existing.IsFocused)
-                titles[index] = existing with { IsFocused = true, Source = source };
+            if (isFocused && !existing.IsFocused || isDialog && !existing.IsDialog)
+                titles[index] = new(existing.Title, isFocused || existing.IsFocused, source, isDialog || existing.IsDialog, isDialog ? window : existing.Window);
             return;
         }
 
-        titles.Add(new(normalizedTitle, isFocused, source));
+        titles.Add(new(normalizedTitle, isFocused, source, isDialog, window));
     }
 }

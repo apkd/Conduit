@@ -28,7 +28,8 @@ static class UnityProjectStatusFormatter
             // log errors can explain an unresponsive editor, but must not hide a more specific bridge failure.
             var blockedByCompilation = snapshot.MatchedProcess is not null
                 && (diagnostic == UnityProjectEnvironmentProbe.SafeModeDiagnostic
-                    || diagnostic == UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic && compilationDiagnostics.ErrorCount > 0);
+                    || diagnostic == UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic
+                    && compilationDiagnostics is { ErrorCount: > 0, HasUpgradableErrors: false });
             if (blockedByCompilation)
                 diagnostic = "The Unity editor won't start because of compilation issues. Resolve the errors and use `restart`.";
 

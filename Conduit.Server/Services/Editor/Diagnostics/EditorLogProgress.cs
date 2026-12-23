@@ -122,6 +122,25 @@ sealed class EditorLogProgress
                 static line => line.StartsWith("[Project] Loading completed", StringComparison.Ordinal)) != null;
     }
 
+    /// <summary>Lists the scripts in which Unity replaced obsolete API calls.</summary>
+    internal string[] ReadUpdatedScripts()
+    {
+        lock (gate)
+            return Read(Path, start, long.MaxValue, static lines =>
+            {
+                var scripts = new HashSet<string>(StringComparer.Ordinal);
+                var listed = false;
+                foreach (var line in lines)
+                    if (line.StartsWith("[API Updater] Updated Files:", StringComparison.Ordinal))
+                        listed = true;
+                    else if (line.StartsWith("Finished running ScriptUpdaters", StringComparison.Ordinal))
+                        listed = false;
+                    else if (listed && line.EndsWith(".cs", StringComparison.Ordinal))
+                        scripts.Add(line);
+                return scripts.ToArray();
+            }) ?? [];
+    }
+
     /// <summary>Reads the first crash report near the end of the log.</summary>
     internal static string? ReadRecentCrash(string? path) =>
         UnityEditorLogProbe.GetEditorLogSnapshot(path) is { Length: > 0 } log
@@ -135,15 +154,18 @@ sealed class EditorLogProgress
            || line.Contains("Assertion `", StringComparison.Ordinal)
            || line.Contains("Assertion '", StringComparison.Ordinal);
 
-    static string? ReadBlock(string path, long start, long length, int lineCount, Func<string, bool> isFirstLine)
+    static string? ReadBlock(string path, long start, long length, int lineCount, Func<string, bool> isFirstLine) =>
+        Read(path, start, length, lines =>
+            string.Join('\n', lines.SkipWhile(line => !isFirstLine(line)).Take(lineCount)).TrimEnd() is { Length: > 0 } block ? block : null);
+
+    static T? Read<T>(string path, long start, long length, Func<IEnumerable<string>, T?> select) where T : class
     {
         try
         {
             using var stream = Open(path);
             stream.Position = start;
             using var reader = new StreamReader(stream);
-            var lines = Lines().SkipWhile(line => !isFirstLine(line)).Take(lineCount);
-            return string.Join('\n', lines).TrimEnd() is { Length: > 0 } block ? block : null;
+            return select(Lines());
 
             IEnumerable<string> Lines()
             {

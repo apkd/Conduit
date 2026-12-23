@@ -274,7 +274,6 @@ public sealed partial class UnityBridgeClientTests
         var options = new ConduitOptions { StateDirectoryPath = project };
         var registry = new UnityProjectRegistry(new(options, TimeProvider.System), inspector, options,
             TimeProvider.System, NullLogger<UnityProjectRegistry>.Instance);
-        return (new(client, registry, inspector, new(NullLogger<UnitySceneReloadPromptRecovery>.Instance),
-            NullLogger<RefreshAssetDatabaseRecoveryCoordinator>.Instance), client, logPath);
+        return (new(client, registry, inspector, NullLogger<RefreshAssetDatabaseRecoveryCoordinator>.Instance), client, logPath);
     }
 }

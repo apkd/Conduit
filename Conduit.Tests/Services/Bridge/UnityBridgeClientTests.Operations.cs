@@ -176,7 +176,6 @@ public sealed partial class UnityBridgeClientTests
         .AddSingleton<DetourCompiler>()
         .AddSingleton<UnityProjectEnvironmentInspector>()
         .AddSingleton<UnityEditorProcessController>()
-        .AddSingleton<UnitySceneReloadPromptRecovery>()
         .AddSingleton<UnityProjectOperations>()
         .BuildServiceProvider();
 }

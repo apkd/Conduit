@@ -18,6 +18,7 @@ namespace Conduit
                     : EditorIdleOwnership.User
             );
             ConduitToolUsage.CompleteRestartFromEnvironment();
+            ScriptUpdaterConsent.Initialize();
             ConduitToolRunner.Initialize();
             ConduitConnection.EnsureStarted();
             ConduitSnippetStorage.DeleteExpired();

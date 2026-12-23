@@ -88,7 +88,7 @@ public sealed partial class UnityEditorProcessController(
             }
             var initialEditor = TrackEditor(snapshot, restartLock.LaunchId);
             var offline = !snapshot.HasEditorClaim && await bridgeClient.IsEditorOfflineAsync(snapshot.ProjectPath, ct);
-            var (checkedSession, status, dirtySceneResult, busy) = offline
+            var (checkedSession, status, dirtySceneResult, notes) = offline
                 ? (null, null, null, null)
                 : await CheckRestartStateAsync(projectPath, initialEditor?.ProcessId, ct);
             var responsive = checkedSession != null;
@@ -156,10 +156,10 @@ public sealed partial class UnityEditorProcessController(
                     || handshake != null && !ProcessInspection.MatchesReportedId(actual.ProcessId, handshake.EditorProcessId))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during the restart check.");
                 if (responsive && confirmed != new RestartTarget(actual))
-                    return ResponsivePrompt(actual, status);
+                    return ResponsivePrompt(actual, status, notes);
                 // an unanswered request means a busy main thread more often than a hang
                 if (!responsive && blocker == null && confirmed is not { StalledLog: not null } && confirmed != new RestartTarget(actual, Unresponsive: true))
-                    return UnresponsivePrompt(projectPath, actual, environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath, busy);
+                    return UnresponsivePrompt(projectPath, actual, environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath, notes);
                 if (confirmed is { StalledLog: { } stalledLog } approval
                     && (approval.Editor != actual || stalledLog != environmentInspector.GetEditorLogSnapshot(log.Path)))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed or resumed startup. It was not stopped.");
@@ -200,7 +200,8 @@ public sealed partial class UnityEditorProcessController(
                 editorPath,
                 platformProjectPath,
                 restartLogPath,
-                editorArguments
+                // unity then updates obsolete API calls without a dialog. it would also convert the project of another version.
+                UnityEditorPathResolver.HasVersion(editorPath, snapshot.EditorVersion) ? ["-skipUpgradeDialogs", .. editorArguments ?? []] : editorArguments
             );
             if (OperatingSystem.IsLinux())
                 UnityEditorLaunchEnvironment.ApplyRestartProcessEnvironment(startInfo, editorEnvironment);
@@ -299,6 +300,7 @@ public sealed partial class UnityEditorProcessController(
         var launched = restartedProcess != null;
         var launchId = restartLock.LaunchId;
         UnityEditorProcessRuntimeInfo? editor = null;
+        var dialogs = new UnityDialogs(() => editor?.ProcessId);
 
         while (true)
         {
@@ -336,6 +338,7 @@ public sealed partial class UnityEditorProcessController(
                 if (pingExecution.Handshake is { } ready)
                     await projectRegistry.UpdateFromHandshakeAsync(ready, ct);
                 builder.AppendLine("Unity connection became responsive.");
+                AppendEvents();
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
                 return ToolExecutionResult.Success(string.Empty, builder.ToTrimmedString());
             }
@@ -355,6 +358,7 @@ public sealed partial class UnityEditorProcessController(
                 restartLock.Clear();
                 builder.AppendLine(launched ? RestartedProcessExitedDiagnostic
                     : "The observed Unity Editor is no longer running. Call unity.restart again to retry.");
+                AppendEvents();
                 if (log.ReadCrash() is { } crash)
                 {
                     builder.AppendLine(crash);
@@ -366,9 +370,11 @@ public sealed partial class UnityEditorProcessController(
 
             // unity asks whether to enter Safe Mode and loads no scripts until someone answers
             var safeModeDiagnostic = environmentInspector.TryReadSafeModeDiagnostic(currentSnapshot);
-            var failedCompilation = !string.IsNullOrWhiteSpace(restartCompilationDiagnostics.ErrorText);
+            var failedCompilation = !string.IsNullOrWhiteSpace(restartCompilationDiagnostics.ErrorText)
+                                    && (safeModeDiagnostic != null || !restartCompilationDiagnostics.HasUpgradableErrors || log.FinishedLoading());
             if (safeModeDiagnostic != null || failedCompilation)
             {
+                AppendEvents();
                 if (safeModeDiagnostic != null)
                     builder.AppendLine(safeModeDiagnostic);
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
@@ -382,8 +388,17 @@ public sealed partial class UnityEditorProcessController(
             // unity shows a dialog here and never starts
             if (log.ReadPackageError() is { } packageError)
             {
+                AppendEvents();
                 builder.AppendLine(packageError);
                 builder.AppendLine("Fix Packages/manifest.json, then call unity.restart. It will close this Editor, which cannot finish starting.");
+                restartLock.AnnounceReplacement();
+                return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
+            }
+
+            if (dialogs.Answer() && dialogs.Stuck)
+            {
+                AppendEvents();
+                builder.AppendLine("Call unity.restart again to close this Editor.");
                 restartLock.AnnounceReplacement();
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
             }
@@ -403,6 +418,14 @@ public sealed partial class UnityEditorProcessController(
             return launched ? ToolExecutionResult.Timeout(EditorLogProgress.QuietPeriod, diagnostic)
                        : ToolExecutionResult.NotConnected(projectPath, diagnostic);
         }
+
+        void AppendEvents()
+        {
+            if (dialogs.Report is { } report)
+                builder.AppendLine(report);
+            if (log.ReadUpdatedScripts() is { Length: > 0 } scripts)
+                builder.AppendLine($"Unity replaced obsolete API calls in these files:\n- {string.Join("\n- ", scripts)}");
+        }
     }
 
     static string RepeatInstruction =>
@@ -411,9 +434,10 @@ public sealed partial class UnityEditorProcessController(
     /// <summary>Finds what a starting Editor waits for that only the user could answer in its window.</summary>
     string? FindStartupBlocker(UnityProjectEnvironmentSnapshot snapshot, EditorLogProgress log)
         => log.ReadPackageError() != null ? "a package error"
-            : environmentInspector.TryReadSafeModeDiagnostic(snapshot) != null
-              || !log.FinishedLoading() && !string.IsNullOrWhiteSpace(environmentInspector.ReadLatestCompilationDiagnostics(log.Path).ErrorText)
-                ? "compile errors" : null;
+            : environmentInspector.TryReadSafeModeDiagnostic(snapshot) != null ? "compile errors"
+            : log.FinishedLoading() ? null // the user may have worked in it since
+            : !string.IsNullOrWhiteSpace(environmentInspector.ReadLatestCompilationDiagnostics(log.Path).ErrorText) ? "compile errors"
+            : UnityDialogs.Find(snapshot.MatchedProcess?.ProcessId).Any() ? "a dialog" : null;
 
     static ToolExecutionResult StalledPrompt(StringBuilder progress, EditorLogProgress log, RestartTarget stalled) =>
         new()

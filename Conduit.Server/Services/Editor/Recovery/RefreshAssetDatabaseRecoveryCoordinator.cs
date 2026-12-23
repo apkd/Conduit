@@ -7,7 +7,6 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
     UnityBridgeClient bridgeClient,
     UnityProjectRegistry projectRegistry,
     UnityProjectEnvironmentInspector environmentInspector,
-    UnitySceneReloadPromptRecovery sceneReloadPromptRecovery,
     ILogger<RefreshAssetDatabaseRecoveryCoordinator> logger)
 {
     internal async Task<RefreshAssetDatabaseRecoveryResult> ExecuteAsync(
@@ -38,9 +37,6 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
         {
             if (!await FinishedWithinAsync(activationTimeout))
             {
-                // a native reload prompt can block the main thread while the original request is still on the pipe.
-                bridgeClient.TryGetLiveHandshake(projectPath, out var pendingHandshake);
-                await sceneReloadPromptRecovery.TryDismissAsync(projectPath, EditorPid(pendingHandshake), ct);
                 var previousLog = initialLog;
                 string? previousBusyState = null;
                 while (!await FinishedWithinAsync(progressWindow))

@@ -564,6 +564,18 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         });
     }
 
+    [Test]
+    public async Task ScriptsThatUnityUpdatedAreListedOnce()
+    {
+        await CheckLogAsync(async (path, log) =>
+        {
+            await Assert.That(log.ReadUpdatedScripts()).IsEmpty();
+            const string pass = "Assets/A.cs(1,1): error CS0619: x\n[API Updater] Updated Files:\nConsent given.\nAssets/A.cs\n{0}Finished running ScriptUpdaters\nAssets/C.cs\n";
+            File.AppendAllText(path, string.Format(pass, "") + string.Format(pass, "Assets/B.cs\n"));
+            await Assert.That(log.ReadUpdatedScripts()).IsEquivalentTo(["Assets/A.cs", "Assets/B.cs"]);
+        });
+    }
+
     static async Task CheckLogAsync(Func<string, EditorLogProgress, Task> check)
     {
         var path = Path.GetTempFileName();

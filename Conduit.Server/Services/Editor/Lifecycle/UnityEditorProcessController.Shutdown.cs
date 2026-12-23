@@ -5,10 +5,11 @@ namespace Conduit;
 
 public sealed partial class UnityEditorProcessController
 {
-    async Task<(BridgeProjectHandshake? Session, UnityPingSnapshot? Status, ToolExecutionResult? Dirty, string? Busy)> CheckRestartStateAsync(
+    async Task<(BridgeProjectHandshake? Session, UnityPingSnapshot? Status, ToolExecutionResult? Dirty, string? Notes)> CheckRestartStateAsync(
         string projectPath, int? processIdHint, CancellationToken ct)
     {
-        var pingExecution = await bridgeClient.ExecuteCommandAsync(
+        var dialogs = new UnityDialogs(() => processIdHint);
+        var statusRequest = bridgeClient.ExecuteCommandAsync(
             projectPath,
             BridgeIdentifiers.CreateRequestId(),
             new() { CommandType = BridgeCommandTypes.Status, Args = [BridgeContract.UnsavedAssetsArgument] },
@@ -16,15 +17,19 @@ public sealed partial class UnityEditorProcessController
             processIdHint,
             ct
         );
+        await dialogs.AnswerWhileAsync(statusRequest);
+        var pingExecution = await statusRequest;
 
         if (pingExecution.Result?.Outcome != ToolOutcome.Success
             || string.IsNullOrWhiteSpace(pingExecution.Result.ReturnValue)
             || !UnityPingSnapshotParser.TryParse(pingExecution.Result.ReturnValue, out var pingSnapshot))
-            return (null, null, null, pingExecution.Result?.Diagnostic);
+            return (null, null, null, dialogs.Report ?? pingExecution.Result?.Diagnostic);
         if (pingSnapshot.DirtyScenes.Length == 0)
-            return (pingExecution.Handshake, pingSnapshot, null, null);
+            return (pingExecution.Handshake, pingSnapshot, null, dialogs.Report);
 
         var builder = new StringBuilder();
+        if (dialogs.Report is { } closed)
+            builder.AppendLine(closed);
         builder.AppendLine("Cannot run 'restart' while scenes have unsaved changes.");
         builder.AppendLine("Dirty scenes:");
         foreach (var dirtyScene in pingSnapshot.DirtyScenes)
@@ -38,9 +43,11 @@ public sealed partial class UnityEditorProcessController
         return (pingExecution.Handshake, pingSnapshot, ToolExecutionResult.DirtyScene(builder.ToTrimmedString()), null);
     }
 
-    static ToolExecutionResult ResponsivePrompt(UnityEditorProcessRuntimeInfo editor, UnityPingSnapshot? status)
+    static ToolExecutionResult ResponsivePrompt(UnityEditorProcessRuntimeInfo editor, UnityPingSnapshot? status, string? notes)
     {
         var builder = new StringBuilder();
+        if (notes != null)
+            builder.AppendLine(notes);
         builder.AppendLine($"The Unity Editor is responsive (pid={editor.ProcessId}). For code changes, use unity.refresh_asset_database.");
         if (status != null)
         {

@@ -7,6 +7,42 @@ static class X11WindowTitleProbe
 {
 #if CONDUIT_LINUX
     internal static void AddTitles(List<UnityWindowTitleSignal> titles, int processId, string? displayName)
+        => WithDisplay(displayName, display => AddX11WindowTitles(titles, display, processId));
+
+    internal static void Close(string? displayName, nint window) =>
+        WithDisplay(displayName, display =>
+        {
+            // XClientMessageEvent in the size of XEvent. the unset fields are the serial, the display and the time.
+            const int clientMessage = 33;
+            var message = new nint[24];
+            message[0] = clientMessage;
+            message[4] = window;
+            message[5] = XInternAtom(display, "WM_PROTOCOLS", false);
+            message[6] = 32; // bits per item
+            message[7] = XInternAtom(display, "WM_DELETE_WINDOW", false);
+            XSendEvent(display, window, false, 0, message);
+        });
+
+    internal static void PressEnter(string? displayName, nint window) =>
+        WithDisplay(displayName, display =>
+        {
+            // XKeyEvent in the size of XEvent. the unset fields are the serial, the time and the mouse position.
+            const int keyPress = 2;
+            const int keyRelease = 3;
+            const nint enterKey = 0xff0d; // XK_Return
+            var message = new nint[24];
+            message[4] = window;
+            message[5] = XDefaultRootWindow(display);
+            message[10] = (nint)XKeysymToKeycode(display, enterKey) << 32; // shares its slot with the modifier keys
+            message[11] = 1; // same screen
+            foreach (var type in (ReadOnlySpan<int>)[keyPress, keyRelease])
+            {
+                message[0] = type;
+                XSendEvent(display, window, false, 0, message);
+            }
+        });
+
+    static void WithDisplay(string? displayName, Action<IntPtr> action)
     {
         try
         {
@@ -17,7 +53,7 @@ static class X11WindowTitleProbe
 
             try
             {
-                AddX11WindowTitles(titles, display, processId);
+                action(display);
             }
             finally
             {
@@ -36,13 +72,17 @@ static class X11WindowTitleProbe
 
         var activeWindowAtom = XInternAtom(display, "_NET_ACTIVE_WINDOW", true);
         var activeWindow = ReadX11Window(display, rootWindow, activeWindowAtom);
+        var typeAtom = XInternAtom(display, "_NET_WM_WINDOW_TYPE", true);
+        var dialogAtom = XInternAtom(display, "_NET_WM_WINDOW_TYPE_DIALOG", true);
         foreach (var window in EnumerateX11ClientWindows(display, rootWindow))
         {
             if (ReadX11Cardinal(display, window, pidAtom) != processId)
                 continue;
 
+            // unity's own windows are normal ones, even its progress bars
+            var isDialog = dialogAtom != IntPtr.Zero && ReadX11WindowArray(display, window, typeAtom).Contains(dialogAtom);
             foreach (var title in EnumerateX11WindowTitles(display, window))
-                UnityWindowTitleProbe.AddTitle(titles, title, window == activeWindow, "x11");
+                UnityWindowTitleProbe.AddTitle(titles, title, window == activeWindow, "x11", isDialog, window);
         }
     }
 
@@ -216,6 +256,12 @@ static class X11WindowTitleProbe
     static extern int XFree(IntPtr data);
 
     [DllImport("libX11.so.6")]
+    static extern int XSendEvent(IntPtr display, IntPtr window, bool propagate, nint eventMask, nint[] message);
+
+    [DllImport("libX11.so.6")]
+    static extern byte XKeysymToKeycode(IntPtr display, nint keysym);
+
+    [DllImport("libX11.so.6")]
     static extern IntPtr XSetErrorHandler(XErrorHandler handler);
 
     [DllImport("libX11.so.6")]
@@ -236,5 +282,9 @@ static class X11WindowTitleProbe
 
 #else
     internal static void AddTitles(List<UnityWindowTitleSignal> titles, int processId, string? displayName) { }
+
+    internal static void Close(string? displayName, nint window) { }
+
+    internal static void PressEnter(string? displayName, nint window) { }
 #endif
 }

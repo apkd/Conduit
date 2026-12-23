@@ -43,10 +43,20 @@ public sealed partial class UnityProjectOperations
 
         async Task<ToolExecutionResult> Submit(CT token)
         {
-            var result = await queues.EnqueueAsync(normalizedProjectPath, editor, command, token,
+            using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var work = queues.EnqueueAsync(normalizedProjectPath, editor, command, abandoned.Token,
                 () => new(loggerFactory.CreateLogger<ProjectCommandQueue>(), ExecuteQueuedCommandAsync, applicationLifetime.ApplicationStopping),
                 dispatchTimeout: import && clientWaits == null ? UnityToolTimeouts.ForCommand(kind) : null,
                 timing: StartTiming(command.CommandType));
+            var dialogs = CreateDialogResponder(normalizedProjectPath);
+            if (!player && !await dialogs.AnswerWhileAsync(work))
+            {
+                abandoned.Cancel();
+                return ToolExecutionResult.NotConnected(normalizedProjectPath, $"{dialogs.Report} Call unity.restart to close the Editor.");
+            }
+            var result = await work;
+            if (!player && ReportDialogs(dialogs, normalizedProjectPath) is { } report)
+                result.Diagnostic = $"{report}\n{result.Diagnostic}".Trim();
             if (!player && bridgeClient.TryGetLiveHandshake(normalizedProjectPath, out var handshake)
                 && UncompiledScripts.Explain(normalizedProjectPath, kind, result, handshake!.ScriptsLoadedUtc) is { } hint)
                 result.Diagnostic = $"{result.Diagnostic}\n\n{hint}".Trim();
@@ -58,6 +68,20 @@ public sealed partial class UnityProjectOperations
             var (running, path) = editor!.InspectWait(command);
             return EditorLogProgress.Report(normalizedProjectPath, $"{(running ? "Waiting for Unity" : "Queued")}: {command.CommandType}", path);
         }
+    }
+
+    // the bridge introduces Unity even while a dialog blocks its main thread, but not before Unity has loaded the package
+    UnityDialogs CreateDialogResponder(string projectPath)
+        => new(() => bridgeClient.TryGetLiveHandshake(projectPath, out var handshake)
+            ? handshake!.EditorProcessId
+            : environmentInspector.Inspect(projectPath).MatchedProcess?.ProcessId);
+
+    string? ReportDialogs(UnityDialogs dialogs, string projectPath)
+    {
+        // without the bridge, a command fails before the first regular check for dialogs
+        if (!bridgeClient.TryGetLiveHandshake(projectPath, out _))
+            dialogs.Answer();
+        return dialogs.Report;
     }
 
     /*
@@ -236,7 +260,6 @@ public sealed partial class UnityProjectOperations
             // and slowly, so keep reattaching to the original ID while the same Editor process lives.
             while (true)
             {
-                await sceneReloadPromptRecovery.TryDismissAsync(path, originalProcessId, ct);
                 // commands other than snippets reattach by repeating the original command and ID
                 command.AttachOnly = acknowledged && runsOnce;
                 var replay = await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode, originalProcessId);
