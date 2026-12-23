@@ -37,7 +37,14 @@ namespace Conduit
             {
                 if (Find.Length == 0)
                     throw new ArgumentException("Specify find when using regex.");
-                pattern = new Regex(Find, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+                try
+                {
+                    pattern = new Regex(Find, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+                }
+                catch (ArgumentException exception)
+                {
+                    throw new ArgumentException($"Invalid regular expression: {exception.Message}", exception);
+                }
             }
             if (Arg(4).Length != 0 && (!int.TryParse(Arg(4), NumberStyles.None, CultureInfo.InvariantCulture, out Limit)
                 || Limit is < 1 or > 500))

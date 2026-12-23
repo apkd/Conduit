@@ -64,8 +64,8 @@ public sealed class ProjectSettingsToolTests
         Assert.That(read, Does.Contain("test_project_settings.alpha = alpha"));
         Assert.That(read, Does.Contain("test_project_settings.alphabet = alphabet"));
 
-        string write = Execute("set", "test_project_settings.alph", "changed");
-        Assert.That(write, Does.StartWith("Cannot set 'test_project_settings.alph' because it matches 2"));
+        var write = Assert.Throws<ToolInputException>(() => Execute("set", "test_project_settings.alph", "changed"));
+        Assert.That(write!.Message, Does.StartWith("Cannot set 'test_project_settings.alph' because it matches 2"));
         Assert.That(alphaValue, Is.EqualTo("alpha"));
         Assert.That(alphabetValue, Is.EqualTo("alphabet"));
     }
@@ -132,7 +132,7 @@ public sealed class ProjectSettingsToolTests
         Assert.That(read, Does.Contain("(showing 32):"));
         Assert.That(read.Split('\n'), Has.Length.EqualTo(33));
 
-        string write = Execute(registry, "set", "large", "true");
+        string write = Assert.Throws<ToolInputException>(() => Execute(registry, "set", "large", "true"))!.Message;
         Assert.That(write, Does.Contain("Use a more specific key (showing 32):"));
         Assert.That(write.Split('\n'), Has.Length.EqualTo(33));
     }

@@ -33,7 +33,7 @@ namespace Conduit
                     continue;
 
                 var property = serializedObject.FindProperty(pair.Key)
-                               ?? throw new InvalidOperationException($"Material overwrite could not resolve '{pair.Key}'.");
+                               ?? throw new ToolInputException($"Material overwrite could not resolve '{pair.Key}'.");
                 SerializedJsonValueDecoder.ValidateDirectMaterialProperty(pair.Key, pair.Value, property.propertyType);
                 directEdits.Add(
                     new(pair.Key, pair.Value, property.propertyType)
@@ -50,7 +50,7 @@ namespace Conduit
             if (values.TryGetValue("stringTagMap", out var rootValue))
             {
                 if (rootValue != SerializedJsonDiff.EmptyObjectValue)
-                    throw new InvalidOperationException("Material overwrite expected 'stringTagMap' to be an object.");
+                    throw new ToolInputException("Material overwrite expected 'stringTagMap' to be an object.");
 
                 consumedPaths.Add("stringTagMap");
             }
@@ -63,7 +63,7 @@ namespace Conduit
 
                 var tagName = pair.Key[prefix.Length..];
                 if (tagName.Length == 0 || tagName.IndexOf('.') >= 0 || tagName.IndexOf('[') >= 0)
-                    throw new InvalidOperationException($"Material overwrite does not support path '{pair.Key}'.");
+                    throw new ToolInputException($"Material overwrite does not support path '{pair.Key}'.");
 
                 tagEdits[tagName] = SerializedJsonValueDecoder.DecodeString(pair.Key, pair.Value);
                 consumedPaths.Add(pair.Key);
@@ -74,7 +74,7 @@ namespace Conduit
         {
             foreach (var path in values.Keys)
                 if (!consumedPaths.Contains(path))
-                    throw new InvalidOperationException($"Material overwrite does not support path '{path}'.");
+                    throw new ToolInputException($"Material overwrite does not support path '{path}'.");
         }
     }
 }

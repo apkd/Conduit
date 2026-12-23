@@ -186,6 +186,13 @@ public sealed class ReflectionMatchingTests
         }
     }
 
+    [Test]
+    public void TypeSearchSkipsTypesThatCompilersCopyIntoEveryAssembly()
+    {
+        Assert.That(ConduitReflect.Types("UnitySourceGeneratedAssemblyMonoScriptTypes_v1"), Is.Empty);
+        Assert.That(ConduitReflect.Types("<PrivateImplementationDetails>"), Is.Empty);
+    }
+
     [TestCase("rSt.Escaped.@event")]
     [TestCase("aped.@eve")]
     [TestCase("Escaped+event")]

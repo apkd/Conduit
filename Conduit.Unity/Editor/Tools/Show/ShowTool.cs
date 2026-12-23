@@ -16,6 +16,7 @@ namespace Conduit
     {
         const int MaxStringLength = 256;
         const int MaxCollectionPreview = 4;
+        const int MaxElementDepth = 2;
         const int MaxEnumerableScan = 4096;
         const int CompactHierarchyGameObjectThreshold = 8;
         static readonly ConcurrentDictionary<Type, FieldInfo[]> fieldCache = new();
@@ -109,15 +110,7 @@ namespace Conduit
             };
 
         internal static string Show(string query)
-        {
-            var result = ConduitSearchUtility.Resolve(query) switch
-            {
-                { Count: 0 }           => ConduitSearchUtility.FormatNoMatches(query),
-                { Count: 1 } matches   => DebugResolvedObject(matches[0]),
-                { Count: > 1 } matches => ConduitSearchUtility.FormatMatches(matches, includeHint: true),
-            };
-            return result.Replace("\r\n", "\n");
-        }
+            => DebugResolvedObject(ConduitSearchUtility.ResolveTarget(query)).Replace("\r\n", "\n");
 
         static string DebugResolvedObject(ResolvedObjectMatch match)
         {
@@ -212,42 +205,32 @@ namespace Conduit
 
         static string DebugPrefab(string assetPath)
         {
+            // Unity cannot load a prefab whose base is missing.
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (root == null)
+                return DebugAsset(assetPath);
+
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            var root = PrefabUtility.LoadPrefabContents(assetPath);
-            try
+            builder.AppendLine($"Asset: {assetPath}");
+            builder.AppendLine($"Main Object: {DescribeObject(root, assetPath)}");
+            AppendPrefabInstance(builder, root);
+            builder.AppendLine();
+            AppendGameObjectHierarchyDetails(builder, root);
+
+            var hasSubassets = false;
+            foreach (var assetObject in AssetDatabase.LoadAllAssetsAtPath(assetPath))
             {
-                builder.AppendLine($"Asset: {assetPath}");
-                builder.AppendLine($"Main Object: {DescribeObject(root)}");
-                builder.AppendLine("Object IDs are omitted because prefab contents are temporary.");
-                builder.AppendLine();
-                AppendGameObjectHierarchyDetails(builder, root, includeObjectIds: false);
+                // a variant also contains Unity's nameless PrefabInstance record.
+                if (assetObject is GameObject or Component or null || assetObject.GetType() == typeof(Object))
+                    continue;
 
-                using var pooledSubassets = ConduitPool.GetPooledList<Object>(out var subassets);
-                foreach (var assetObject in AssetDatabase.LoadAllAssetsAtPath(assetPath))
-                {
-                    if (assetObject is GameObject or Component or null)
-                        continue;
-
-                    if (assetObject == root)
-                        continue;
-
-                    subassets.Add(assetObject);
-                }
-
-                if (subassets.Count > 0)
-                {
+                if (!hasSubassets)
                     builder.AppendLine("Imported Subassets:");
-                    foreach (var subasset in subassets)
-                        AppendAssetObject(builder, subasset, "Subasset", assetPath);
-                }
+                hasSubassets = true;
+                AppendAssetObject(builder, assetObject, "Subasset", assetPath);
+            }
 
-                return builder.ToTrimmedString();
-            }
-            finally
-            {
-                if (root != null)
-                    PrefabUtility.UnloadPrefabContents(root);
-            }
+            return builder.ToTrimmedString();
         }
 
         static string DebugAsset(string assetPath)
@@ -282,6 +265,7 @@ namespace Conduit
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             builder.AppendLine($"Object: {DescribeObject(gameObject, assetPath)}");
             builder.AppendLine(!string.IsNullOrWhiteSpace(assetPath) ? $"Asset: {assetPath}" : $"Scene: {FormatSceneName(gameObject.scene)}");
+            AppendPrefabInstance(builder, gameObject);
             builder.AppendLine();
             AppendGameObjectHierarchyDetails(builder, gameObject);
 
@@ -293,13 +277,14 @@ namespace Conduit
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             if (!string.IsNullOrWhiteSpace(assetPath))
                 builder.AppendLine($"Asset: {assetPath}");
-            else if (target is Component component)
-                builder.AppendLine($"Scene: {FormatSceneName(component.gameObject.scene)}");
+            else if (target is Component sceneComponent)
+                builder.AppendLine($"Scene: {FormatSceneName(sceneComponent.gameObject.scene)}");
+            if (target is Component component)
+                AppendPrefabInstance(builder, component.gameObject);
 
             builder.AppendLine($"Object: {DescribeObject(target, assetPath)}");
             AppendObjectIdentifiers(builder, target, 0, includeGuid: true, assetPath: assetPath);
-            AppendSerializableFields(builder, target, 2);
-            AppendNonSerializableFields(builder, target, 2);
+            AppendFields(builder, target, 2);
             return builder.ToTrimmedString();
         }
 

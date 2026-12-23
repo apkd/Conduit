@@ -71,6 +71,7 @@ namespace Conduit
             while (pendingLoadedTypes is { Count: > 0 } addedTypes)
             {
                 pendingLoadedTypes = null;
+                addedTypes.RemoveAll(static type => IsPerAssemblyCopy(GetTypeSearchInfo(type)));
                 SortTypes(addedTypes);
                 cachedIndex = MergeTypes(cachedIndex!, addedTypes);
                 if (exactTypeLookup != null)

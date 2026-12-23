@@ -33,6 +33,6 @@ namespace Conduit
         internal Object RequireTarget()
             => Target != null
                 ? Target
-                : throw new InvalidOperationException($"Match '{Name}' does not reference a Unity object.");
+                : throw new ToolInputException($"The Editor window '{Name}' is not open."); // only windows match by type
     }
 }

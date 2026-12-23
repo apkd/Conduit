@@ -63,6 +63,9 @@ namespace Conduit
 
         public static BridgeCommandResult FromException(Exception exception)
         {
+            if (exception is ToolInputException)
+                return Error(exception.Message);
+
             var info = BridgeExceptionFormatter.ToInfo(exception);
             return new()
             {

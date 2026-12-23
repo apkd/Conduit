@@ -54,6 +54,10 @@ namespace Conduit
             if (value is Object unityObject)
                 return DescribeObject(unityObject);
 
+            // a collection can contain itself.
+            if (depth > MaxElementDepth)
+                return value is ICollection collection ? $"[...] (n={collection.Count})" : TrimCompact(value.ToString());
+
             if (value is IList list)
                 return FormatList(list, depth + 1, GetEnumerableElementType(value.GetType()));
 

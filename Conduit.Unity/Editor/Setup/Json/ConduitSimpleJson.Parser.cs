@@ -22,7 +22,7 @@ namespace Conduit
             {
                 SkipWhitespace();
                 if (index >= json.Length)
-                    throw new InvalidOperationException("Unexpected end of JSON.");
+                    throw new ToolInputException("Unexpected end of JSON.");
 
                 return json[index] switch
                 {
@@ -36,7 +36,7 @@ namespace Conduit
                     'N' when allowUnityFloats => ParseUnityFloat("NaN"),
                     '-' when allowUnityFloats && index + 1 < json.Length && json[index + 1] == 'I' => ParseUnityFloat("-Infinity"),
                     '-' or >= '0' and <= '9' => new JsonNumberValue { Value = ParseNumber() },
-                    _ => throw new InvalidOperationException(
+                    _ => throw new ToolInputException(
                         $"Unexpected JSON token '{json[index]}'."
                     ),
                 };
@@ -48,7 +48,7 @@ namespace Conduit
             {
                 SkipWhitespace();
                 if (index != json.Length)
-                    throw new InvalidOperationException("Unexpected trailing JSON content.");
+                    throw new ToolInputException("Unexpected trailing JSON content.");
             }
 
             JsonObjectValue ParseObject()
@@ -122,7 +122,7 @@ namespace Conduit
                         continue;
 
                     if (index >= json.Length)
-                        throw new InvalidOperationException("Unexpected end of JSON escape sequence.");
+                        throw new ToolInputException("Unexpected end of JSON escape sequence.");
 
                     builder ??= new();
                     builder.Append(json, segmentStart, index - segmentStart - 1);
@@ -154,7 +154,7 @@ namespace Conduit
                             break;
                         case 'u':
                             if (index + 4 > json.Length)
-                                throw new InvalidOperationException("Unexpected end of JSON unicode escape.");
+                                throw new ToolInputException("Unexpected end of JSON unicode escape.");
 
                             if (!ushort.TryParse(
                                     json.AsSpan(index, 4),
@@ -162,19 +162,19 @@ namespace Conduit
                                     CultureInfo.InvariantCulture,
                                     out var codeUnit
                                 ))
-                                throw new InvalidOperationException("Invalid JSON unicode escape sequence.");
+                                throw new ToolInputException("Invalid JSON unicode escape sequence.");
 
                             builder.Append((char)codeUnit);
                             index += 4;
                             break;
                         default:
-                            throw new InvalidOperationException("Invalid JSON escape sequence.");
+                            throw new ToolInputException("Invalid JSON escape sequence.");
                     }
 
                     segmentStart = index;
                 }
 
-                throw new InvalidOperationException("Unexpected end of JSON string.");
+                throw new ToolInputException("Unexpected end of JSON string.");
             }
 
             string ParseNumber()
@@ -210,7 +210,7 @@ namespace Conduit
             {
                 if (index + literal.Length > json.Length
                     || string.CompareOrdinal(json, index, literal, 0, literal.Length) != 0)
-                    throw new InvalidOperationException($"Expected '{literal}'.");
+                    throw new ToolInputException($"Expected '{literal}'.");
 
                 index += literal.Length;
                 return value;
@@ -243,7 +243,7 @@ namespace Conduit
 
                     int commentEnd = json.IndexOf("*/", index + 2, StringComparison.Ordinal);
                     if (commentEnd < 0)
-                        throw new InvalidOperationException("Unterminated JSON comment.");
+                        throw new ToolInputException("Unterminated JSON comment.");
 
                     index = commentEnd + 2;
                 }
@@ -253,7 +253,7 @@ namespace Conduit
             {
                 SkipWhitespace();
                 if (!TryConsume(character))
-                    throw new InvalidOperationException($"Expected '{character}'.");
+                    throw new ToolInputException($"Expected '{character}'.");
             }
 
             bool TryConsume(char character)

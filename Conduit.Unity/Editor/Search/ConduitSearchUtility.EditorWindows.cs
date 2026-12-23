@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -58,25 +59,17 @@ namespace Conduit
             return matches;
         }
 
-        static List<ResolvedObjectMatch> OpenEditorWindowTypeMatch(ResolvedObjectMatch typeMatch)
+        /// <summary>Finds the one window that a <c>window:</c> query names. Opens it if only its type matches.</summary>
+        internal static EditorWindow ResolveWindow(string query)
         {
-            Type? windowType = null;
-            foreach (var candidate in TypeCache.GetTypesDerivedFrom<EditorWindow>())
-            {
-                if (!string.Equals(candidate.Name, typeMatch.Name, StringComparison.Ordinal))
-                    continue;
+            var match = ResolveTarget(query);
+            if (match.Target is EditorWindow window)
+                return window;
 
-                windowType = candidate;
-                break;
-            }
-
-            if (windowType == null)
-                return new();
-
+            var windowType = TypeCache.GetTypesDerivedFrom<EditorWindow>().First(type => type.Name == match.Name);
             try
             {
-                var window = ConduitEditorWindowDocking.CreateDockedTab(windowType);
-                return new() { CreateMatch(window, ResolvedObjectMatchSource.EditorWindowQuery) };
+                return ConduitEditorWindowDocking.CreateDockedTab(windowType);
             }
             catch (Exception exception)
             {

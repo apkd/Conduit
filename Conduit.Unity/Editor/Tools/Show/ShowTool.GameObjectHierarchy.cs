@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Text;
+using UnityEditor;
 using UnityEngine;
 
 namespace Conduit
@@ -35,13 +36,12 @@ namespace Conduit
 
         static void AppendGameObjectHierarchyDetails(
             StringBuilder builder,
-            GameObject gameObject,
-            bool includeObjectIds = true)
+            GameObject gameObject)
         {
             if (ShouldUseCompactHierarchy(gameObject.transform))
             {
-                AppendGameObject(builder, gameObject, includeObjectIds);
-                AppendCompactGameObjectHierarchy(builder, gameObject.transform, includeObjectIds);
+                AppendGameObject(builder, gameObject);
+                AppendCompactGameObjectHierarchy(builder, gameObject.transform);
                 return;
             }
 
@@ -52,7 +52,7 @@ namespace Conduit
             using var pooledTransforms = ConduitPool.GetPooledList<Transform>(out var transforms);
             gameObject.GetComponentsInChildren(true, transforms);
             foreach (var transform in transforms)
-                AppendGameObject(builder, transform.gameObject, includeObjectIds);
+                AppendGameObject(builder, transform.gameObject);
         }
 
         static bool ShouldUseCompactHierarchy(Transform transform)
@@ -77,26 +77,24 @@ namespace Conduit
 
         static void AppendCompactGameObjectHierarchy(
             StringBuilder builder,
-            Transform root,
-            bool includeObjectIds)
+            Transform root)
         {
             var componentIdentifiers = BuildHierarchyComponentIdentifiers(root);
             AppendComponentLegend(builder, componentIdentifiers);
 
             builder.AppendLine("Hierarchy:");
-            AppendSceneHierarchyRoot(builder, root, componentIdentifiers, includeObjectIds);
+            AppendSceneHierarchyRoot(builder, root, componentIdentifiers);
         }
 
         static void AppendGameObject(
             StringBuilder builder,
-            GameObject gameObject,
-            bool includeObjectIds = true)
+            GameObject gameObject)
         {
             builder.Append("GameObject: ")
-                .Append(ConduitHierarchyPathUtility.BuildHierarchyPath(gameObject.transform));
-            if (includeObjectIds)
-                builder.Append(" [").Append(ConduitObjectId.FormatObjectId(gameObject)).Append(']');
-            builder.AppendLine();
+                .Append(ConduitHierarchyPathUtility.BuildHierarchyPath(gameObject.transform))
+                .Append(" [")
+                .Append(ConduitObjectId.FormatObjectId(gameObject))
+                .AppendLine("]");
 
             using var pooledComponents = ConduitPool.GetPooledList<Component>(out var components);
             gameObject.GetComponents(components);
@@ -116,14 +114,15 @@ namespace Conduit
                     continue;
                 }
 
-                builder.Append("  - ").Append(component.GetType().FullName);
-                if (includeObjectIds)
-                    builder.Append(" [").Append(ConduitObjectId.FormatObjectId(component)).Append(']');
-                builder.AppendLine();
-                AppendSerializableFields(builder, component, 4);
-                AppendNonSerializableFields(builder, component, 4);
+                builder.Append("  - ")
+                    .Append(component.GetType().FullName)
+                    .Append(" [")
+                    .Append(ConduitObjectId.FormatObjectId(component))
+                    .AppendLine(PrefabUtility.IsAddedComponentOverride(component) ? "] (added to this instance)" : "]");
+                AppendFields(builder, component, 4);
             }
 
+            AppendRemovedComponents(builder, gameObject);
             builder.AppendLine();
         }
     }

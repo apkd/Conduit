@@ -78,7 +78,7 @@ namespace Conduit
                 if (string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase))
                     return;
 
-            throw new InvalidOperationException(
+            throw new ToolInputException(
                 $"Asset '{assetPath}' does not match the supported extensions: {string.Join(", ", normalizedExtensions)}."
             );
         }

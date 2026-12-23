@@ -14,7 +14,7 @@ namespace Conduit
             SerializedJsonValueDecoder.ValidateEditablePersistentAsset(target);
             using var pooledValues = ConduitPool.GetPooledDictionary<string, string>(out var values);
             if (!SerializedJsonDiff.TryFlatten(json, values))
-                throw new InvalidOperationException("Material JSON payload was invalid.");
+                throw new ToolInputException("Material JSON payload was invalid.");
 
             using var serializedObject = new SerializedObject(target);
             using var pooledShaderPropertyTypes = ConduitPool.GetPooledDictionary<string, ShaderPropertyType>(out var shaderPropertyTypes);

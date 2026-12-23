@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using UnityEditor.Compilation;
 
@@ -10,7 +11,6 @@ namespace Conduit
 {
     static class UnityTestSearch
     {
-        const int MaxResults = 25;
         static readonly string[] TestMethodAttributeNames =
         {
             "NUnit.Framework.TestAttribute",
@@ -37,7 +37,7 @@ namespace Conduit
             }
 
             var hasDirective = false;
-            var mode = TestSearchMode.Any;
+            bool editMode = false, playMode = false;
             using var pooledTokens = ConduitPool.GetPooledList<string>(out var filterTokens);
             var offset = 0;
             while (offset < query.Length)
@@ -59,23 +59,13 @@ namespace Conduit
 
                 if (token.Equals("editmode".AsSpan(), StringComparison.OrdinalIgnoreCase))
                 {
-                    mode = mode switch
-                    {
-                        TestSearchMode.PlayMode => TestSearchMode.None,
-                        TestSearchMode.None     => TestSearchMode.None,
-                        _                       => TestSearchMode.EditMode,
-                    };
+                    editMode = true;
                     continue;
                 }
 
                 if (token.Equals("playmode".AsSpan(), StringComparison.OrdinalIgnoreCase))
                 {
-                    mode = mode switch
-                    {
-                        TestSearchMode.EditMode => TestSearchMode.None,
-                        TestSearchMode.None     => TestSearchMode.None,
-                        _                       => TestSearchMode.PlayMode,
-                    };
+                    playMode = true;
                     continue;
                 }
 
@@ -86,7 +76,7 @@ namespace Conduit
                 return false;
 
             criteria = new(
-                mode,
+                editMode == playMode ? TestSearchMode.Any : editMode ? TestSearchMode.EditMode : TestSearchMode.PlayMode,
                 filterTokens.Count == 0 ? Array.Empty<string>() : filterTokens.ToArray()
             );
             return true;
@@ -94,9 +84,6 @@ namespace Conduit
 
         internal static string Search(string query, TestSearchCriteria criteria)
         {
-            if (criteria.Mode == TestSearchMode.None)
-                return ConduitSearchUtility.FormatNoMatches(query);
-
             var matches = DiscoverTests(criteria);
             return matches.Count == 0
                 ? ConduitSearchUtility.FormatNoMatches(query)
@@ -118,17 +105,8 @@ namespace Conduit
                              assembly.Mode,
                              criteria
                          ))
-                {
-                    if (!seen.Add(discoveredTest.Name))
-                        continue;
-
-                    matches.Add(discoveredTest);
-                    if (matches.Count >= MaxResults)
-                        break;
-                }
-
-                if (matches.Count >= MaxResults)
-                    break;
+                    if (seen.Add(discoveredTest.Name))
+                        matches.Add(discoveredTest);
             }
 
             matches.Sort(static (left, right) =>
@@ -170,12 +148,13 @@ namespace Conduit
         static string FormatTestMatches(IReadOnlyList<DiscoveredTestMatch> matches)
         {
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            foreach (var match in matches)
+            foreach (var match in matches.Take(ConduitSearchUtility.MaxResults))
                 builder.Append("- ")
                     .Append(match.Name)
                     .Append(" | ")
                     .AppendLine(FormatModeLabel(match.Mode));
 
+            ConduitSearchUtility.AppendTruncationNotice(builder, matches.Count);
             return builder.ToTrimmedString();
         }
 

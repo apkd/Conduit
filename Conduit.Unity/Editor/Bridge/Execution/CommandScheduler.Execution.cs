@@ -135,7 +135,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             if (reloading)

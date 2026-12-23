@@ -21,7 +21,7 @@ namespace Conduit
             var target = matches[0].RequireTarget();
             if (TryGetSceneAssetPath(target, out var sceneAssetPath))
             {
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     $"Target scene '{sceneAssetPath}' cannot be safely and sensibly converted to JSON. " +
                     "Use the `show` tool to display a compact representation of the scene. " +
                     "(Note that the scene needs to be opened to show its contents.) " +
@@ -35,7 +35,7 @@ namespace Conduit
         internal static string FromJsonOverwrite(string query, string json)
         {
             if (string.IsNullOrWhiteSpace(json))
-                throw new InvalidOperationException("JSON payload was empty.");
+                throw new ToolInputException("JSON payload was empty.");
 
             var matches = ConduitSearchUtility.Resolve(query);
             if (matches.Count == 0)
@@ -46,7 +46,7 @@ namespace Conduit
 
             var target = matches[0].RequireTarget();
             if (ShouldRejectSceneObjectOverwrite(EditorApplication.isPlaying, target))
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     "`from_json_overwrite` cannot modify Editor scene objects during play mode."
                 );
 
@@ -56,7 +56,12 @@ namespace Conduit
             afterJson ??= SceneObjectJson.ToJson(updatedTarget);
             using var pooledPaths = ConduitPool.GetPooledList<string>(out var changedPaths);
             SerializedJsonDiff.CollectChangedPaths(beforeJson, afterJson, changedPaths);
-            return SerializedJsonDiff.FormatChangedPathList(changedPaths);
+            var report = SerializedJsonDiff.FormatChangedPathList(changedPaths);
+            var gameObject = updatedTarget.AsGameObject();
+            return changedPaths.Count > 0 && gameObject != null && PrefabUtility.IsPartOfNonAssetPrefabInstance(gameObject)
+                ? $"{report}\nRecorded as overrides on this instance of {PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(gameObject)}. "
+                  + "Edit the prefab asset to change every instance."
+                : report;
         }
 
         internal static bool ShouldRejectSceneObjectOverwrite(bool isPlaying, Object target) =>
@@ -70,7 +75,7 @@ namespace Conduit
                 return json;
 
             if (wrapperTypeName != null)
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     $"JSON wrapper '{wrapperTypeName}' does not match target type '{target.GetType().Name}'."
                 );
 

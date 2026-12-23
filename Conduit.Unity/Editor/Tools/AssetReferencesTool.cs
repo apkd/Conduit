@@ -25,23 +25,8 @@ namespace Conduit
         static string CachePath => ConduitPaths.GetReferenceCachePath();
 
         internal static string GetDependencies(string asset)
-            => ConduitAssetPathUtility.ExpandAssetPaths(asset) switch
-            {
-                { Length: <= 0 }           => $"No assets matched '{asset}'.",
-                { Length: 1 } assetPaths   => GetDependenciesForAssetPath(assetPaths[0]),
-                { Length: > 1 } assetPaths => BuildAmbiguousSelectionMessage(asset, assetPaths, "get_dependencies"),
-            };
-
-        internal static string FindReferencesTo(string asset, bool rebuildCache)
-            => ConduitAssetPathUtility.ExpandAssetPaths(asset) switch
-            {
-                { Length: <= 0 }           => $"No assets matched '{asset}'.",
-                { Length: 1 } assetPaths   => FindReferencesToForAssetPath(assetPaths[0], rebuildCache),
-                { Length: > 1 } assetPaths => BuildAmbiguousSelectionMessage(asset, assetPaths, "find_references_to"),
-            };
-
-        static string GetDependenciesForAssetPath(string assetPath)
         {
+            var assetPath = ConduitAssetPathUtility.ResolveSingleAsset(asset);
             using var pooledDependencies = ConduitPool.GetPooledList<(string Guid, string Path)>(
                 out var dependencies
             );
@@ -71,8 +56,9 @@ namespace Conduit
             return builder.ToString();
         }
 
-        static string FindReferencesToForAssetPath(string assetPath, bool rebuildCache)
+        internal static string FindReferencesTo(string asset, bool rebuildCache)
         {
+            var assetPath = ConduitAssetPathUtility.ResolveSingleAsset(asset);
             if (AssetDatabase.AssetPathToGUID(assetPath) is not { Length: > 0 } assetGuid)
                 throw new InvalidOperationException($"Could not resolve a GUID for asset '{assetPath}'.");
 
@@ -88,7 +74,9 @@ namespace Conduit
 
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             foreach (var guid in referencerGuids)
-                if (AssetDatabase.GUIDToAssetPath(guid) is { Length: > 0 } path)
+                // unity still knows the paths of deleted assets
+                if (AssetDatabase.GUIDToAssetPath(guid) is { Length: > 0 } path
+                    && AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets) == guid)
                 {
                     if (builder.Length > 0)
                         builder.Append('\n');
@@ -100,9 +88,6 @@ namespace Conduit
 
             return builder.ToString();
         }
-
-        static string BuildAmbiguousSelectionMessage(string asset, string[] assetPaths, string commandName)
-            => $"Asset selector '{asset}' matched {assetPaths.Length} assets, but {commandName} requires a single asset.";
 
         static IEnumerable<string> GetDependencyPaths(string path)
         {

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
@@ -82,6 +83,27 @@ sealed class ConduitNativeIndexableAsset : ScriptableObject
 
 sealed class ConduitShowFormatAsset : ScriptableObject
 {
+}
+
+sealed class ConduitShowFieldKindsAsset : ScriptableObject
+{
+    [HideInInspector] public int hiddenNumber = 41;
+    public Dictionary<string, int> scores = new() { ["first"] = 42 };
+    public Dictionary<string, object> containsItself = new();
+    public ConduitShowFieldKindsEntry[] entries = { new() { label = "sword", nested = { weight = 7 } } };
+}
+
+[Serializable]
+sealed class ConduitShowFieldKindsEntry
+{
+    public string label = "";
+    public ConduitShowFieldKindsNested nested = new();
+}
+
+[Serializable]
+sealed class ConduitShowFieldKindsNested
+{
+    public int weight;
 }
 
 sealed class ConduitNestedShowAsset : ScriptableObject

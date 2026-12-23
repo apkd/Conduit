@@ -77,7 +77,7 @@ public sealed partial class ConduitMcpToolsTests
             var diff = ConduitObjectJsonUtility.FromJsonOverwrite(path, json);
             Assert.That(owner.references[0], Is.EqualTo(material));
             Assert.That(diff, Does.Contain("references"));
-            Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"Camera\":{}}"));
+            Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"Camera\":{}}"));
         }
         finally { DeleteTemporaryAsset(path); }
     }
@@ -119,7 +119,7 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void ToJson_SceneAssetThrowsExplicitGuidance()
     {
-        var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.ToJson(SceneAsset));
+        var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.ToJson(SceneAsset));
 
         Assert.That(exception, Is.Not.Null);
         Assert.That(
@@ -297,7 +297,7 @@ public sealed partial class ConduitMcpToolsTests
         var assetPath = CreateTemporaryMaterialAssetCopy();
         try
         {
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"disabledShaderPasses\":[\"MOTIONVECTORS\",\"MotionVectors\"]}}"));
 
@@ -379,7 +379,7 @@ public sealed partial class ConduitMcpToolsTests
         var assetPath = CreateTemporaryMaterialAssetCopy();
         try
         {
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"m_SavedProperties\":{\"m_Ints\":[{\"first\":\"_Surface\",\"second\":1}]}}}"));
 
@@ -398,7 +398,7 @@ public sealed partial class ConduitMcpToolsTests
         var assetPath = CreateTemporaryMaterialAssetCopy();
         try
         {
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"m_SavedProperties\":{\"m_Ints\":[{\"first\":\"_Cull\",\"second\":1}]}}}"));
 
@@ -463,7 +463,7 @@ public sealed partial class ConduitMcpToolsTests
         var assetPath = CreateTemporaryMaterialAssetCopy();
         try
         {
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"m_Shader\":{\"fileID\":4800000}}}"));
 
@@ -482,7 +482,7 @@ public sealed partial class ConduitMcpToolsTests
         var assetPath = CreateTemporaryMaterialAssetCopy();
         try
         {
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"m_SavedProperties\":{\"m_TexEnvs\":[{\"first\":\"_BaseMap\",\"second\":{\"m_Offset\":{\"x\":0.5}}}]}}}"));
 
@@ -503,7 +503,7 @@ public sealed partial class ConduitMcpToolsTests
         {
             var beforeJson = ConduitObjectJsonUtility.ToJson(assetPath);
 
-            var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
                 assetPath,
                 "{\"Material\":{\"m_CustomRenderQueue\":2500,\"m_Shader\":{\"fileID\":4800000}}}"));
 
@@ -615,7 +615,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(gameObject, Is.Not.Null);
         var originalName = gameObject!.name;
 
-        var exception = Assert.Throws<InvalidOperationException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+        var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
             ConduitObjectId.FormatObjectId(gameObject),
             "{\"Transform\":{\"m_Name\":\"WrongWrapper\"}}"));
 

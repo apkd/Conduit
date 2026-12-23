@@ -38,6 +38,25 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void Resolve_AcceptsPrintedSceneLocation()
+    {
+        var match = ConduitSearchUtility.Resolve("/Main Camera").Single();
+        var otherScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+        try
+        {
+            var duplicate = new GameObject(match.Name);
+            SceneManager.MoveGameObjectToScene(duplicate, otherScene);
+
+            Assert.That(ConduitSearchUtility.Resolve("/Main Camera"), Has.Count.EqualTo(2));
+            Assert.That(ConduitSearchUtility.Resolve(match.Location).Single().Target, Is.SameAs(match.Target));
+        }
+        finally
+        {
+            EditorSceneManager.CloseScene(otherScene, removeScene: true);
+        }
+    }
+
+    [Test]
     public void ObjectId_RoundTripsAcrossUnityVersions()
     {
         var camera = Camera.main;
@@ -47,6 +66,9 @@ public sealed partial class ConduitMcpToolsTests
             ConduitObjectId.ResolveObjectId(ConduitObjectId.GetObjectId(camera)),
             Is.SameAs(camera)
         );
+
+        Assert.That(BridgeObjectId.TryParse("-4366", out var signed), Is.True);
+        Assert.That(BridgeObjectId.Format(signed), Does.EndWith(":-4366"));
     }
 
     [Test]
@@ -128,13 +150,80 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void PrefabShowOmitsTemporaryObjectIds()
+    public void Show_PrefabAssetIdsResolveToItsEditableObjects()
     {
-        var output = ShowTool.Show(TestAssetsRoot + "/MissingScriptFixture.prefab");
+        var assetPath = TestAssetsRoot + "/MissingScriptFixture.prefab";
+        var output = ShowTool.Show(assetPath);
 
-        Assert.That(output, Does.Contain("Object IDs are omitted because prefab contents are temporary."));
-        Assert.That(output, Does.Not.Contain("eid:"));
-        Assert.That(output, Does.Not.Contain("id:"));
+        var transform = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath).transform;
+        Assert.That(output, Does.Contain($"[{ConduitObjectId.FormatObjectId(transform)}]"));
+    }
+
+    [Test]
+    public void Show_ListsHiddenAndUnserializedFieldsAndStructElements()
+    {
+        var target = ScriptableObject.CreateInstance<ConduitShowFieldKindsAsset>();
+        try
+        {
+            target.containsItself["self"] = target.containsItself;
+            var output = ShowTool.Show(ConduitObjectId.FormatObjectId(target));
+            Assert.That(output, Does.Contain("- hiddenNumber: 41 (hidden)"));
+            Assert.That(output, Does.Contain("- scores: {\"first\"=>42}"));
+            Assert.That(output, Does.Contain("- entries: [{label=\"sword\", nested={weight=7}}]"));
+            Assert.That(output, Does.Contain("- containsItself: {\"self\"=>{\"self\"=>"));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+    }
+
+    [Test]
+    public void Show_MaterialListsItsShaderProperties()
+    {
+        var shader = AssetDatabase.LoadAssetAtPath<Material>(MaterialAsset).shader;
+        var name = Enumerable.Range(0, shader.GetPropertyCount())
+            .Where(index => (shader.GetPropertyFlags(index) & ShaderPropertyFlags.HideInInspector) == 0)
+            .Select(shader.GetPropertyName)
+            .First();
+
+        Assert.That(ShowTool.Show(MaterialAsset), Does.Contain($"- {name}: "));
+    }
+
+    [Test]
+    public void Show_PrefabInstanceNamesItsSourceAndOverrides()
+    {
+        var assetPath = ConduitTestAssets.GetTemporaryPath("UnitTests", $"ShowPrefab_{Guid.NewGuid():N}.prefab");
+        var source = new GameObject("ConduitShowPrefab", typeof(BoxCollider), typeof(SphereCollider));
+        GameObject? instance = null;
+        try
+        {
+            var prefab = PrefabUtility.SaveAsPrefabAsset(source, assetPath);
+            instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            var reply = ConduitObjectJsonUtility.FromJsonOverwrite(
+                ConduitObjectId.FormatObjectId(instance.GetComponent<BoxCollider>()),
+                "{\"BoxCollider\":{\"m_IsTrigger\":true}}"
+            );
+            Assert.That(reply, Does.Contain($"overrides on this instance of {assetPath}"));
+
+            var added = instance.AddComponent<CapsuleCollider>();
+            UnityEngine.Object.DestroyImmediate(instance.GetComponent<SphereCollider>());
+            var output = ShowTool.Show(ConduitObjectId.FormatObjectId(instance));
+            Assert.That(output, Does.Contain($"Prefab instance: {assetPath}\n"));
+            Assert.That(output, Does.Contain("- m_IsTrigger: true (override)"));
+            Assert.That(output, Does.Contain($"[{ConduitObjectId.FormatObjectId(added)}] (added to this instance)"));
+            Assert.That(output, Does.Contain("SphereCollider (removed from this instance)"));
+
+            AssetDatabase.DeleteAsset(assetPath);
+            Assert.That(ShowTool.Show(ConduitObjectId.FormatObjectId(instance)), Does.Contain("prefab asset is missing"));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(source);
+            if (instance != null)
+                UnityEngine.Object.DestroyImmediate(instance);
+            DeleteTemporaryAsset(assetPath);
+        }
     }
 
     [Test]
@@ -538,12 +627,23 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void Search_TestQuery_ReportsTruncationOfASortedList()
+    {
+        var result = ConduitSearchUtility.Search("t:test editmode playmode ConduitMcpToolsTests");
+        var names = result.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.StartsWith("- ")).ToArray();
+
+        Assert.That(names, Is.EqualTo(names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase)));
+        Assert.That(result, Does.Contain($"Showing the first {names.Length} results; additional matches were omitted."));
+        Assert.That(names[0], Is.EqualTo(ConduitSearchUtility.Search("t:test " + names[0].Split(' ')[1])));
+    }
+
+    [Test]
     public void Search_TestQuery_PlayModeFilterListsRuntimeBridgeTests()
     {
         if (Type.GetType("RuntimeBridgeTests, Conduit.Tests.PlayMode") == null)
             Assert.Ignore("The opt-in runtime test assembly is not enabled in this project.");
 
-        var result = ConduitSearchUtility.Search("t:test playmode");
+        var result = ConduitSearchUtility.Search("t:test playmode RuntimeBridgeTests");
 
         Assert.That(result, Does.Contain("RuntimeBridgeTests.ArtifactTransferRejectsModifiedContent | PlayMode"));
         Assert.That(result, Does.Not.Contain(" | EditMode"));
@@ -599,14 +699,44 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void Show_QueryWithUnsupportedOrSyntaxAndNoMatchesExplainsConstraint()
     {
-        var result = ShowTool.Show("t:prefab ConduitMissingAlpha OR t:prefab ConduitMissingBeta");
+        var exception = Assert.Throws<ToolInputException>(() => ShowTool.Show("t:prefab ConduitMissingAlpha OR t:prefab ConduitMissingBeta"));
 
         Assert.That(
-            result,
-            Is.EqualTo(
+            exception!.Message,
+            Does.StartWith(
                 "Unity search does not support OR operators. Run separate queries instead."
             )
         );
+    }
+
+    [Test]
+    public void SearchFindsAnAssetRightAfterItsImport()
+    {
+        var path = CreateTemporaryMaterialAsset(MaterialShaderAsset);
+        try
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            foreach (var query in new[] { name, $"t:Material {name}", $"p: {name}" })
+                Assert.That(ConduitSearchUtility.ResolveTarget(query).AssetPath, Is.EqualTo(path));
+
+            Assert.That(ConduitSearchUtility.Resolve($"t:Prefab {name}"), Is.Empty);
+            Assert.That(ConduitSearchUtility.Resolve($"t:Material t:Shader {name}"), Is.Empty);
+        }
+        finally
+        {
+            DeleteTemporaryAsset(path);
+        }
+    }
+
+    [Test]
+    public void InvalidQueryIsAnErrorUnlessOneProviderUnderstandsIt()
+    {
+        var exception = Assert.Throws<ToolInputException>(() => ConduitSearchUtility.Search("t:material ("));
+        Assert.That(exception!.Message, Does.Contain("Invalid search query"));
+
+        var partial = ConduitSearchUtility.Search("conduitMissingFilter:1");
+        Assert.That(partial, Does.StartWith("No matches for 'conduitMissingFilter:1'."));
+        Assert.That(partial, Does.Contain("asset search:"));
     }
 
     [Test]
@@ -614,6 +744,11 @@ public sealed partial class ConduitMcpToolsTests
     {
         RequireInteractiveEditorWindows();
 
+        Assert.That(ConduitSearchUtility.Search("window:CaptureProbe"), Does.Contain("EditorWindow type"));
+        Assert.Throws<ToolInputException>(() => ShowTool.Show("window:CaptureProbe"));
+        Assert.That(Resources.FindObjectsOfTypeAll<ConduitCaptureProbeWindow>(), Is.Empty);
+
+        OpenScreenshotTestWindow<ConduitCaptureProbeWindow>();
         var result = ShowTool.Show("window:CaptureProbe");
 
         Assert.That(result, Does.Contain("Editor Window: Conduit Capture Probe"));

@@ -56,34 +56,22 @@ namespace Conduit
         {
             var normalizedTarget = target?.Trim() ?? "";
             if (normalizedTarget.Length == 0)
-                throw new InvalidOperationException("Screenshot target was empty.");
+                throw new ToolInputException("Screenshot target was empty.");
 
             if (string.Equals(normalizedTarget, "editor", StringComparison.OrdinalIgnoreCase))
                 return await CaptureEditorAsync();
 
-            if (string.Equals(normalizedTarget, "game_view", StringComparison.OrdinalIgnoreCase))
-                return await CaptureGameViewAsync();
-
-            if (string.Equals(normalizedTarget, "scene_view", StringComparison.OrdinalIgnoreCase))
-                return await CaptureSceneViewAsync();
-
-            if (normalizedTarget.StartsWith("window:", StringComparison.OrdinalIgnoreCase))
-                return await CaptureEditorWindowTargetAsync(normalizedTarget);
+            if (string.Equals(normalizedTarget, "game_view", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalizedTarget, "scene_view", StringComparison.OrdinalIgnoreCase)
+                || normalizedTarget.StartsWith("window:", StringComparison.OrdinalIgnoreCase))
+                return await CaptureEditorViewAsync(normalizedTarget);
 
             if (ConduitAssetPathUtility.TryResolveAssetPath(normalizedTarget, out var assetPath)
                 && assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
                 return await CaptureSceneAssetAsync(assetPath);
 
-            return await CaptureResolvedTargetAsync(normalizedTarget);
+            return await CaptureResolvedMatchAsync(ConduitSearchUtility.ResolveTarget(normalizedTarget));
         }
-
-        static async Task<string> CaptureResolvedTargetAsync(string target)
-            => ConduitSearchUtility.Resolve(target) switch
-            {
-                { Count: 0 }           => $"No matches for '{target}'.",
-                { Count: 1 } matches   => await CaptureResolvedMatchAsync(matches[0]),
-                { Count: > 1 } matches => ConduitSearchUtility.FormatMatches(matches, includeHint: true),
-            };
 
         static async Task<string> CaptureResolvedMatchAsync(ResolvedObjectMatch match)
         {
@@ -143,53 +131,10 @@ namespace Conduit
             }
         }
 
-        static async Task<string> CaptureEditorWindowTargetAsync(string target)
-        {
-            EnsureCanRenderScreenshot(target);
-            if (string.IsNullOrWhiteSpace(target["window:".Length..].Trim()))
-                throw new InvalidOperationException("Editor window screenshot target was empty.");
-
-            var initialState = EditorCaptureSource.EditorWindowState.Capture();
-            return ConduitSearchUtility.Resolve(target) switch
-            {
-                { Count: 0 }           => $"No matches for '{target}'.",
-                { Count: 1 } matches   => await CaptureMatchAsync(matches[0]),
-                { Count: > 1 } matches => ConduitSearchUtility.FormatMatches(matches, includeHint: true),
-            };
-
-            async Task<string> CaptureMatchAsync(ResolvedObjectMatch match)
-            {
-                if (match.Target is not EditorWindow window)
-                    throw new InvalidOperationException($"Target '{match.Name}' is not an editor window.");
-
-                var displayName = ConduitSearchUtility.GetEditorWindowDisplayName(window);
-                return await CaptureLiveEditorSourceAsync(
-                    await EditorCaptureSource.CreateWindowAsync(
-                        window,
-                        displayName,
-                        initialState
-                    ),
-                    displayName
-                );
-            }
-        }
-
-        static async Task<string> CaptureGameViewAsync()
-        {
-            EnsureCanRenderScreenshot("game_view");
-            return await CaptureLiveEditorSourceAsync("game_view", "game_view");
-        }
-
-        static async Task<string> CaptureSceneViewAsync()
-        {
-            EnsureCanRenderScreenshot("scene_view");
-            return await CaptureLiveEditorSourceAsync("scene_view", "scene_view");
-        }
-
         static async Task<string> CaptureSceneAssetAsync(string sceneAssetPath)
         {
             if (EditorApplication.isPlaying)
-                throw new InvalidOperationException("Scene asset screenshots are only supported in edit mode.");
+                throw new ToolInputException("Scene asset screenshots are only supported in edit mode.");
 
             EnsureCanRenderScreenshot(Path.GetFileNameWithoutExtension(sceneAssetPath));
             var previewScene = EditorSceneManager.OpenPreviewScene(sceneAssetPath);

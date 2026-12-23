@@ -76,7 +76,7 @@ namespace Conduit
                 || !ReferenceEquals(targetContainer, GetContainerWindow(maximized)))
                 return;
 
-            throw new InvalidOperationException(
+            throw new ToolInputException(
                 $"Cannot show '{target}' while editor window '{maximized.titleContent.text}' is maximized. Restore the editor layout first."
             );
         }
@@ -122,7 +122,7 @@ namespace Conduit
         {
             var maximized = GetMaximizedWindow();
             if (maximized != null && IsMainContainer(GetContainerWindow(maximized)))
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     $"Cannot show '{windowType.Name}' while editor window '{maximized.titleContent.text}' is maximized. Restore the editor layout first."
                 );
 

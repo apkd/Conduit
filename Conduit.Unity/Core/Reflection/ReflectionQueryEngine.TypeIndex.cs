@@ -69,6 +69,12 @@ namespace Conduit
 
         static void AppendAssemblyTypes(List<Type> types, Assembly assembly, StringBuilder warnings)
         {
+            // snippets and detours stay loaded until the next domain reload and would flood every later search.
+            var assemblyName = GetAssemblyName(assembly);
+            if (assemblyName.StartsWith("ConduitSnippet_", StringComparison.Ordinal)
+                || assemblyName.StartsWith("ConduitDetour_", StringComparison.Ordinal))
+                return;
+
             try
             {
                 types.AddRange(assembly.GetTypes());
@@ -104,19 +110,16 @@ namespace Conduit
 
         static TypeIndex SortIndex(List<Type> types)
         {
-            var entries = new TypeSortEntry[types.Count];
-            for (var index = 0; index < types.Count; index++)
+            var entries = new List<TypeSortEntry>(types.Count);
+            foreach (var type in types)
             {
-                var type = types[index];
                 var info = CreateTypeSearchInfo(type);
-                entries[index] = new(
-                    type,
-                    info
-                );
+                if (!IsPerAssemblyCopy(info))
+                    entries.Add(new(type, info));
             }
 
             // precomputed keys avoid repeated Mono reflection and cache lookups in the O(n log n) sort.
-            Array.Sort(entries, static (left, right) =>
+            entries.Sort(static (left, right) =>
             {
                 var assembly = string.Compare(
                     left.SearchInfo.AssemblyName,
@@ -132,9 +135,9 @@ namespace Conduit
                     );
             });
 
-            var sortedTypes = new Type[entries.Length];
-            var searchInfos = new TypeSearchInfo[entries.Length];
-            for (var index = 0; index < entries.Length; index++)
+            var sortedTypes = new Type[entries.Count];
+            var searchInfos = new TypeSearchInfo[entries.Count];
+            for (var index = 0; index < entries.Count; index++)
             {
                 sortedTypes[index] = entries[index].Type;
                 searchInfos[index] = entries[index].SearchInfo;
@@ -142,6 +145,12 @@ namespace Conduit
 
             return new(sortedTypes, searchInfos);
         }
+
+        // compilers emit these into every assembly, so hundreds of copies would bury the types people search for.
+        static bool IsPerAssemblyCopy(TypeSearchInfo info)
+            => info.FullName.StartsWith("<PrivateImplementationDetails>", StringComparison.Ordinal)
+               || info.FullName.StartsWith("UnitySourceGeneratedAssemblyMonoScriptTypes_v1", StringComparison.Ordinal)
+               || info.FullName == "Microsoft.CodeAnalysis.EmbeddedAttribute";
 
         static TypeIndex MergeTypes(TypeIndex existing, IReadOnlyList<Type> added)
         {

@@ -117,6 +117,9 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(AssetReferencesTool.FindReferencesTo(MaterialAsset, false), Does.Contain(path));
             Assert.That(AssetReferencesTool.FindReferencesTo(replacementPath, false), Does.Not.Contain(path));
 
+            Assert.That(AssetDatabase.DeleteAsset(path), Is.True);
+            Assert.That(AssetReferencesTool.FindReferencesTo(MaterialAsset, false), Does.Not.Contain(path));
+
             void Assign(Material material)
             {
                 owner.references[0] = material;
@@ -143,18 +146,18 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void GetDependencies_PatternWithMultipleMatchesReportsAmbiguity()
     {
-        var output = AssetReferencesTool.GetDependencies($"{TestAssetsRoot}/*.*");
+        var exception = Assert.Throws<ToolInputException>(() => AssetReferencesTool.GetDependencies($"{TestAssetsRoot}/*.*"));
 
-        Assert.That(output, Does.StartWith($"Asset selector '{TestAssetsRoot}/*.*' matched "));
-        Assert.That(output, Does.Contain("requires a single asset"));
+        Assert.That(exception!.Message, Does.Contain($"'{TestAssetsRoot}/*.*'"));
+        Assert.That(exception.Message, Does.Contain("requires a single asset"));
     }
 
     [Test]
     public void FindReferencesTo_PatternWithNoMatchesReportsNoResults()
     {
-        var output = AssetReferencesTool.FindReferencesTo($"{TestAssetsRoot}/Nope*.asset", true);
+        var exception = Assert.Throws<ToolInputException>(() => AssetReferencesTool.FindReferencesTo($"{TestAssetsRoot}/Nope*.asset", true));
 
-        Assert.That(output, Is.EqualTo($"No assets matched '{TestAssetsRoot}/Nope*.asset'."));
+        Assert.That(exception!.Message, Is.EqualTo($"No assets matched '{TestAssetsRoot}/Nope*.asset'."));
     }
 
     [Test]

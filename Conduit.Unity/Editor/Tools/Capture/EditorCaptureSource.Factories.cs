@@ -91,20 +91,8 @@ namespace Conduit
 
         static async Task<EditorCaptureSource> CreateWindowAsync(string target)
         {
-            if (string.IsNullOrWhiteSpace(target["window:".Length..]))
-                throw new InvalidOperationException("Editor window recording target was empty.");
-
             var initialState = EditorWindowState.Capture();
-            var matches = ConduitSearchUtility.Resolve(target);
-            if (matches.Count == 0)
-                throw new InvalidOperationException($"No matches for '{target}'.");
-
-            if (matches.Count > 1)
-                throw new InvalidOperationException(ConduitSearchUtility.FormatMatches(matches, includeHint: true));
-
-            if (matches[0].Target is not EditorWindow window)
-                throw new InvalidOperationException($"Target '{matches[0].Name}' is not an editor window.");
-
+            var window = ConduitSearchUtility.ResolveWindow(target);
             return await CreateWindowAsync(
                 window,
                 ConduitSearchUtility.GetEditorWindowDisplayName(window),
@@ -112,7 +100,7 @@ namespace Conduit
             );
         }
 
-        internal static async Task<EditorCaptureSource> CreateWindowAsync(
+        static async Task<EditorCaptureSource> CreateWindowAsync(
             EditorWindow window,
             string displayName,
             EditorWindowState initialState)

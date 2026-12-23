@@ -74,11 +74,8 @@ namespace Conduit
             // keep their precise lookup semantics and can still be adapted to components in memory.
             List<ResolvedObjectMatch> matches;
             if (normalizedQuery.Length > 0
-                && ConduitSearchUtility.TryResolveDirect(
-                    normalizedQuery,
-                    includeAllSearchResults ? int.MaxValue : 25,
-                    out var directMatches
-                ))
+                // the filter below needs every candidate to tell whether the match is unique
+                && ConduitSearchUtility.TryResolveDirect(normalizedQuery, int.MaxValue, out var directMatches))
                 matches = directMatches;
             else
                 matches = ResolveTypedSearchQuery(

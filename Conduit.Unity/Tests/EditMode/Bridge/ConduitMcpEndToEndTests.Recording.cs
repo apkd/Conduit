@@ -134,7 +134,7 @@ public sealed partial class ConduitMcpEndToEndTests
 
         Task<McpToolCallResult> StartAsync(bool adjustDeltaTime) => client.CallToolAsync(
             BridgeCommandTypes.Record, Args(("projectPath", projectPath), ("action", "start"),
-                ("adjustDeltaTime", adjustDeltaTime), ("audio", false), ("format", "x264"), ("resolution_scale", 0.25f)));
+                ("adjustDeltaTime", adjustDeltaTime), ("audio", false), ("format", "x264"), ("resolutionScale", 0.25f)));
 
         Task<McpToolCallResult> RecordAsync(string action, CancellationToken ct = default) => client.CallToolAsync(
             BridgeCommandTypes.Record, Args(("projectPath", projectPath), ("action", action)),

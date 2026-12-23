@@ -136,10 +136,10 @@ public sealed partial class ConduitMcpToolsTests
     [TestCase(typeof(InvalidReader))]
     [TestCase(typeof(UnpairedReader))]
     public void RecordingProvider_RejectsInvalidHooksBeforeCapture(Type candidate)
-        => Assert.Throws<InvalidOperationException>(() => RecordingHooks.Discover(new[] { candidate }));
+        => Assert.Throws<ToolInputException>(() => RecordingHooks.Discover(new[] { candidate }));
 
     [Test]
     public void RecordingProvider_RejectsAmbiguousProjectsRatherThanPickingTheFirst()
-        => Assert.Throws<InvalidOperationException>(() =>
+        => Assert.Throws<ToolInputException>(() =>
             RecordingHooks.Discover(new[] { typeof(RecordingMix), typeof(RecordingFilter) }));
 }

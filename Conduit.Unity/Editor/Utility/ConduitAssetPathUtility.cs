@@ -1,7 +1,9 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -39,14 +41,14 @@ namespace Conduit
         internal static string ResolveAssetPath(string asset)
         {
             if (string.IsNullOrWhiteSpace(asset))
-                throw new InvalidOperationException("Asset identifier was empty.");
+                throw new ToolInputException("Asset identifier was empty.");
 
             var normalizedInput = NormalizeInput(asset);
             if (ConduitPatternUtility.IsLikelyGuid(normalizedInput.AsSpan()))
                 normalizedInput = AssetDatabase.GUIDToAssetPath(normalizedInput);
 
             if (string.IsNullOrWhiteSpace(normalizedInput))
-                throw new InvalidOperationException($"Could not resolve asset '{asset}'.");
+                throw new ToolInputException($"Could not resolve asset '{asset}'.");
 
             if (TryConvertAbsolutePath(normalizedInput, out var absoluteAssetPath))
                 normalizedInput = absoluteAssetPath;
@@ -54,13 +56,30 @@ namespace Conduit
             if (TryResolveExistingPath(normalizedInput, out var resolvedAssetPath))
                 return resolvedAssetPath;
 
-            throw new InvalidOperationException($"Asset '{asset}' does not exist in the Unity project.");
+            throw new ToolInputException($"Asset '{asset}' does not exist in the Unity project.");
         }
 
         internal static string[] ExpandAssetPaths(string assetPattern, params string[] allowedExtensions)
+            => EnumerateAssets(assetPattern, allowedExtensions)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+        /// <summary>Finds the one asset that a path, GUID or pattern names. Stops at the second match.</summary>
+        internal static string ResolveSingleAsset(string assetPattern)
+            => EnumerateAssets(assetPattern).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray() switch
+            {
+                { Length: 1 } paths => paths[0],
+                { Length: 0 }       => throw new ToolInputException($"No assets matched '{assetPattern}'."),
+                var paths           => throw new ToolInputException(
+                    $"'{assetPattern}' matches more than one asset, for example '{paths[0]}' and '{paths[1]}'. This tool requires a single asset."
+                ),
+            };
+
+        static IEnumerable<string> EnumerateAssets(string assetPattern, params string[] allowedExtensions)
         {
             if (string.IsNullOrWhiteSpace(assetPattern))
-                throw new InvalidOperationException("Asset pattern was empty.");
+                throw new ToolInputException("Asset pattern was empty.");
 
             var normalizedExtensions = ConduitPatternUtility.NormalizeExtensions(allowedExtensions);
             var normalizedPattern = NormalizeInput(assetPattern);

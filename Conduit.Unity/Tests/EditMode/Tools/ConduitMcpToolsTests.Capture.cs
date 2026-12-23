@@ -51,11 +51,18 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(longRun.FrameCount, Is.EqualTo(6650L * 60));
     }
 
+    [Test]
+    public void RecordSettings_FollowTheEditorModeByDefault()
+    {
+        var settings = new RecordSettings("game_view", 2, null, 60, 1, "gif", 23);
+        Assert.That(settings.AdjustDeltaTime, Is.EqualTo(EditorApplication.isPlaying));
+    }
+
     [TestCase("webm", true)]
     [TestCase("gif", true)]
     [TestCase("x264", false)]
     public void RecordSettings_RequireDurationOutsideFixedStepMp4(string format, bool adjusted)
-        => Assert.Throws<InvalidOperationException>(
+        => Assert.Throws<ToolInputException>(
             () => new RecordSettings("game_view", null, adjusted, 60, 1, format, 23));
 
     [Test]
@@ -160,7 +167,7 @@ public sealed partial class ConduitMcpToolsTests
 
     [TestCase("duration_seconds=0", "durationSeconds")]
     [TestCase("frame_rate=0", "frameRate")]
-    [TestCase("resolution_scale=1.1", "resolution_scale")]
+    [TestCase("resolution_scale=1.1", "resolutionScale")]
     [TestCase("format=avi", "format")]
     [TestCase("crf=64", "crf")]
     public void RecordSettings_RejectInvalidValues(string replacement, string expectedDiagnostic)
@@ -180,7 +187,7 @@ public sealed partial class ConduitMcpToolsTests
             if (args[index].StartsWith(key + "=", StringComparison.Ordinal))
                 args[index] = replacement;
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<ToolInputException>(
             () => RecordSettings.Parse(args)
         );
         Assert.That(exception!.Message, Does.Contain(expectedDiagnostic));
@@ -237,7 +244,7 @@ public sealed partial class ConduitMcpToolsTests
             return;
         }
 
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = Assert.ThrowsAsync<ToolInputException>(
             async () => await InvokeScreenshotAsync(ConduitObjectId.FormatObjectId(camera))
         );
         Assert.That(exception, Is.Not.Null);
@@ -267,7 +274,7 @@ public sealed partial class ConduitMcpToolsTests
             }
             else
             {
-                var exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await InvokeScreenshotAsync(assetPath));
+                var exception = Assert.ThrowsAsync<ToolInputException>(async () => await InvokeScreenshotAsync(assetPath));
                 Assert.That(exception, Is.Not.Null);
                 Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity editor window"));
             }
@@ -376,26 +383,26 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public async Task Screenshot_AmbiguousQueryRequestsDisambiguation()
+    public void Screenshot_AmbiguousQueryRequestsDisambiguation()
     {
-        var result = await InvokeScreenshotAsync("ConduitDirtySave");
+        var result = Assert.ThrowsAsync<ToolInputException>(() => InvokeScreenshotAsync("ConduitDirtySave"))!.Message;
 
         Assert.That(result, Does.Contain("Multiple objects match your query."));
         Assert.That(result, Does.Contain("ConduitDirtySave"));
     }
 
     [Test]
-    public async Task Screenshot_WindowTarget_NoMatchesReportsNoResults()
+    public void Screenshot_WindowTarget_NoMatchesReportsNoResults()
     {
         RequireInteractiveEditorWindows();
 
-        var result = await InvokeScreenshotAsync("window:NoSuchConduitScreenshotWindow");
+        var result = Assert.ThrowsAsync<ToolInputException>(() => InvokeScreenshotAsync("window:NoSuchConduitScreenshotWindow"))!.Message;
 
         Assert.That(result, Is.EqualTo("No matches for 'window:NoSuchConduitScreenshotWindow'."));
     }
 
     [Test]
-    public async Task Screenshot_WindowTarget_AmbiguousOpenWindowQueryRequestsDisambiguation()
+    public void Screenshot_WindowTarget_AmbiguousOpenWindowQueryRequestsDisambiguation()
     {
         RequireInteractiveEditorWindows();
 
@@ -405,7 +412,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(ConduitEditorWindowDocking.IsDockedInMainWindow(alphaWindow), Is.True);
         Assert.That(ConduitEditorWindowDocking.IsDockedInMainWindow(betaWindow), Is.True);
 
-        var result = await InvokeScreenshotAsync("window:window match");
+        var result = Assert.ThrowsAsync<ToolInputException>(() => InvokeScreenshotAsync("window:window match"))!.Message;
 
         Assert.That(result, Does.Contain("Multiple editor windows match your query."));
         Assert.That(result, Does.Contain("Conduit Window Match Alpha | EditorWindow:Conduit Window Match Alpha (ConduitWindowMatchAlphaWindow)"));
@@ -413,11 +420,11 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public async Task Screenshot_WindowTarget_AmbiguousWindowTypeQueryRequestsDisambiguation()
+    public void Screenshot_WindowTarget_AmbiguousWindowTypeQueryRequestsDisambiguation()
     {
         RequireInteractiveEditorWindows();
 
-        var result = await InvokeScreenshotAsync("window:TypeMatch");
+        var result = Assert.ThrowsAsync<ToolInputException>(() => InvokeScreenshotAsync("window:TypeMatch"))!.Message;
 
         Assert.That(result, Does.Contain("Multiple editor windows match your query."));
         Assert.That(result, Does.Contain("ConduitTypeMatchAlphaWindow | EditorWindow type"));
@@ -444,7 +451,7 @@ public sealed partial class ConduitMcpToolsTests
             return;
         }
 
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await InvokeScreenshotAsync("window:CaptureProbe"));
+        var exception = Assert.ThrowsAsync<ToolInputException>(async () => await InvokeScreenshotAsync("window:CaptureProbe"));
         Assert.That(exception, Is.Not.Null);
         Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity editor window"));
     }
@@ -524,7 +531,7 @@ public sealed partial class ConduitMcpToolsTests
         {
             var previouslyFocusedWindow = EditorWindow.focusedWindow;
             var wasApplicationActive = UnityEditorInternal.InternalEditorUtility.isApplicationActive;
-            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+            var exception = Assert.ThrowsAsync<ToolInputException>(
                 async () => await InvokeScreenshotAsync("game_view")
             );
 

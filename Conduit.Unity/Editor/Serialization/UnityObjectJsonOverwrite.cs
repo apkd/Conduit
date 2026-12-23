@@ -24,7 +24,7 @@ namespace Conduit
         {
             afterJson = null;
             if (target == null)
-                throw new InvalidOperationException("Resolved object was null.");
+                throw new ToolInputException("Resolved object was null.");
 
             if (target is Material material)
                 return MaterialJsonOverwrite.Apply(material, json);
@@ -68,7 +68,7 @@ namespace Conduit
         static Object OverwritePrefabAssetObject(Object target, string json)
         {
             if (AssetDatabase.GetAssetPath(target) is not { Length: > 0 } assetPath)
-                throw new InvalidOperationException("Could not resolve prefab asset path for overwrite target.");
+                throw new ToolInputException("Could not resolve prefab asset path for overwrite target.");
 
             var id = GlobalObjectId.GetGlobalObjectIdSlow(target);
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
@@ -85,10 +85,10 @@ namespace Conduit
                     EditorSceneManager.MarkSceneDirty(stage!.scene);
                 PrefabUtility.SaveAsPrefabAsset(root, assetPath, out var saved);
                 if (!saved)
-                    throw new InvalidOperationException($"Failed to save prefab '{assetPath}'.");
+                    throw new ToolInputException($"Failed to save prefab '{assetPath}'.");
                 AssetDatabase.SaveAssets();
                 return GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id)
-                       ?? throw new InvalidOperationException($"Could not reload prefab object '{id}'.");
+                       ?? throw new ToolInputException($"Could not reload prefab object '{id}'.");
             }
             finally
             {
@@ -100,11 +100,11 @@ namespace Conduit
         static string OverwriteSceneObject(Object target, string json, string beforeJson)
         {
             var gameObject = target.AsGameObject()
-                             ?? throw new InvalidOperationException("Could not resolve the owning scene object.");
+                             ?? throw new ToolInputException("Could not resolve the owning scene object.");
 
             var scene = gameObject.scene;
             if (!scene.IsValid() || !scene.isLoaded)
-                throw new InvalidOperationException("Resolved scene object does not belong to a loaded scene.");
+                throw new ToolInputException("Resolved scene object does not belong to a loaded scene.");
 
             Undo.RecordObject(target, UndoName);
             SceneObjectJson.Overwrite(target, json);
@@ -137,7 +137,7 @@ namespace Conduit
         {
             var fileId = Unsupported.GetLocalIdentifierInFileForPersistentObject(target);
             if (fileId == 0)
-                throw new InvalidOperationException($"Prefab object '{target.name}' has no file ID.");
+                throw new ToolInputException($"Prefab object '{target.name}' has no file ID.");
             Object[] candidates = target is GameObject
                 ? Array.ConvertAll(root.GetComponentsInChildren<Transform>(true), transform => (Object)transform.gameObject)
                 : root.GetComponentsInChildren(target.GetType(), true);
@@ -148,11 +148,11 @@ namespace Conduit
                 if (getPrefabFileId(candidate) != fileId)
                     continue;
                 if (match != null)
-                    throw new InvalidOperationException($"Ambiguous prefab file ID {fileId}.");
+                    throw new ToolInputException($"Ambiguous prefab file ID {fileId}.");
                 match = candidate;
             }
 
-            return match ?? throw new InvalidOperationException($"Could not identify prefab object with file ID {fileId}.");
+            return match ?? throw new ToolInputException($"Could not identify prefab object with file ID {fileId}.");
         }
 
         static void MarkPrefabOverrideIfNeeded(Object target)

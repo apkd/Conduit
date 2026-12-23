@@ -33,7 +33,7 @@ namespace Conduit
                 if (File.Exists(configured))
                     return configured;
 
-                throw new InvalidOperationException(
+                throw new ToolInputException(
                     $"CONDUIT_FFMPEG_PATH points to a missing file: {configured}"
                 );
             }
@@ -72,7 +72,7 @@ namespace Conduit
                 if (File.Exists(candidate))
                     return candidate;
 
-            throw new InvalidOperationException(
+            throw new ToolInputException(
                 "FFmpeg was not found. Install it on PATH or set CONDUIT_FFMPEG_PATH to its executable."
             );
         }

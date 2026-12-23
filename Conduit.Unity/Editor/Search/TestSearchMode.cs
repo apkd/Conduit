@@ -7,6 +7,5 @@ namespace Conduit
         Any,
         EditMode,
         PlayMode,
-        None,
     }
 }

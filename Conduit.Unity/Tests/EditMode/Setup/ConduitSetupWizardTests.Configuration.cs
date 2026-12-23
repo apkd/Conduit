@@ -424,7 +424,7 @@ public sealed partial class ConduitSetupWizardTests
         const string malformedConfig = "{\"theme\":\"dark\",\"mcpServers\":[]}";
         File.WriteAllText(configPath, malformedConfig);
 
-        Assert.Throws<InvalidOperationException>(
+        Assert.Throws<ToolInputException>(
             () => EditorConfiguration.ConfigureEditor(spec, executablePath)
         );
         Assert.That(File.ReadAllText(configPath), Is.EqualTo(malformedConfig));

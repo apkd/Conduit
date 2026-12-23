@@ -2,6 +2,7 @@
 
 using System;
 using System.Text;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -11,6 +12,9 @@ namespace Conduit
     {
         internal static string FormatScenePath(Scene scene, string unsavedLabel)
         {
+            if (PrefabStageUtility.GetCurrentPrefabStage() is { } stage && stage.scene == scene)
+                return stage.assetPath;
+
             var path = scene.path;
             if (!string.IsNullOrWhiteSpace(path))
                 return path;

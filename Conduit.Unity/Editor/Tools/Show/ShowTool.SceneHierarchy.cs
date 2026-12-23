@@ -170,8 +170,7 @@ namespace Conduit
         static void AppendSceneHierarchyRoot(
             StringBuilder builder,
             Transform transform,
-            IReadOnlyDictionary<Type, string> componentIdentifiers,
-            bool includeObjectIds = true)
+            IReadOnlyDictionary<Type, string> componentIdentifiers)
         {
             using var pooledPending = ConduitPool.GetPooledList<(
                 Transform Transform,
@@ -185,7 +184,6 @@ namespace Conduit
                 builder,
                 transform,
                 componentIdentifiers,
-                includeObjectIds,
                 identifiers,
                 components
             );
@@ -210,8 +208,7 @@ namespace Conduit
                     builder,
                     current,
                     componentIdentifiers,
-                    includeObjectIds,
-                    identifiers,
+                        identifiers,
                     components
                 );
 
@@ -229,7 +226,6 @@ namespace Conduit
             StringBuilder builder,
             Transform transform,
             IReadOnlyDictionary<Type, string> componentIdentifiers,
-            bool includeObjectIds,
             List<ComponentIdentifierCount> identifiers,
             List<Component> components)
         {
@@ -239,8 +235,7 @@ namespace Conduit
             if (!gameObject.activeInHierarchy)
                 AppendSceneHierarchyMetadata(builder, "inactive", ref hasMetadata);
 
-            if (includeObjectIds)
-                AppendSceneHierarchyMetadata(builder, ConduitObjectId.FormatObjectId(gameObject), ref hasMetadata);
+            AppendSceneHierarchyMetadata(builder, ConduitObjectId.FormatObjectId(gameObject), ref hasMetadata);
 
             AppendSceneComponentIdentifiers(
                 builder,

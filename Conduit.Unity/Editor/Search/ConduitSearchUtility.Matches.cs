@@ -12,7 +12,7 @@ namespace Conduit
 {
     static partial class ConduitSearchUtility
     {
-        static void AppendTruncationNotice(StringBuilder builder, int resultCount)
+        internal static void AppendTruncationNotice(StringBuilder builder, int resultCount)
         {
             if (resultCount <= MaxResults)
                 return;
@@ -137,10 +137,11 @@ namespace Conduit
         }
 
         static string FormatSceneLocation(Scene scene, string hierarchyPath)
-            => $"{ConduitHierarchyPathUtility.FormatScenePath(scene, "unsaved scene")}:{hierarchyPath}";
+            => $"{ConduitHierarchyPathUtility.FormatScenePath(scene, UnsavedScene)}:{hierarchyPath}";
 
         static bool LooksLikeHierarchyPath(string query)
             => query.StartsWith("/", StringComparison.Ordinal)
+               || query.StartsWith($"<{UnsavedScene}", StringComparison.Ordinal)
                || query.IndexOf('/') >= 0
                || query.IndexOf('\\') >= 0;
 

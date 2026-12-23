@@ -14,7 +14,7 @@ namespace Conduit
             Dictionary<string, ShaderPropertyType> propertyTypes)
         {
             if (target.shader == null)
-                throw new InvalidOperationException("Material overwrite could not resolve a shader for the target material.");
+                throw new ToolInputException("Material overwrite could not resolve a shader for the target material.");
 
             var shader = target.shader;
             var propertyCount = shader.GetPropertyCount();
@@ -30,12 +30,12 @@ namespace Conduit
             ShaderPropertyType? alternateSupportedType = null)
         {
             if (!shaderPropertyTypes.TryGetValue(propertyName, out var propertyType))
-                throw new InvalidOperationException($"Material overwrite does not support {label} property '{propertyName}'.");
+                throw new ToolInputException($"Material overwrite does not support {label} property '{propertyName}'.");
 
             if (propertyType == supportedType || propertyType == alternateSupportedType)
                 return;
 
-            throw new InvalidOperationException($"Material overwrite does not support {label} property '{propertyName}'.");
+            throw new ToolInputException($"Material overwrite does not support {label} property '{propertyName}'.");
         }
     }
 }

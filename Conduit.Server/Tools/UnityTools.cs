@@ -83,10 +83,10 @@ public sealed class UnityTools
         [Description("Capture target: game_view, scene_view, or window:<name>")] string target = "game_view",
         [Description("Positive output duration in seconds. Required and limited to 1800 for real-time, WebM and GIF.")]
         double? durationSeconds = null,
-        [Description("Use Time.captureDeltaTime in Play Mode for fixed-step capture, even if encoding is slow.")]
-        bool adjustDeltaTime = true,
+        [Description("True captures fixed steps through Time.captureDeltaTime, even if encoding is slow, and needs Play Mode. False captures in real time. Defaults to true in Play Mode and false in Edit Mode.")]
+        bool? adjustDeltaTime = null,
         [Description("Output frame rate from 1 through 240")] int frameRate = 60,
-        [Description("GPU capture scale from 0.1 through 1.0")] float resolution_scale = 1f,
+        [Description("GPU capture scale from 0.1 through 1.0")] float resolutionScale = 1f,
         [Description("Encoding format: auto, x264, x265, x264_hw, x265_hw, webm, or gif")]
         string format = "auto",
         [Description("Encoder quality value. Lower values generally preserve more detail; ignored for GIF.")] int crf = 23,
@@ -101,7 +101,7 @@ public sealed class UnityTools
             durationSeconds,
             adjustDeltaTime,
             frameRate,
-            resolution_scale,
+            resolutionScale,
             format,
             crf,
             audio,

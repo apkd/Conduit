@@ -29,6 +29,7 @@ namespace Conduit
 
         /// <summary>
         /// Starts capture without waiting for completion. Omit duration for open-ended fixed-step MP4.
+        /// Without <paramref name="adjustDeltaTime"/>, Play Mode records in fixed steps and Edit Mode in real time.
         /// In Play Mode the project's Conduit.RecordingProvider can select frames and supply the mix.
         /// Otherwise unfiltered fixed-step movies use Unity audio when available. Set audio to false for silence.
         /// </summary>
@@ -44,7 +45,7 @@ namespace Conduit
         public static Task<RecordingStatus> StartAsync(
             string target = "game_view",
             double? durationSeconds = null,
-            bool adjustDeltaTime = true,
+            bool? adjustDeltaTime = null,
             int frameRate = 60,
             float resolutionScale = 1f,
             string format = "auto",
@@ -56,7 +57,7 @@ namespace Conduit
         internal static async Task<RecordingStatus> StartAsync(RecordSettings settings)
         {
             if (IsRecording)
-                throw new InvalidOperationException("A recording is already in progress.");
+                throw new ToolInputException("A recording is already in progress.");
 
             // reserve the session before showing the capture target, which can take several Editor updates
             starting = new()
@@ -94,7 +95,7 @@ namespace Conduit
         internal static RecordingStatus RequestStop()
         {
             if (starting != null)
-                throw new InvalidOperationException("Recording is still starting. Wait for StartAsync to return.");
+                throw new ToolInputException("Recording is still starting. Wait for StartAsync to return.");
 
             active?.Stop();
             return Observe(null);
@@ -105,12 +106,12 @@ namespace Conduit
         {
             ct.ThrowIfCancellationRequested();
             if (starting != null)
-                throw new InvalidOperationException("Recording is still starting. Wait for StartAsync to return.");
+                throw new ToolInputException("Recording is still starting. Wait for StartAsync to return.");
 
             if (active == null)
                 return LastResult.State != RecordingState.Idle
                     ? LastResult
-                    : throw new InvalidOperationException("No recording has started.");
+                    : throw new ToolInputException("No recording has started.");
 
             var completion = active.Completion;
             if (ct.CanBeCanceled)
@@ -128,13 +129,13 @@ namespace Conduit
         {
             var current = Status;
             if (current.State == RecordingState.Idle)
-                throw new InvalidOperationException("No recording has started.");
+                throw new ToolInputException("No recording has started.");
             if (string.IsNullOrEmpty(id) || current.Id == id)
                 return current;
             if (LastResult.Id == id)
                 return LastResult;
 
-            throw new InvalidOperationException("The requested recording is no longer available.");
+            throw new ToolInputException("The requested recording is no longer available.");
         }
 
         static void OnCompleted(RecordingStatus result)

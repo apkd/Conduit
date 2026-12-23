@@ -51,7 +51,7 @@ namespace Conduit
                         return;
                     var value = ConduitObjectId.ResolveObjectId(number);
                     if (!value)
-                        throw new InvalidOperationException($"Scene reference {id.Value} for '{path}' is not loaded.");
+                        throw new ToolInputException($"Scene reference {id.Value} for '{path}' is not loaded.");
                     links.Add((path, value!));
                 });
             }
@@ -65,7 +65,7 @@ namespace Conduit
             {
                 var property = destination.FindProperty(path);
                 if (property is not { propertyType: SerializedPropertyType.ObjectReference })
-                    throw new InvalidOperationException($"Cannot assign a scene reference to '{path}'.");
+                    throw new ToolInputException($"Cannot assign a scene reference to '{path}'.");
                 property.objectReferenceValue = value;
             }
             destination.ApplyModifiedPropertiesWithoutUndo();

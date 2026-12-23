@@ -12,7 +12,7 @@ namespace Conduit
         {
             var parser = new Parser(json, allowUnityFloats);
             if (parser.ParseValue() is not JsonObjectValue value)
-                throw new InvalidOperationException("JSON root must be an object.");
+                throw new ToolInputException("JSON root must be an object.");
 
             parser.ExpectEnd();
             return new(value);
@@ -68,7 +68,7 @@ namespace Conduit
                 if (value is JsonObjectValue existingObject)
                     return new(existingObject);
 
-                throw new InvalidOperationException($"JSON property '{propertyName}' must be an object.");
+                throw new ToolInputException($"JSON property '{propertyName}' must be an object.");
             }
 
             var objectValue = new JsonObjectValue();

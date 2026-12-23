@@ -30,10 +30,7 @@ namespace Conduit
             if (string.IsNullOrWhiteSpace(targetScenePath))
                 return SaveAllOpenScenes();
 
-            var scene = FindOpenSceneByPath(targetScenePath);
-            if (!scene.IsValid())
-                throw new InvalidOperationException($"Open scene '{targetScenePath}' was not found.");
-
+            var scene = GetOpenScene(targetScenePath);
             var scenePath = scene.path;
             if (!scene.isDirty)
                 return $"Scene already clean: {scenePath}";
@@ -59,10 +56,7 @@ namespace Conduit
             if (string.IsNullOrWhiteSpace(targetScenePath))
                 return DiscardAllDirtyScenes();
 
-            var scene = FindOpenSceneByPath(targetScenePath);
-            if (!scene.IsValid())
-                throw new InvalidOperationException($"Open scene '{targetScenePath}' was not found.");
-
+            var scene = GetOpenScene(targetScenePath);
             var scenePath = scene.path;
             if (!scene.isDirty)
                 return $"Scene already clean: {scenePath}";
@@ -176,17 +170,20 @@ namespace Conduit
                 SceneManager.SetActiveScene(reloaded);
         }
 
-        static Scene FindOpenSceneByPath(string? targetScenePath)
+        static Scene GetOpenScene(string targetScenePath)
         {
             var sceneCount = SceneManager.sceneCount;
+            var openScenes = new string[sceneCount];
             for (var sceneIndex = 0; sceneIndex < sceneCount; sceneIndex++)
             {
                 var scene = SceneManager.GetSceneAt(sceneIndex);
                 if (string.Equals(scene.path, targetScenePath, StringComparison.OrdinalIgnoreCase))
                     return scene;
+
+                openScenes[sceneIndex] = GetSceneDisplayName(scene);
             }
 
-            return default;
+            throw new ToolInputException($"Scene '{targetScenePath}' is not open. Open scenes: {string.Join(", ", openScenes)}.");
         }
 
         static string BuildSaveSummary(System.Collections.Generic.List<string> savedScenes, System.Collections.Generic.List<string> createdScenes)

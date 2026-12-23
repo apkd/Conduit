@@ -20,7 +20,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             result.background_logs = backgroundLogs;
@@ -48,7 +48,7 @@ namespace Conduit
             => ExecuteCommandAsync(() => AssetReferencesTool.FindReferencesTo(operation.Target ?? string.Empty, operation.RebuildCache));
 
         Task ExecuteFindMissingScriptsAsync(PendingOperationState operation)
-            => ExecuteCommandAsync(() => FindMissingScriptsTool.FindMissingScripts(operation.Target ?? string.Empty));
+            => ExecuteCommandAsync(() => FindMissingScriptsTool.FindMissingScriptsAsync(operation.Target ?? string.Empty));
 
         Task ExecuteShowAsync(PendingOperationState operation)
             => ExecuteCommandAsync(() => ShowTool.Show(operation.Target ?? string.Empty));
@@ -80,7 +80,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             return CompleteCurrentAsync(result);
@@ -97,7 +97,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                await CompleteCurrentAsync(CreateExceptionResult(exception));
+                await CompleteCurrentAsync(BridgeCommandResult.FromException(exception));
             }
         }
 
@@ -110,7 +110,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             return CompleteCurrentAsync(result);
@@ -125,7 +125,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             return CompleteCurrentAsync(result);
@@ -145,7 +145,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             return CompleteCurrentAsync(result);
@@ -160,7 +160,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                result = CreateExceptionResult(exception);
+                result = BridgeCommandResult.FromException(exception);
             }
 
             return CompleteCurrentAsync(result);
@@ -174,16 +174,9 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                await CompleteCurrentAsync(CreateExceptionResult(exception));
+                await CompleteCurrentAsync(BridgeCommandResult.FromException(exception));
             }
         }
 
-        BridgeCommandResult CreateExceptionResult(Exception exception)
-            => new()
-            {
-                outcome = ToolOutcome.Exception,
-                exception = BridgeExceptionFormatter.ToInfo(exception),
-                diagnostic = exception.Message,
-            };
     }
 }

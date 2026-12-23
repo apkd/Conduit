@@ -116,7 +116,7 @@ namespace Conduit
 
             var matches = ProjectSettingMatcher.Match(registry, normalized);
             if (matches.Count == 0)
-                return $"No project settings match '{query.Trim()}'.";
+                throw new ToolInputException($"No project settings match '{query.Trim()}'.");
 
             EnsureUniqueWhenExact(registry, matches);
             return ProjectSettingsFormatter.ReadMatches(query, matches);
@@ -129,9 +129,9 @@ namespace Conduit
         {
             var matches = ProjectSettingMatcher.Match(registry, query);
             if (matches.Count == 0)
-                return $"No project settings match '{query.Trim()}'.";
+                throw new ToolInputException($"No project settings match '{query.Trim()}'.");
             if (matches.Count != 1)
-                return ProjectSettingsFormatter.AmbiguousWrite(
+                throw ProjectSettingsFormatter.AmbiguousWrite(
                     "set",
                     query,
                     matches.Select(setting => setting.Key)
@@ -181,9 +181,9 @@ namespace Conduit
                 query
             );
             if (matches.Count == 0)
-                return $"No project setting collections match '{query.Trim()}'.";
+                throw new ToolInputException($"No project setting collections match '{query.Trim()}'.");
             if (matches.Count != 1)
-                return ProjectSettingsFormatter.AmbiguousWrite(
+                throw ProjectSettingsFormatter.AmbiguousWrite(
                     "add an element to",
                     query,
                     matches,
@@ -217,9 +217,9 @@ namespace Conduit
                 .ToList();
             var matches = ProjectSettingMatcher.Match(removable, query);
             if (matches.Count == 0)
-                return $"No removable project setting elements match '{query.Trim()}'.";
+                throw new ToolInputException($"No removable project setting elements match '{query.Trim()}'.");
             if (matches.Count != 1)
-                return ProjectSettingsFormatter.AmbiguousWrite(
+                throw ProjectSettingsFormatter.AmbiguousWrite(
                     "remove an element matching",
                     query,
                     matches.Select(setting => setting.Key)

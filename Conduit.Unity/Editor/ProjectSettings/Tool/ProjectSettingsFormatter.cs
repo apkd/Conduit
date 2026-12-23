@@ -73,7 +73,7 @@ namespace Conduit
             return builder.ToString();
         }
 
-        internal static string AmbiguousWrite(
+        internal static ToolInputException AmbiguousWrite(
             string verb,
             string query,
             IEnumerable<string> matchingKeys,
@@ -104,7 +104,7 @@ namespace Conduit
 
                 builder.Append('\n').Append(key);
             }
-            return builder.ToString();
+            return new(builder.ToString());
         }
 
         static string ReadSafely(ProjectSetting setting)

@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Conduit
@@ -24,33 +25,64 @@ namespace Conduit
                 .Append(": ")
                 .AppendLine(DescribeObject(assetObject, assetPath));
             AppendObjectIdentifiers(builder, assetObject, 2, includeGuid: true, assetPath: assetPath);
-            AppendSerializableFields(builder, assetObject, 2);
-            AppendNonSerializableFields(builder, assetObject, 2);
+            AppendFields(builder, assetObject, 2);
             builder.AppendLine();
         }
 
-        static void AppendSerializableFields(StringBuilder builder, Object target, int indent)
+        static void AppendFields(StringBuilder builder, Object target, int indent)
+        {
+            using var pooledFields = ConduitPool.GetPooledList<FieldInfo>(out var unserialized);
+            AppendSerializableFields(builder, target, indent, unserialized);
+            if (unserialized.Count == 0)
+                return;
+
+            builder.Append(' ', indent);
+            builder.AppendLine("Non-Serializable:");
+            foreach (var field in unserialized)
+            {
+                TryFormatFieldValue(field, target, 0, out var valueText);
+
+                builder.Append(' ', indent + 2);
+                builder.Append("- ")
+                    .Append(field.Name)
+                    .Append(": ")
+                    .AppendLine(valueText);
+            }
+        }
+
+        static void AppendSerializableFields(StringBuilder builder, Object target, int indent, List<FieldInfo> unserialized)
         {
             try
             {
                 using var serializedObject = new SerializedObject(target);
                 var iterator = serializedObject.GetIterator();
                 var enterChildren = true;
-                var hasAny = false;
+                using var pooledShown = ConduitPool.GetPooledSet<string>(out var shown);
                 while (iterator.NextVisible(enterChildren))
                 {
                     enterChildren = false;
                     if (iterator.depth != 0 || iterator.propertyPath == "m_ObjectHideFlags")
                         continue;
 
-                    if (!hasAny)
-                    {
-                        builder.Append(' ', indent);
-                        builder.AppendLine("Serializable:");
-                        hasAny = true;
-                    }
+                    Show(shown, iterator, "");
+                }
 
-                    AppendSerializedProperty(builder, target, iterator, indent + 2);
+                foreach (var field in GetInspectableFields(target.GetType()))
+                    if (serializedObject.FindProperty(field.Name) is not { } property)
+                        unserialized.Add(field);
+                    else if (!shown.Contains(field.Name))
+                        Show(shown, property, " (hidden)");
+
+                void Show(HashSet<string> shown, SerializedProperty property, string note)
+                {
+                    if (shown.Count == 0)
+                        builder.Append(' ', indent).AppendLine("Serializable:");
+
+                    shown.Add(property.name);
+                    if (target is Material material && property.name == "m_SavedProperties")
+                        AppendMaterialProperties(builder, material, indent + 2);
+                    else
+                        AppendSerializedProperty(builder, target, property, indent + 2, note);
                 }
             }
             catch (Exception exception)
@@ -64,33 +96,38 @@ namespace Conduit
             }
         }
 
-        static void AppendNonSerializableFields(StringBuilder builder, object target, int indent)
+        // the saved lists also hold leftovers from earlier shaders, in pairs that are hard to read.
+        static void AppendMaterialProperties(StringBuilder builder, Material material, int indent)
         {
-            var fields = GetInspectableFields(target.GetType());
-            var hasAny = false;
-            foreach (var field in fields)
+            builder.Append(' ', indent).AppendLine("- m_SavedProperties:");
+            var shader = material.shader;
+            for (int index = 0, count = shader.GetPropertyCount(); index < count; ++index)
             {
-                if (IsUnitySerializableField(field))
+                if ((shader.GetPropertyFlags(index) & ShaderPropertyFlags.HideInInspector) != 0)
                     continue;
 
-                if (!hasAny)
-                {
-                    builder.Append(' ', indent);
-                    builder.AppendLine("Non-Serializable:");
-                    hasAny = true;
-                }
-
-                TryFormatFieldValue(field, target, 0, out var valueText);
-
-                builder.Append(' ', indent + 2);
-                builder.Append("- ")
-                    .Append(field.Name)
+                var name = shader.GetPropertyName(index);
+                builder.Append(' ', indent + 2)
+                    .Append("- ")
+                    .Append(name)
                     .Append(": ")
-                    .AppendLine(valueText);
+                    .AppendLine(shader.GetPropertyType(index) switch
+                    {
+                        ShaderPropertyType.Color   => FormatValue(material.GetColor(name), 0),
+                        ShaderPropertyType.Vector  => FormatValue(material.GetVector(name), 0),
+                        ShaderPropertyType.Texture => DescribeObject(material.GetTexture(name)),
+                        ShaderPropertyType.Int     => FormatValue(material.GetInteger(name), 0),
+                        _                          => FormatValue(material.GetFloat(name), 0),
+                    });
             }
         }
 
-        static void AppendSerializedProperty(StringBuilder builder, Object target, SerializedProperty property, int indent)
+        static void AppendSerializedProperty(
+            StringBuilder builder,
+            Object target,
+            SerializedProperty property,
+            int indent,
+            string note = "")
         {
             if (property is { isArray: true, propertyType: not SerializedPropertyType.String })
             {
@@ -98,14 +135,16 @@ namespace Conduit
                 builder.Append("- ")
                     .Append(property.name)
                     .Append(": ")
-                    .AppendLine(FormatArrayProperty(target, property));
+                    .Append(FormatArrayProperty(target, property, 0))
+                    .Append(note)
+                    .AppendLine(FormatOverride(property));
                 return;
             }
 
             if (property is { hasVisibleChildren: true, propertyType: SerializedPropertyType.Generic })
             {
                 builder.Append(' ', indent);
-                builder.Append("- ").Append(property.name).AppendLine(":");
+                builder.Append("- ").Append(property.name).Append(':').AppendLine(note);
                 AppendImmediateChildren(builder, target, property, indent + 2);
 
                 return;
@@ -115,7 +154,9 @@ namespace Conduit
             builder.Append("- ")
                 .Append(property.name)
                 .Append(": ")
-                .AppendLine(FormatSerializedValue(property));
+                .Append(FormatSerializedValue(property))
+                .Append(note)
+                .AppendLine(FormatOverride(property));
         }
 
         static void AppendImmediateChildren(
@@ -135,7 +176,7 @@ namespace Conduit
             }
         }
 
-        static string FormatArrayProperty(Object target, SerializedProperty property)
+        static string FormatArrayProperty(Object target, SerializedProperty property, int depth)
         {
             var count = property.arraySize;
             var elementType = GetEnumerableElementType(ResolveDeclaredType(target.GetType(), property.propertyPath)) ?? typeof(object);
@@ -159,7 +200,7 @@ namespace Conduit
                 return bits.ToString();
 
                 char FormatBit(int index)
-                    => FormatSerializedElement(target, property.GetArrayElementAtIndex(index), 1) == "true" ? '1' : '0';
+                    => property.GetArrayElementAtIndex(index).boolValue ? '1' : '0';
             }
 
             using var pooledPreview = ConduitPool.GetStringBuilder(out var preview);
@@ -170,7 +211,7 @@ namespace Conduit
                 AppendPreviewItem(
                     preview,
                     ref appendedCount,
-                    FormatSerializedElement(target, property.GetArrayElementAtIndex(index), 1)
+                    FormatSerializedElement(target, property.GetArrayElementAtIndex(index), depth + 1)
                 );
 
             if (count <= previewCount)
@@ -180,21 +221,21 @@ namespace Conduit
             AppendPreviewItem(
                 preview,
                 ref appendedCount,
-                FormatSerializedElement(target, property.GetArrayElementAtIndex(count - 1), 1)
+                FormatSerializedElement(target, property.GetArrayElementAtIndex(count - 1), depth + 1)
             );
             return preview.Append("] (n=").Append(count).Append(')').ToString();
         }
 
         static string FormatSerializedElement(Object target, SerializedProperty property, int depth)
         {
-            if (depth > 1)
-                return $"<{property.propertyType}>";
-
             if (property is { isArray: true, propertyType: not SerializedPropertyType.String })
-                return FormatArrayProperty(target, property);
+                return depth > MaxElementDepth ? $"[...] (n={property.arraySize})" : FormatArrayProperty(target, property, depth);
 
             if (property is { hasVisibleChildren: true, propertyType: SerializedPropertyType.Generic })
             {
+                if (depth > MaxElementDepth)
+                    return "{...}";
+
                 using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
                 builder.Append('{');
                 var cursor = property.Copy();

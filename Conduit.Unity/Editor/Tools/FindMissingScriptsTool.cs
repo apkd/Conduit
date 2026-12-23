@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -10,14 +11,25 @@ namespace Conduit
 {
     static class FindMissingScriptsTool
     {
-        internal static string FindMissingScripts(string assetPattern)
+        const double SecondsPerUpdate = 0.1;
+
+        internal static async Task<string> FindMissingScriptsAsync(string assetPattern)
         {
             if (ConduitAssetPathUtility.ExpandAssetPaths(assetPattern, ".prefab", ".unity") is not { Length: > 0 } assetPaths)
-                return $"No scenes or prefabs matched '{assetPattern}'.";
+                throw new ToolInputException($"No scenes or prefabs matched '{assetPattern}'.");
 
             using var pooledHits = ConduitPool.GetPooledList<MissingScriptHit>(out var hits);
+            var pause = EditorApplication.timeSinceStartup + SecondsPerUpdate;
             foreach (var assetPath in assetPaths)
             {
+                // a large project takes minutes, and Unity must stay usable meanwhile
+                if (EditorApplication.timeSinceStartup >= pause)
+                {
+                    EditorWake.Signal();
+                    await EditorWake.NextUpdateAsync();
+                    pause = EditorApplication.timeSinceStartup + SecondsPerUpdate;
+                }
+
                 if (assetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                     ScanPrefab(assetPath, hits);
                 else

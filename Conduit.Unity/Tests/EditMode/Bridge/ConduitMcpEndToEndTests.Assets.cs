@@ -38,7 +38,8 @@ public sealed partial class ConduitMcpEndToEndTests
             )
         );
 
-        AssertTextContainsAny(failure.Text, "Asset selector", "requires a single asset");
+        AssertTextContainsAny(failure.Text, "requires a single asset");
+        Assert.That(failure.IsError, Is.True);
     }
 
     [Test]
@@ -65,6 +66,7 @@ public sealed partial class ConduitMcpEndToEndTests
         );
 
         AssertTextContainsAny(failure.Text, "No assets matched");
+        Assert.That(failure.IsError, Is.True);
     }
 
     [Test]
@@ -117,6 +119,7 @@ public sealed partial class ConduitMcpEndToEndTests
         );
 
         AssertTextContainsAny(failure.Text, "No matches for");
+        Assert.That(failure.IsError, Is.True);
     }
 
     [Test]
@@ -144,6 +147,7 @@ public sealed partial class ConduitMcpEndToEndTests
         );
 
         AssertTextContainsAny(failure.Text, "No matches for");
+        Assert.That(failure.IsError, Is.False);
     }
 
     [Test]

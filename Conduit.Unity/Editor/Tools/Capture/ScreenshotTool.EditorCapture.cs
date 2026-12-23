@@ -10,22 +10,12 @@ namespace Conduit
 {
     static partial class ScreenshotTool
     {
-        static async Task<string> CaptureLiveEditorSourceAsync(string target, string prefix)
+        static async Task<string> CaptureEditorViewAsync(string target)
         {
+            EnsureCanRenderScreenshot(target);
             using var source = await EditorCaptureSource.CreateAsync(target);
-            var output = await SaveLiveEditorSourceAsync(source, prefix);
+            var output = await SaveLiveEditorSourceAsync(source, source.Target);
             return $"{output.Prefix} image captured: {output.RelativePath}";
-        }
-
-        static async Task<string> CaptureLiveEditorSourceAsync(
-            EditorCaptureSource source,
-            string prefix)
-        {
-            using (source)
-            {
-                var output = await SaveLiveEditorSourceAsync(source, prefix);
-                return $"{output.Prefix} image captured: {output.RelativePath}";
-            }
         }
 
         static async Task<ScreenshotOutputPath> SaveLiveEditorSourceAsync(

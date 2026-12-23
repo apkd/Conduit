@@ -39,59 +39,13 @@ namespace Conduit
 
         internal static string Format(Object target) => Format(Get(target));
 
+        // EntityId.ToString and GetInstanceID print signed numbers, so tools print and accept the same form.
         internal static string Format(ulong objectId)
-        {
 #if UNITY_6000_4_OR_NEWER
-            var length = CountDigits(objectId);
-            return string.Create(Prefix.Length + length, objectId, (destination, value) =>
-            {
-                Prefix.AsSpan().CopyTo(destination);
-                value.TryFormat(
-                    destination.Slice(Prefix.Length),
-                    out _,
-                    provider: CultureInfo.InvariantCulture
-                );
-            });
+            => Prefix + unchecked((long)objectId).ToString(CultureInfo.InvariantCulture);
 #else
-            var signedObjectId = unchecked((int)objectId);
-            var length = CountDigits(signedObjectId);
-            return string.Create(Prefix.Length + length, signedObjectId, (destination, value) =>
-            {
-                Prefix.AsSpan().CopyTo(destination);
-                value.TryFormat(
-                    destination.Slice(Prefix.Length),
-                    out _,
-                    provider: CultureInfo.InvariantCulture
-                );
-            });
+            => Prefix + unchecked((int)objectId).ToString(CultureInfo.InvariantCulture);
 #endif
-        }
-
-#if UNITY_6000_4_OR_NEWER
-        static int CountDigits(ulong value)
-#else
-        static int CountDigits(int value)
-#endif
-        {
-#if !UNITY_6000_4_OR_NEWER
-            var negative = value < 0;
-            var magnitude = negative ? unchecked((uint)-(long)value) : (uint)value;
-#else
-            var magnitude = value;
-#endif
-            var count = 1;
-            while (magnitude >= 10)
-            {
-                magnitude /= 10;
-                count++;
-            }
-
-#if !UNITY_6000_4_OR_NEWER
-            if (negative)
-                count++;
-#endif
-            return count;
-        }
 
         internal static bool TryParse(string value, out ulong objectId)
             => TryParse(value.AsSpan(), out objectId);
@@ -99,12 +53,13 @@ namespace Conduit
         internal static bool TryParse(ReadOnlySpan<char> value, out ulong objectId)
         {
 #if UNITY_6000_4_OR_NEWER
-            return ulong.TryParse(
-                value,
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out objectId
-            );
+            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var signed))
+            {
+                objectId = unchecked((ulong)signed);
+                return true;
+            }
+
+            return ulong.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out objectId);
 #else
             if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var signed))
             {
