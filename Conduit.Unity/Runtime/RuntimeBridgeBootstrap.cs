@@ -39,7 +39,7 @@ namespace Conduit.Runtime
             behaviour != null
                 ? behaviour.CaptureScreenshotAsync(ct)
                 : Task.FromException<Texture2D>(
-                    new InvalidOperationException("The Conduit player bridge is not initialized.")
+                    new InvalidOperationException("The MCP player bridge is not initialized.")
                 );
 #endif
     }

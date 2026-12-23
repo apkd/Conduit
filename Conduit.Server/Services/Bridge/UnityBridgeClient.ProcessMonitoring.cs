@@ -47,7 +47,7 @@ public sealed partial class UnityBridgeClient
         BridgeClientResult.Failure(
             handshake,
             BridgeRuntimeFailureKind.ProcessExited,
-            $"Unity {handshake.EndpointKind} process {handshake.EffectiveProcessId} exited while '{context}' was running.",
+            $"Unity {handshake.EndpointKind} process {handshake.EffectiveProcessId} exited while `{context}` was running.",
             commandSent
         );
 

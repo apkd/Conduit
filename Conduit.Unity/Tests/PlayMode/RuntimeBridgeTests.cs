@@ -380,7 +380,7 @@ public sealed class RuntimeBridgeTests
         Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Exception));
         Assert.That(
             result.diagnostic,
-            Is.EqualTo("The tool `playmode` is editor-only.")
+            Is.EqualTo(BridgeCommandResult.EditorOnly("playmode").diagnostic)
         );
     }
 

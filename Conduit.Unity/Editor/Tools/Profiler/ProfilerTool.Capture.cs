@@ -104,19 +104,19 @@ namespace Conduit
         {
             if (target != "play_mode" && target != "edit_mode")
             {
-                diagnostic = "Target must be play_mode or edit_mode.";
+                diagnostic = "`target` must be `play_mode` or `edit_mode`.";
                 return false;
             }
 
             if (target == "play_mode" && !EditorApplication.isPlaying)
             {
-                diagnostic = "Unity is in edit mode. Enter play mode first or set target=\"edit_mode\".";
+                diagnostic = "Unity is in Edit Mode. Call `playmode` first, or set `target=edit_mode`.";
                 return false;
             }
 
             if (target == "edit_mode" && EditorApplication.isPlaying)
             {
-                diagnostic = "Unity is in play mode. Exit play mode first or set target=\"play_mode\".";
+                diagnostic = "Unity is in Play Mode. Call `editmode` first, or set `target=play_mode`.";
                 return false;
             }
 

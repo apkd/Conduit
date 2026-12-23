@@ -37,7 +37,7 @@ namespace Conduit
             var api = exports.Value;
             var monoType = type.TypeHandle.Value;
             if (api.TypeGetType(monoType) != FunctionPointerTypeCode)
-                throw new InvalidOperationException($"'{type}' is not a Mono function-pointer type.");
+                throw new InvalidOperationException($"`{type}` is not a Mono function-pointer type.");
 
             return FormatFunctionPointer(monoType, api);
         }

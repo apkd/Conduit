@@ -12,7 +12,7 @@ namespace Conduit.Runtime
     static partial class RuntimeObjectJsonUtility
     {
         static InvalidOperationException UnknownProperty(Object target, string propertyName) =>
-            new($"Runtime property '{propertyName}' does not exist or is not writable on '{target.GetType().Name}'.");
+            new($"Runtime property `{propertyName}` does not exist or is not writable on `{target.GetType().Name}`.");
 
         static WritablePropertySet GetWritablePropertySet(Type type)
             => writablePropertySets.GetOrAdd(type, static value =>
@@ -103,7 +103,7 @@ namespace Conduit.Runtime
             {
                 var text = ParseString(member);
                 if (text.Length != 1)
-                    throw new InvalidOperationException($"JSON property '{member.Name}' must contain one character.");
+                    throw new InvalidOperationException($"JSON property `{member.Name}` must contain one character.");
                 return text[0];
             }
 
@@ -140,7 +140,7 @@ namespace Conduit.Runtime
 
         static T ParseStruct<T>(RuntimeJsonMember member, T currentValue) where T : struct =>
             (T)(ParseValue(member, typeof(T), currentValue)
-                ?? throw new InvalidOperationException($"JSON property '{member.Name}' was invalid."));
+                ?? throw new InvalidOperationException($"JSON property `{member.Name}` was invalid."));
         readonly struct WritablePropertySet
         {
             internal WritablePropertySet(

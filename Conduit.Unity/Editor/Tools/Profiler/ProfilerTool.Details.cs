@@ -131,7 +131,7 @@ namespace Conduit
             }
             AppendOmitted(builder, calls.Count, limit);
             if (calls.Count < total)
-                builder.AppendLine($"{total - calls.Count} insignificant calls hidden; pass onlyNonTrivial=false to list them.");
+                builder.AppendLine($"{total - calls.Count} insignificant calls hidden; pass `onlyNonTrivial=false` to list them.");
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 
@@ -389,20 +389,20 @@ namespace Conduit
             for (var index = 0; index < Math.Min(bytes.Length, limit); index++)
                 builder.Append(bytes[index].ToString("x2", CultureInfo.InvariantCulture));
             if (bytes.Length > limit)
-                builder.Append($"... ({bytes.Length - limit} bytes omitted; increase limit)");
+                builder.Append($"... ({bytes.Length - limit} bytes omitted; increase `limit`)");
             return builder.ToString();
         }
 
         static string BoundedText(string value, int limit)
         {
             value = value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
-            return value.Length <= limit ? value : $"{value[..limit]}... ({value.Length - limit} characters omitted; increase limit)";
+            return value.Length <= limit ? value : $"{value[..limit]}... ({value.Length - limit} characters omitted; increase `limit`)";
         }
 
         static void AppendOmitted(StringBuilder builder, int count, int limit)
         {
             if (count > limit)
-                builder.AppendLine($"{count - limit} rows omitted; increase limit to show more.");
+                builder.AppendLine($"{count - limit} rows omitted; increase `limit` to show more.");
         }
     }
 }

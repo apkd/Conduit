@@ -13,9 +13,9 @@ namespace Conduit.Runtime
     {
 #if !MODULE_IMAGECONVERSION && !MODULE_SCREENCAPTURE
         const string ScreenshotModuleUnavailableDiagnostic =
-            "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
-            "`com.unity.modules.screencapture` are not enabled in this project. " +
-            "Ask the user for permission to enable the modules so that the `screenshot` tool can be used.";
+            "`screenshot` needs the Unity modules `com.unity.modules.imageconversion` and " +
+            "`com.unity.modules.screencapture`, which are not enabled in this project. " +
+            "Ask the user for permission to enable them.";
 #elif !MODULE_IMAGECONVERSION
         const string ScreenshotModuleUnavailableDiagnostic =
             "ERROR: Unity built-in module `com.unity.modules.imageconversion` is not enabled in this project. " +

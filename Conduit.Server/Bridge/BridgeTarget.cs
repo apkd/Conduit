@@ -10,14 +10,14 @@ static class BridgeTarget
 
         if (value is "player" || value?.StartsWith("player:", StringComparison.Ordinal) == true)
             throw new ArgumentException(
-                $"Player selector '{value}' is malformed. Use player:<pid>; `status` on the Unity project lists the running players."
+                $"`{value}` is not a valid player. Use `player:<pid>`. Call `status` with the project path to list its running players."
             );
 
         // a relative path would resolve against the server's own working directory
         return ProjectPathNormalizer.IsAbsolute(value)
             ? ProjectPathNormalizer.Normalize(value)
             : throw new ArgumentException(string.IsNullOrWhiteSpace(value)
-                ? "projectPath is required."
-                : $"projectPath must be absolute, but '{value}' is relative.");
+                ? "`projectPath` is required."
+                : $"`projectPath` must be absolute, but `{value}` is relative.");
     }
 }

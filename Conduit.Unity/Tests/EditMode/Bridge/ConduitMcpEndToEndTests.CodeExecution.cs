@@ -276,7 +276,7 @@ public sealed partial class ConduitMcpEndToEndTests
             Assert.That(first.Text, Is.EqualTo($"NAME: `{snippetFileName}`\n1"));
             Assert.That(rerun.Text, Is.EqualTo($"NAME: `{snippetFileName}`\n2"));
             Assert.That(File.GetLastWriteTimeUtc(assemblyPath), Is.EqualTo(assemblyWriteTime));
-            Assert.That(missing.Text, Does.Contain("was not found"));
+            Assert.That(missing.Text, Does.Contain("does not exist"));
             Assert.That(missing.Text, Does.Not.StartWith("NAME: `"));
         }
         finally

@@ -29,7 +29,7 @@ namespace Conduit
             if (requestedOperation != ProjectSettingsOperation.Get
                 && EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new ToolInputException(
-                    "Project settings cannot be changed while Unity is in or entering play mode."
+                    "Project settings cannot be changed in Play Mode. Call `editmode` first."
                 );
 
             return requestedOperation switch
@@ -50,7 +50,7 @@ namespace Conduit
                 "add_element"    => ProjectSettingsOperation.AddElement,
                 "remove_element" => ProjectSettingsOperation.RemoveElement,
                 _ => throw new ToolInputException(
-                    "Project settings operation must be get, set, add_element, or remove_element."
+                    "`operation` must be `get`, `set`, `add_element` or `remove_element`."
                 ),
             };
 
@@ -97,7 +97,7 @@ namespace Conduit
 
             var matches = ProjectSettingMatcher.Match(registry, normalized);
             if (matches.Count == 0)
-                throw new ToolInputException($"No project settings match '{query.Trim()}'.");
+                throw new ToolInputException($"No project settings match `{query.Trim()}`.");
 
             EnsureUniqueWhenExact(registry, matches);
             return ProjectSettingsFormatter.ReadMatches(query, matches);
@@ -110,7 +110,7 @@ namespace Conduit
         {
             var matches = ProjectSettingMatcher.Match(registry, query);
             if (matches.Count == 0)
-                throw new ToolInputException($"No project settings match '{query.Trim()}'.");
+                throw new ToolInputException($"No project settings match `{query.Trim()}`.");
             if (matches.Count != 1)
                 throw ProjectSettingsFormatter.AmbiguousWrite(
                     "set",
@@ -164,7 +164,7 @@ namespace Conduit
                 query
             );
             if (matches.Count == 0)
-                throw new ToolInputException($"No project setting collections match '{query.Trim()}'.");
+                throw new ToolInputException($"No project setting collections match `{query.Trim()}`.");
             if (matches.Count != 1)
                 throw ProjectSettingsFormatter.AmbiguousWrite(
                     "add an element to",
@@ -176,7 +176,7 @@ namespace Conduit
             var candidates = appendSettings[matches[0]].ToList();
             if (candidates.Count != 1)
                 throw new ToolInputException(
-                    $"Project setting collection '{matches[0]}' has {candidates.Count} append registrations. "
+                    $"Project setting collection `{matches[0]}` has {candidates.Count} append registrations. "
                     + "Each provider must register globally unique collection keys."
                 );
 
@@ -202,7 +202,7 @@ namespace Conduit
                 .ToList();
             var matches = ProjectSettingMatcher.Match(removable, query);
             if (matches.Count == 0)
-                throw new ToolInputException($"No removable project setting elements match '{query.Trim()}'.");
+                throw new ToolInputException($"No removable project setting elements match `{query.Trim()}`.");
             if (matches.Count != 1)
                 throw ProjectSettingsFormatter.AmbiguousWrite(
                     "remove an element matching",
@@ -233,7 +233,7 @@ namespace Conduit
                 return stored;
             return stored != previous
                 ? $"{stored}\nUnity adjusted the requested value {requested}."
-                : throw new ToolInputException($"Unity rejected the change. {setting.Key} is still {stored}.");
+                : throw new ToolInputException($"Unity rejected the change. `{setting.Key}` is still {stored}.");
         }
 
         static string ApplyEffect(string key)
@@ -245,7 +245,7 @@ namespace Conduit
 
             // Unity notices a changed file by itself, but only some seconds later
             CompilationPipeline.RequestScriptCompilation();
-            return $"\nUnity compiles the scripts again. Call {BridgeCommandTypes.RefreshAssetDatabase} to wait for the result.";
+            return $"\nUnity compiles the scripts again. Call `{BridgeCommandTypes.RefreshAssetDatabase}` to wait for the result.";
         }
 
         static void EnsureUniqueWhenExact(
@@ -258,7 +258,7 @@ namespace Conduit
 
         static InvalidOperationException DuplicateKey(string key, int registrations)
             => new(
-                $"Project setting key '{key}' was registered {registrations} times. "
+                $"Project setting key `{key}` was registered {registrations} times. "
                 + "Each provider must register globally unique keys."
             );
 
@@ -285,10 +285,10 @@ namespace Conduit
             if (Supports(setting, required))
                 return;
             if (setting.Operations == ProjectSettingOperations.None)
-                throw new ToolInputException($"Project setting '{setting.Key}' is read-only.");
+                throw new ToolInputException($"Project setting `{setting.Key}` is read-only.");
 
             throw new ToolInputException(
-                $"Project setting '{setting.Key}' does not support {operation}."
+                $"Project setting `{setting.Key}` does not support {operation}."
             );
         }
 

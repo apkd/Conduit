@@ -31,10 +31,10 @@ namespace Conduit
                 .Append("Found ")
                 .Append(settings.Count)
                 .Append(settings.Count == 1
-                    ? " project setting in '"
-                    : " project settings in '")
+                    ? " project setting in `"
+                    : " project settings in `")
                 .Append(group)
-                .Append("':");
+                .Append("`:");
             foreach (var setting in settings)
                 builder
                     .Append('\n')
@@ -53,9 +53,9 @@ namespace Conduit
             builder
                 .Append("Found ")
                 .Append(matches.Count)
-                .Append(" project settings matching '")
+                .Append(" project settings matching `")
                 .Append(query.Trim())
-                .Append("' (showing ")
+                .Append("` (showing ")
                 .Append(Math.Min(matches.Count, MaximumDisplayedMatches))
                 .Append("):");
             var displayed = 0;
@@ -87,9 +87,9 @@ namespace Conduit
             builder
                 .Append("Cannot ")
                 .Append(verb)
-                .Append(" '")
+                .Append(" `")
                 .Append(query.Trim())
-                .Append("' because it matches ")
+                .Append("` because it matches ")
                 .Append(keys.Count)
                 .Append(' ')
                 .Append(noun)

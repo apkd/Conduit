@@ -79,7 +79,7 @@ namespace Conduit
                     return;
 
             throw new ToolInputException(
-                $"Asset '{assetPath}' does not match the supported extensions: {string.Join(", ", normalizedExtensions)}."
+                $"Asset `{assetPath}` does not match the supported extensions: {string.Join(", ", normalizedExtensions)}."
             );
         }
 

@@ -30,8 +30,8 @@ static class UnityProjectPackageProbe
         }
         catch (JsonException exception)
         {
-            return $"Packages/manifest.json is not valid JSON (line {exception.LineNumber + 1}, position {exception.BytePositionInLine + 1}). "
-                   + "Fix it, then call unity.restart.";
+            return $"`Packages/manifest.json` is not valid JSON (line {exception.LineNumber + 1}, position {exception.BytePositionInLine + 1}). "
+                   + "Fix it, then call `restart`.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

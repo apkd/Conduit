@@ -2,9 +2,9 @@ namespace Conduit;
 
 static class UnityProjectEnvironmentProbe
 {
-    internal const string SafeModeDiagnostic = "The Unity Editor is in safe mode.";
+    internal const string SafeModeDiagnostic = "The Unity Editor is in Safe Mode.";
     internal const string RefreshAssetDatabaseSafeModeDiagnostic =
-        "The Unity Editor is in safe mode. (To recompile scripts in safe mode, use the `restart` tool.)";
+        "The Unity Editor is in Safe Mode. To compile the scripts again, call `restart`.";
 
     internal static UnityProjectEnvironmentSnapshot Inspect(string projectPath)
     {

@@ -148,7 +148,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var exception = Assert.Throws<ToolInputException>(() => AssetReferencesTool.GetDependencies($"{TestAssetsRoot}/*.*"));
 
-        Assert.That(exception!.Message, Does.Contain($"'{TestAssetsRoot}/*.*'"));
+        Assert.That(exception!.Message, Does.Contain($"`{TestAssetsRoot}/*.*`"));
         Assert.That(exception.Message, Does.Contain("requires a single asset"));
     }
 
@@ -157,7 +157,7 @@ public sealed partial class ConduitMcpToolsTests
     {
         var exception = Assert.Throws<ToolInputException>(() => AssetReferencesTool.FindReferencesTo($"{TestAssetsRoot}/Nope*.asset", true));
 
-        Assert.That(exception!.Message, Is.EqualTo($"No assets matched '{TestAssetsRoot}/Nope*.asset'."));
+        Assert.That(exception!.Message, Is.EqualTo($"No assets matched `{TestAssetsRoot}/Nope*.asset`."));
     }
 
     [Test]
@@ -166,9 +166,9 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(ConduitToolRunner.ShouldBlockReimportForPlayMode(true), Is.True);
         Assert.That(ConduitToolRunner.ShouldBlockReimportForPlayMode(false), Is.False);
         Assert.That(ConduitToolRunner.BuildReimportPlayModeDiagnostic(), Is.EqualTo(
-            "Cannot run 'refresh_asset_database' while Unity is in play mode. Use 'editmode' to return to edit mode first."));
+            "Cannot run `refresh_asset_database` in Play Mode. Call `editmode` first."));
         Assert.That(ConduitToolRunner.BuildReimportPlayModeDiagnostic(BridgeCommandTypes.ReimportAssets), Is.EqualTo(
-            "Cannot run 'reimport_assets' while Unity is in play mode. Use 'editmode' to return to edit mode first."));
+            "Cannot run `reimport_assets` in Play Mode. Call `editmode` first."));
     }
 
     [Test]

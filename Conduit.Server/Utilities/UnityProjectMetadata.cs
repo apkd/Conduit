@@ -4,7 +4,7 @@ namespace Conduit;
 
 static class UnityProjectMetadata
 {
-    /// <summary>Reads the Unity editor version from a project's ProjectVersion.txt file.</summary>
+    /// <summary>Reads the Unity Editor version from a project's ProjectVersion.txt file.</summary>
     internal static string? TryReadEditorVersion(string projectVersionPath)
     {
         try

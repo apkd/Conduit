@@ -43,7 +43,7 @@ namespace Conduit
                 );
                 var generatedTypeName = typeName ?? string.Empty;
                 var type = assembly.GetType(generatedTypeName, throwOnError: true)
-                           ?? throw new TypeLoadException($"Generated snippet type '{generatedTypeName}' was not found.");
+                           ?? throw new TypeLoadException($"Generated snippet type `{generatedTypeName}` was not found.");
                 var method = type.GetMethod(
                     "Execute",
                     BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
@@ -104,7 +104,7 @@ namespace Conduit
                 if (exception is ThreadAbortException && ct.IsCancellationRequested)
                 {
                     result.outcome = ToolOutcome.Cancelled;
-                    result.diagnostic = "The snippet was cancelled, but it kept Unity's main thread busy. Conduit stopped it. Its changes so far remain.";
+                    result.diagnostic = "MCP stopped the cancelled snippet, because it kept Unity's main thread busy. Its changes so far remain.";
                 }
                 result.display_name = displayName;
                 return result;

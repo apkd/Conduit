@@ -64,7 +64,7 @@ namespace Conduit
             if (name == wrapper || IsTypeName(target, name))
                 return body;
             if (name.Length > 0 && char.IsUpper(name[0]))
-                throw new ToolInputException($"JSON wrapper '{name}' does not match target type '{target.GetType().Name}'. Expected '{wrapper}'.");
+                throw new ToolInputException($"JSON wrapper `{name}` does not match target type `{target.GetType().Name}`. Expected `{wrapper}`.");
             return payload;
         }
 
@@ -84,7 +84,7 @@ namespace Conduit
                 if (current.Properties.TryGetValue(name, out var existing))
                     CheckValue(value, existing, fieldPath);
                 else if (!IsManagedReferenceTable(value, fieldPath))
-                    throw new ToolInputException($"Unknown field '{fieldPath}'. Nothing was changed. Available: {string.Join(", ", current.Properties.Keys)}.");
+                    throw new ToolInputException($"Unknown field `{fieldPath}`. Nothing was changed. Available: {string.Join(", ", current.Properties.Keys)}.");
             }
         }
 
@@ -107,7 +107,7 @@ namespace Conduit
                         CheckValue(array.Items[index], current.Items[Math.Min(index, current.Items.Count - 1)], $"{path}[{index}]");
                     return;
                 case (JsonObjectValue or JsonArrayValue, _) or (_, JsonObjectValue or JsonArrayValue):
-                    throw new ToolInputException($"Field '{path}' has the wrong shape. Nothing was changed. Its current value is {SerializeValue(existing)}");
+                    throw new ToolInputException($"Field `{path}` has the wrong shape. Nothing was changed. Its current value is {SerializeValue(existing)}");
             }
         }
 

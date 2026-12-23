@@ -71,7 +71,7 @@ public sealed class LongSnippetsTests
         var second = snippets.RunAsync("project", () => "12.cs", _ => other.Task, CancellationToken.None);
         clock.Advance(replyAfter);
         await first;
-        var followUp = (await second).Diagnostic!.Split('\n').Single(line => line.Contains("Collect")).Split("snippet: ")[1];
+        var followUp = (await second).Diagnostic!.Split('\n').Single(line => line.Contains("Collect")).Split('`')[^2];
 
         other.SetResult(new() { Outcome = ToolOutcome.Success, ReturnValue = "second" });
         work.SetResult(new() { Outcome = ToolOutcome.Success, ReturnValue = "first" });

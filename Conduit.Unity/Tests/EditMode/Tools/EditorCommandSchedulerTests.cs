@@ -422,7 +422,7 @@ public sealed class EditorCommandSchedulerTests
 
             Assert.That(reloaded.Results["completed"].Result.return_value, Is.EqualTo("completed"));
             foreach (var id in new[] { "interrupted-a", "interrupted-b" })
-                Assert.That(reloaded.Results[id].Result.diagnostic, Does.Contain("domain reload"));
+                Assert.That(reloaded.Results[id].Result.diagnostic, Does.Contain("script reload"));
             Assert.That(reloaded.Starts, Is.Empty);
         }
         finally

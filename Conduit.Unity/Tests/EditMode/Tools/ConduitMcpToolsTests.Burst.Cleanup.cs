@@ -28,7 +28,7 @@ public sealed partial class ConduitMcpToolsTests
 
         var diagnostic = BurstOutputFormatter.BuildEmptyDisassemblyDiagnostic(target);
 
-        Assert.That(diagnostic, Is.EqualTo("Failed to compile 'BrokenJob - (IJob)': Burst returned no assembly or diagnostic text."));
+        Assert.That(diagnostic, Is.EqualTo("Failed to compile `BrokenJob - (IJob)`: Burst returned no assembly or diagnostic text."));
         Assert.That(diagnostic, Does.Not.Contain("Burst Inspector"));
     }
 

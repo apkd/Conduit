@@ -63,7 +63,7 @@ namespace Conduit
                 selectedIdentity = ResolveReferencedIdentity(reference);
             }
             if (!IsThreadSelector(thread))
-                throw new ArgumentException($"Invalid thread '{thread}'. Use {ThreadSelectors}.");
+                throw new ArgumentException($"Invalid thread `{thread}`. Use {ThreadSelectors}.");
 
             var samples = new Dictionary<SamplePath, RangeSample>();
             var byName = selector.Length > 0 && !selectedIdentity.HasValue && selector.IndexOf('/') < 0;
@@ -140,7 +140,7 @@ namespace Conduit
                     .Append("  ").AppendLine(ProfilerValueFormatter.FormatSamplePath(sample.Path));
             }
             if (ranked.Count > OverviewRowLimit)
-                builder.AppendLine($"{ranked.Count - OverviewRowLimit} more paths omitted; select root to narrow the report.");
+                builder.AppendLine($"{ranked.Count - OverviewRowLimit} more paths omitted; set `root` to narrow the report.");
             if (ranked.Count == 0)
                 builder.AppendLine("No matching samples in the available frames.");
 

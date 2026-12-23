@@ -21,7 +21,7 @@ public sealed partial class UnityProjectOperations
         => bridgeClient.TryGetLiveHandshake(projectPath, out _)
            && await ReadHangingScriptDurationAsync(projectPath, ct) is { } duration && duration >= hangingScriptMinimum
             ? $"A script has kept Unity busy for {duration.TotalSeconds:0} seconds in Play Mode. "
-              + "To stop the script and pause Play Mode, call `playmode` with paused=true."
+              + "To stop the script and pause Play Mode, call `playmode` with `paused=true`."
             : null;
 
     async Task<TimeSpan?> ReadHangingScriptDurationAsync(string projectPath, CT ct)

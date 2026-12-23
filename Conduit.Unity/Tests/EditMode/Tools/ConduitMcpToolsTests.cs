@@ -210,7 +210,7 @@ public sealed partial class ConduitMcpToolsTests
         if (!Application.isBatchMode && SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
             return;
 
-        Assert.Ignore("Editor window selector tests require an interactive Unity editor window with a graphics device.");
+        Assert.Ignore("Editor window selector tests require an interactive Unity Editor window with a graphics device.");
     }
 
     static void EnsureSampleSceneOpen()

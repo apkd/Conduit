@@ -8,7 +8,7 @@ namespace Conduit
 {
     sealed class EditorModeTransition
     {
-        internal const string ResumeHint = "Call `playmode` with paused=false to resume.";
+        internal const string ResumeHint = "Call `playmode` with `paused=false` to resume.";
 
         // play mode flags can lag for a frame or two; a short grace period avoids false busy failures
         static readonly TimeSpan enterPlayModeBusyWaitTimeout = TimeSpan.FromSeconds(1);
@@ -39,17 +39,17 @@ namespace Conduit
             => scriptCompilationFailed;
 
         internal static string BuildEnterPlayCompileErrorDiagnostic()
-            => "Cannot enter play mode because the " + BridgeContract.CompileErrorEnding;
+            => "Cannot enter Play Mode, because the " + BridgeContract.CompileErrorEnding;
 
         internal static string BuildCompletionDiagnostic(bool targetPlayMode, bool changedMode, bool isPaused)
         {
             var pause = isPaused ? $"Paused: yes. {ResumeHint}" : "Paused: no.";
             return ((targetPlayMode, changedMode) switch
             {
-                (true, true)   => $"Entered play mode. {pause}",
-                (true, false)  => $"Already in play mode. {pause}",
-                (false, true)  => "Entered edit mode.",
-                (false, false) => "Already in edit mode.",
+                (true, true)   => $"Entered Play Mode. {pause}",
+                (true, false)  => $"Already in Play Mode. {pause}",
+                (false, true)  => "Entered Edit Mode.",
+                (false, false) => "Already in Edit Mode.",
             }) + DetourEditorLifecycle.BuildCompletionSuffix(targetPlayMode);
         }
 

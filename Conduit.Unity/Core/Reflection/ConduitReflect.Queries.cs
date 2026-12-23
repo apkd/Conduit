@@ -63,18 +63,18 @@ namespace Conduit
 
             if (match.Kind == TypeMatchKind.Ambiguous)
                 throw new InvalidOperationException(TypeCandidates(
-                    $"Multiple reflected results match {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.",
+                    $"Several results match {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.",
                     match.Candidates,
                     match.CandidateCount
                 ));
 
             if (match.Kind == TypeMatchKind.None)
-                throw new InvalidOperationException($"No reflected result matched {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.");
+                throw new InvalidOperationException($"Nothing matches {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.");
 
             var type = match.Type!;
             if (normalizedMember.Text.Length > 0
                 && !ReflectionQueryEngine.TypeDeclaresMatchingMember(type, ReflectMemberKind.None, normalizedMember))
-                throw new InvalidOperationException($"No reflected result matched {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.");
+                throw new InvalidOperationException($"Nothing matches {FormatQuery(FormatMode(mode), typeQuery, memberQuery)}.");
 
             return (T)(object)type;
         }
@@ -84,7 +84,7 @@ namespace Conduit
             var normalizedType = NormalizeQuery(typeQuery);
             var normalizedMember = new MemberQuery(memberQuery);
             if (normalizedType.Length == 0 && normalizedMember.Text.Length == 0)
-                throw new InvalidOperationException("reflect type modes require `type` or `member`.");
+                throw new InvalidOperationException("The type modes of `reflect` require `type` or `member`.");
 
             var typeNameQuery = new TypeNameQuery(normalizedType);
             var declaringTypes = normalizedType.Length == 0 && normalizedMember.Text.Length > 0

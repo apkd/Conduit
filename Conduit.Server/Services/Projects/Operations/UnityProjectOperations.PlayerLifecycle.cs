@@ -19,7 +19,7 @@ public sealed partial class UnityProjectOperations
             var processId = root.GetProperty("process_id").GetInt32();
             var handoffToken = root.GetProperty("handoff_token").GetString();
             if (processId <= 0 || string.IsNullOrWhiteSpace(handoffToken))
-                throw new InvalidDataException("The player restart response omitted its handoff identity.");
+                throw new InvalidDataException("The player did not say how to recognize its replacement.");
 
             var endpoint = await playerDiscovery.WaitForHandoffAsync(
                 handoffToken,

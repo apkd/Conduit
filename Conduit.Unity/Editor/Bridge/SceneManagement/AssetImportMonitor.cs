@@ -20,8 +20,8 @@ namespace Conduit
     {
         // imports and compiler callbacks can finish a few updates after a synchronous refresh returns
         internal const int IdleSettleUpdates = 8;
-        internal const string LockedReason = "a script called EditorApplication.LockReloadAssemblies() without EditorApplication.UnlockReloadAssemblies()";
-        internal const string UnlockAdvice = "Call EditorApplication.UnlockReloadAssemblies() with " + BridgeCommandTypes.ExecuteCode + ", then try again.";
+        internal const string LockedReason = "a script called `EditorApplication.LockReloadAssemblies()` without `EditorApplication.UnlockReloadAssemblies()`";
+        internal const string UnlockAdvice = "Call `EditorApplication.UnlockReloadAssemblies()` with `" + BridgeCommandTypes.ExecuteCode + "`, then try again.";
         const double LockedReloadSeconds = 5;
         static readonly FieldInfo? scanCounter = typeof(AssetDatabaseExperimental.AssetDatabaseCounters.ImportCounters)
             .GetField("fullScan", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
@@ -93,8 +93,8 @@ namespace Conduit
 
             if (before != null && before == after)
             {
-                Fail(ToolOutcome.ImportError, "Unity imported nothing, because a script called AssetDatabase.StartAssetEditing() without AssetDatabase.StopAssetEditing(). "
-                                              + $"Call AssetDatabase.StopAssetEditing() with {BridgeCommandTypes.ExecuteCode}, then try again.");
+                Fail(ToolOutcome.ImportError, "Unity imported nothing, because a script called `AssetDatabase.StartAssetEditing()` without `AssetDatabase.StopAssetEditing()`. "
+                                              + $"Call `AssetDatabase.StopAssetEditing()` with `{BridgeCommandTypes.ExecuteCode}`, then try again.");
                 return;
             }
 
@@ -164,7 +164,7 @@ namespace Conduit
             => isPlaying;
 
         internal static string BuildPlayModeDiagnostic(string commandType = BridgeCommandTypes.RefreshAssetDatabase)
-            => $"Cannot run '{commandType}' while Unity is in play mode. Use 'editmode' to return to edit mode first.";
+            => $"Cannot run `{commandType}` in Play Mode. Call `editmode` first.";
 
         internal static bool ShouldWaitForIdle(bool refreshReturned, bool isCompiling, bool isUpdating, int idleUpdateCount)
             => !refreshReturned
@@ -183,8 +183,8 @@ namespace Conduit
         }
 
         internal static string BuildCompilationInputReimportDiagnostic(string assetPath)
-            => $"Cannot reimport script compilation input '{assetPath}' with '{BridgeCommandTypes.ReimportAssets}'. "
-               + $"No assets were reimported. Use '{BridgeCommandTypes.RefreshAssetDatabase}' instead.";
+            => $"`{BridgeCommandTypes.ReimportAssets}` cannot reimport `{assetPath}`, because Unity compiles it. "
+               + $"No assets were reimported. Call `{BridgeCommandTypes.RefreshAssetDatabase}` instead.";
 
         internal static string FormatReimportedAssetFilenames(string? assetPathPayload)
             => FormatReimportedAssetFilenames(SplitReimportAssetPaths(assetPathPayload));
@@ -236,7 +236,7 @@ namespace Conduit
                     new()
                     {
                         outcome = ToolOutcome.Exception,
-                        diagnostic = $"No assets matched '{operation.Target}'.",
+                        diagnostic = $"No assets matched `{operation.Target}`.",
                     }
                 );
                 return false;

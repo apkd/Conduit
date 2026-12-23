@@ -77,7 +77,7 @@ namespace Conduit
                 return;
 
             throw new ToolInputException(
-                $"Cannot show '{target}' while editor window '{maximized.titleContent.text}' is maximized. Restore the editor layout first."
+                $"Cannot show `{target}` while the \"{maximized.titleContent.text}\" window is maximized. Restore the Editor layout first."
             );
         }
 
@@ -123,16 +123,16 @@ namespace Conduit
             var maximized = GetMaximizedWindow();
             if (maximized != null && IsMainContainer(GetContainerWindow(maximized)))
                 throw new ToolInputException(
-                    $"Cannot show '{windowType.Name}' while editor window '{maximized.titleContent.text}' is maximized. Restore the editor layout first."
+                    $"Cannot show `{windowType.Name}` while the \"{maximized.titleContent.text}\" window is maximized. Restore the Editor layout first."
                 );
 
             var target = FindPreferredMainDockTarget(windowType)
                          ?? throw new InvalidOperationException(
-                             $"Could not find a docked main-editor window for '{windowType.Name}'."
+                             $"Could not find a docked main-editor window for `{windowType.Name}`."
                          );
             EnsureCanShow(target, windowType.Name);
             var window = ScriptableObject.CreateInstance(windowType) as EditorWindow
-                         ?? throw new InvalidOperationException($"Could not create editor window '{windowType.Name}'.");
+                         ?? throw new InvalidOperationException($"Could not create editor window `{windowType.Name}`.");
             try
             {
                 // attach the new pane directly so Unity does not create a floating host first

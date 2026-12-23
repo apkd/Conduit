@@ -27,7 +27,7 @@ namespace Conduit
                     return !BurstListing.IsOpen(targetName) // failed, or too large to browse
                         ? compiled
                         : BridgeCommandResult.Success(
-                            $"Conduit compiled {known.DisplayName} again. Its line numbers can have changed.\n{BurstListing.Browse(targetName, query)}");
+                            $"Compiled `{known.DisplayName}` again after a script reload. Its line numbers may have changed.\n{BurstListing.Browse(targetName, query)}");
                 }
 
                 var cpu = query.Cpu;
@@ -55,7 +55,7 @@ namespace Conduit
 #else
             _ = targetName;
             _ = args;
-            return BridgeCommandResult.Error("Burst is not installed or not available in this Unity project. Install com.unity.burst to use view_burst_asm.");
+            return BridgeCommandResult.Error("Burst is not available in this project. Install `com.unity.burst` to use `view_burst_asm`.");
 #endif
         }
 

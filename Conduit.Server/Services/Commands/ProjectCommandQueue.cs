@@ -81,8 +81,8 @@ sealed class ProjectCommandQueue
             {
                 var diagnostic = commandKind switch
                 {
-                    BridgeCommandKind.ExecuteCode => "The request was cancelled. A running snippet may continue until it observes cancellation.",
-                    BridgeCommandKind.DiscardScenes => "Discard cancellation requested. Unity may still reload the scene. Check 'status' before retrying.",
+                    BridgeCommandKind.ExecuteCode => "The request was cancelled. The snippet may continue until it checks `ct`.",
+                    BridgeCommandKind.DiscardScenes => "The discard was cancelled, but Unity may still load the scene again. Check `status` before you try again.",
                     _ => "The request was cancelled. Unity is stopping the test run.",
                 };
                 logger.ZLogWarning(
@@ -95,7 +95,7 @@ sealed class ProjectCommandQueue
                 $"Queued Unity command '{command.Command.CommandType}' for project {command.Session.ProjectPath} was cancelled by the caller while Unity work kept running."
             );
 
-            return ToolExecutionResult.Cancelled("The request was cancelled while Unity work kept running.");
+            return ToolExecutionResult.Cancelled("The request was cancelled, but Unity continues to work on it.");
         }
     }
 
@@ -128,7 +128,7 @@ sealed class ProjectCommandQueue
                 if (command.RequestCancellation.IsCancellationRequested)
                 {
                     DecrementQueuedCount(command);
-                    command.SetResult(ToolExecutionResult.Cancelled("The request was cancelled before Unity work started."));
+                    command.SetResult(ToolExecutionResult.Cancelled("The request was cancelled before Unity started it."));
                     continue;
                 }
 
@@ -183,7 +183,7 @@ sealed class ProjectCommandQueue
             }
             catch (OperationCanceledException) when (command.RequestCancellation.IsCancellationRequested)
             {
-                return ToolExecutionResult.Cancelled("The request was cancelled before Unity work started.");
+                return ToolExecutionResult.Cancelled("The request was cancelled before Unity started it.");
             }
             catch (Exception exception)
             {

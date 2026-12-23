@@ -36,11 +36,11 @@ public sealed partial class UnityEditorProcessController
         if (File.Exists(path) && restartLock.OwnsLibraryMarker)
         {
             File.Delete(path);
-            report.AppendLine($"Removed {marker}, left by the interrupted launch.");
+            report.AppendLine($"Removed `{marker}`, which an interrupted start left behind.");
         }
         restartLock.OwnsLibraryMarker = !File.Exists(path);
         if (!restartLock.OwnsLibraryMarker)
-            report.AppendLine($"An earlier interrupted startup left {marker}. If Unity stalls, delete it and call unity.restart again.");
+            report.AppendLine($"An interrupted start left `{marker}` behind. If Unity stalls, delete it and call `restart` again.");
     }
 
     static void AppendLatestCompilationDiagnostics(StringBuilder builder, CompilationDiagnosticSummary restartCompilationDiagnostics)

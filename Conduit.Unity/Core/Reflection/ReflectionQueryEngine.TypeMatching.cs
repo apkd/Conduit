@@ -198,7 +198,7 @@ namespace Conduit
         }
 
         static string InvalidModeDiagnostic(string mode)
-            => $"Unsupported reflect mode '{mode}'. Valid modes: {ValidModes}.";
+            => $"Unsupported reflect mode `{mode}`. Valid modes: {ValidModes}.";
 
         static string NormalizeQuery(string? value)
             => value?.Trim() ?? string.Empty;

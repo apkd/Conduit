@@ -106,14 +106,14 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
                     if (resume && !acknowledged.Task.IsCompleted && execution.Result.Diagnostic == BridgeContract.UnknownRequestDiagnostic)
                         execution.Result.Diagnostic = BridgeContract.NotStartedDiagnostic;
                     if (resume && execution.Result.Outcome == ToolOutcome.Exception)
-                        execution.Result.Diagnostic = $"{execution.Result.Diagnostic}\n'{command.CommandType}' was not repeated after reconnecting.".TrimStart();
+                        execution.Result.Diagnostic = $"{execution.Result.Diagnostic}\n`{command.CommandType}` was not repeated after reconnecting.".TrimStart();
                     return execution;
                 }
                 if (!resume && originalEditor == null)
                     originalEditor = environmentInspector.TryReadProcessRuntime(EditorPid(execution.Handshake));
                 if (Exited(originalEditor))
                     return BridgeClientResult.Failure(execution.Handshake, BridgeRuntimeFailureKind.ProcessExited,
-                        $"Unity editor process {originalEditor?.ProcessId} exited during '{command.CommandType}'.", execution.CommandSent);
+                        $"Unity Editor process {originalEditor?.ProcessId} exited during `{command.CommandType}`.", execution.CommandSent);
                 if (!(resume ? UnityProjectOperations.IsReconnecting(execution) : UnityProjectOperations.ShouldReplayRequest(execution)))
                     return execution;
 
@@ -140,7 +140,7 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
 
         RefreshAssetDatabaseRecoveryResult ProcessExited(string? diagnostic = null)
         {
-            diagnostic ??= $"Unity exited during '{command.CommandType}'.";
+            diagnostic ??= $"Unity exited during `{command.CommandType}`.";
             var errors = environmentInspector.ReadCompilationDiagnosticsSince(logPath, initialLog.Length).ErrorText;
             if (!string.IsNullOrWhiteSpace(errors))
                 diagnostic += $"\n\nLatest editor log compilation errors observed after refresh started:\n{errors}";
@@ -155,13 +155,13 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
     static string DescribeRefreshRecoveryState(UnityPingSnapshot pingSnapshot) =>
         $"is_compiling={(pingSnapshot.IsCompiling ? "true" : "false")}, "
         + $"is_updating={(pingSnapshot.IsUpdating ? "true" : "false")}, "
-        + $"active_command_type='{pingSnapshot.ActiveCommandType ?? "<none>"}'";
+        + $"active_command_type=`{pingSnapshot.ActiveCommandType ?? "<none>"}`";
 
     internal static string BuildTimeoutDiagnostic(string commandType, TimeSpan window, bool acknowledged,
         string? lastObservedState, string? lastStatusIssue)
     {
         var status = lastObservedState != null ? $" Last observed status: {lastObservedState}."
             : lastStatusIssue != null ? $" Last status issue: {lastStatusIssue}" : string.Empty;
-        return $"Unity did not confirm {(acknowledged ? "completion" : "receipt")} of '{commandType}' within {window}. The import was not repeated.{status}";
+        return $"Unity did not confirm that it {(acknowledged ? "finished" : "received")} `{commandType}` within {ConduitText.FormatDuration(window)}. The import was not repeated.{status}";
     }
 }

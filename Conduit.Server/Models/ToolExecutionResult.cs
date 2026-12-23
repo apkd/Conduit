@@ -43,7 +43,7 @@ public sealed class ToolExecutionResult
         {
             Outcome = ToolOutcome.NotConnected,
             Diagnostic = ConduitText.NormalizeUserFacingText(
-                diagnostic ?? $"Project '{projectPath}' is not connected to the MCP bridge."
+                diagnostic ?? $"Project `{projectPath}` is not connected to MCP."
             ),
         };
 
@@ -53,7 +53,7 @@ public sealed class ToolExecutionResult
             Outcome = ToolOutcome.Timeout,
             BackgroundLogs = ConduitText.NormalizeOptionalUserFacingText(backgroundLogs),
             Diagnostic = ConduitText.NormalizeUserFacingText(
-                diagnostic ?? $"Unity did not report completion within {timeout}."
+                diagnostic ?? $"Unity did not finish within {ConduitText.FormatDuration(timeout)}."
             ),
         };
 

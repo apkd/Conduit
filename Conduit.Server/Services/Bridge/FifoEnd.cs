@@ -24,7 +24,7 @@ abstract class FifoEnd(int descriptor, bool writes, LinuxFifoReadiness? readines
         var descriptor = open(path, access | NonBlocking | CloseOnExec);
         return descriptor >= 0
             ? descriptor
-            : throw new IOException($"Could not open FIFO '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            : throw new IOException($"Could not open FIFO `{path}` (errno {Marshal.GetLastPInvokeError()}).");
     }
 
     /// <summary>Repeats a system call each time the FIFO is ready, until the attempt reports that it is done.</summary>

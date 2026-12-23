@@ -91,23 +91,23 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             ScreenshotTool.BuildModuleUnavailableDiagnostic(false, false),
             Is.EqualTo(
-                "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
-                "`com.unity.modules.screencapture` are not enabled in this project. " +
-                "Ask the user for permission to enable the modules so that the `screenshot` tool can be used."
+                "`screenshot` needs the Unity modules `com.unity.modules.imageconversion` and " +
+                "`com.unity.modules.screencapture`, which are not enabled in this project. " +
+                "Ask the user for permission to enable them."
             )
         );
         Assert.That(
             ScreenshotTool.BuildModuleUnavailableDiagnostic(false, true),
             Is.EqualTo(
-                "ERROR: Unity built-in module `com.unity.modules.imageconversion` is not enabled in this project. " +
-                "Ask the user for permission to enable the module so that the `screenshot` tool can be used."
+                "`screenshot` needs the Unity module `com.unity.modules.imageconversion`, which is not enabled in this project. " +
+                "Ask the user for permission to enable it."
             )
         );
         Assert.That(
             ScreenshotTool.BuildModuleUnavailableDiagnostic(true, false),
             Is.EqualTo(
-                "ERROR: Unity built-in module `com.unity.modules.screencapture` is not enabled in this project. " +
-                "Ask the user for permission to enable the module so that the `screenshot` tool can be used."
+                "`screenshot` needs the Unity module `com.unity.modules.screencapture`, which is not enabled in this project. " +
+                "Ask the user for permission to enable it."
             )
         );
     }
@@ -268,7 +268,7 @@ public sealed partial class ConduitMcpToolsTests
             async () => await InvokeScreenshotAsync(ConduitObjectId.FormatObjectId(camera))
         );
         Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity editor window"));
+        Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity Editor window"));
     }
 
     [Test]
@@ -296,7 +296,7 @@ public sealed partial class ConduitMcpToolsTests
             {
                 var exception = Assert.ThrowsAsync<ToolInputException>(async () => await InvokeScreenshotAsync(assetPath));
                 Assert.That(exception, Is.Not.Null);
-                Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity editor window"));
+                Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity Editor window"));
             }
         }
         finally
@@ -452,7 +452,7 @@ public sealed partial class ConduitMcpToolsTests
 
         var result = Assert.ThrowsAsync<ToolInputException>(() => InvokeScreenshotAsync("window:NoSuchConduitScreenshotWindow"))!.Message;
 
-        Assert.That(result, Is.EqualTo("No matches for 'window:NoSuchConduitScreenshotWindow'."));
+        Assert.That(result, Is.EqualTo("No matches for `window:NoSuchConduitScreenshotWindow`."));
     }
 
     [Test]
@@ -507,7 +507,7 @@ public sealed partial class ConduitMcpToolsTests
 
         var exception = Assert.ThrowsAsync<ToolInputException>(async () => await InvokeScreenshotAsync("window:CaptureProbe"));
         Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity editor window"));
+        Assert.That(exception!.Message, Does.Contain("graphics device").Or.Contain("interactive Unity Editor window"));
     }
 
     [Test]
@@ -590,7 +590,7 @@ public sealed partial class ConduitMcpToolsTests
             );
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("maximized").And.Contain("Restore the editor layout"));
+            Assert.That(exception!.Message, Does.Contain("maximized").And.Contain("Restore the Editor layout"));
             Assert.That(maximized.maximized, Is.True);
             Assert.That(EditorWindow.focusedWindow, Is.SameAs(previouslyFocusedWindow));
             Assert.That(

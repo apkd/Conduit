@@ -215,7 +215,7 @@ try
         RequireContains(
             screenshot,
             options.ExpectScreenshotUnavailable
-                ? "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
+                ? "`screenshot` needs the Unity modules `com.unity.modules.imageconversion` and " +
                   "`com.unity.modules.screencapture` are not enabled in this project."
                 : headlessScreenshotDiagnostic,
             "player screenshot diagnostic"
@@ -246,7 +246,7 @@ try
     );
     RequireContains(
         editorOnly,
-        "The tool `playmode` is editor-only.",
+        "`playmode` only works in the Unity Editor.",
         "editor-only diagnostic"
     );
 

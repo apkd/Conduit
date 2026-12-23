@@ -11,7 +11,7 @@ using Object = UnityEngine.Object;
 
 namespace Conduit
 {
-    /// <summary>A live Unity editor view that can be copied without activating its OS window.</summary>
+    /// <summary>A live Unity Editor view that can be copied without activating its OS window.</summary>
     abstract partial class EditorCaptureSource : IDisposable
     {
         const string HdrpAssetTypeName = "UnityEngine.Rendering.HighDefinition.HDRenderPipelineAsset";
@@ -134,7 +134,7 @@ namespace Conduit
                 return await CreateWindowAsync(normalized);
 
             throw new InvalidOperationException(
-                $"Unsupported recording target '{normalized}'. Use game_view, scene_view, or window:<name>."
+                $"Unsupported recording target `{normalized}`. Use `game_view`, `scene_view` or `window:<name>`."
             );
         }
 
@@ -142,7 +142,7 @@ namespace Conduit
         {
             EnsureInteractive();
             if (containerWindowsProperty?.GetValue(null) is not System.Collections.IEnumerable windows)
-                throw new MissingMemberException("Unity editor container windows");
+                throw new MissingMemberException("Unity Editor container windows");
 
             // a ContainerWindow has no combined backing buffer, so each stable layout window is
             // reconstructed from the GUIViews that Unity already rendered for it.
@@ -209,13 +209,13 @@ namespace Conduit
             static EditorCaptureSource CreateSource(object rootView, string target)
             {
                 if (rootView is not Object unityRootView || unityRootView == null)
-                    throw new InvalidOperationException($"Unity editor window '{target}' closed during capture.");
+                    throw new InvalidOperationException($"Unity Editor window `{target}` closed during capture.");
 
                 var rootPosition = GetViewPosition(rootView);
                 using var pooledViews = ConduitPool.GetPooledList<object>(out var views);
                 CollectGuiViews(rootView, views);
                 if (views.Count == 0)
-                    throw new InvalidOperationException($"Unity editor window '{target}' has no visible GUI views.");
+                    throw new InvalidOperationException($"Unity Editor window `{target}` has no visible GUI views.");
 
                 // GUIView geometry and GrabPixels regions use points; destinations use backing pixels
                 // query the view because detached windows may be on a different-DPI monitor
@@ -272,7 +272,7 @@ namespace Conduit
                 }
 
                 if (captures.Count == 0)
-                    throw new InvalidOperationException($"Unity editor window '{target}' has no capturable GUI views.");
+                    throw new InvalidOperationException($"Unity Editor window `{target}` has no capturable GUI views.");
 
                 return new EditorCompositeSource(
                     target,

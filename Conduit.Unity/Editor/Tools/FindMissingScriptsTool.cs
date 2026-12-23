@@ -16,7 +16,7 @@ namespace Conduit
         internal static async Task<string> FindMissingScriptsAsync(string assetPattern)
         {
             if (ConduitAssetPathUtility.ExpandAssetPaths(assetPattern, ".prefab", ".unity") is not { Length: > 0 } assetPaths)
-                throw new ToolInputException($"No scenes or prefabs matched '{assetPattern}'.");
+                throw new ToolInputException($"No scenes or prefabs matched `{assetPattern}`.");
 
             using var pooledHits = ConduitPool.GetPooledList<MissingScriptHit>(out var hits);
             var pause = EditorApplication.timeSinceStartup + SecondsPerUpdate;

@@ -14,7 +14,7 @@ sealed partial class BridgeTransport
             throw new PlatformNotSupportedException("POSIX FIFOs require a Linux MCP server.");
         if (!Directory.Exists(endpointDirectory))
             throw new DirectoryNotFoundException(
-                $"Unity FIFO endpoint '{endpointDirectory}' is unavailable."
+                $"Unity FIFO endpoint `{endpointDirectory}` is unavailable."
             );
 
         var clientsDirectory = Path.Combine(endpointDirectory, "clients");
@@ -56,7 +56,7 @@ sealed partial class BridgeTransport
                 ct.ThrowIfCancellationRequested();
                 if (DateTime.UtcNow >= deadline)
                     throw new TimeoutException(
-                        $"Unity did not accept FIFO client '{clientDirectory}' in time."
+                        $"Unity did not accept FIFO client `{clientDirectory}` in time."
                     );
 
                 await Task.Delay(10, ct);
@@ -118,7 +118,7 @@ sealed partial class BridgeTransport
         const uint userReadWrite = 0x180;
         if (mkfifo(path, userReadWrite) != 0)
             throw new IOException(
-                $"Could not create FIFO '{path}' (errno {Marshal.GetLastPInvokeError()})."
+                $"Could not create FIFO `{path}` (errno {Marshal.GetLastPInvokeError()})."
             );
     }
 

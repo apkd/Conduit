@@ -125,13 +125,13 @@ namespace Conduit
                             throw CreateParseException(probeLine, PreprocessorDiagnostic);
 
                         if (LooksLikeNamespaceDeclaration(probeIndex, probeLine))
-                            throw CreateParseException(probeLine, "Namespace declarations are not supported in execute_code.");
+                            throw CreateParseException(probeLine, "Namespace declarations are not supported in snippets.");
 
                         if (LooksLikeGlobalUsing(probeIndex, probeLine))
-                            throw CreateParseException(probeLine, "Global using directives are not supported in execute_code.");
+                            throw CreateParseException(probeLine, "Global using directives are not supported in snippets.");
 
                         if (LooksLikeExternAlias(probeIndex, probeLine))
-                            throw CreateParseException(probeLine, "Extern aliases are not supported in execute_code.");
+                            throw CreateParseException(probeLine, "Extern aliases are not supported in snippets.");
 
                         if (TryReadUsingDirective(probeIndex, probeLine, out _, out _))
                             throw CreateParseException(probeLine, "Using directives must appear before the first executable statement.");

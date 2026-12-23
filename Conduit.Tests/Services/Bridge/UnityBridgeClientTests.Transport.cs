@@ -58,7 +58,7 @@ public sealed partial class UnityBridgeClientTests
             var replaced = await Call("a", "s", reverse: true);
             await Assert.That(editor.HasExited).IsTrue();
             await Assert.That(editor.ExitCode).IsZero();
-            await Assert.That(((TextContentBlock)replaced.Content.Single()).Text).Contains("duplicate");
+            await Assert.That(((TextContentBlock)replaced.Content.Single()).Text).Contains("opened the project first");
 
             async Task ExpectPrompt(string thread, string session, string arg = "-batchmode", string? value = "")
             {
@@ -164,7 +164,7 @@ public sealed partial class UnityBridgeClientTests
             await Assert.That(editor.HasExited).IsEqualTo(!dirty && !cancel);
             await Assert.That(result.Outcome).IsEqualTo(dirty ? ToolOutcome.DirtyScene : cancel ? ToolOutcome.Cancelled : ToolOutcome.NotConnected);
             if (!dirty && !cancel)
-                await Assert.That(result.Diagnostic!).Contains("duplicate");
+                await Assert.That(result.Diagnostic!).Contains("opened the project first");
         }
         finally
         {
@@ -287,7 +287,7 @@ public sealed partial class UnityBridgeClientTests
             );
 
             await Assert.That(secondProbe.FailureKind).IsEqualTo(BridgeRuntimeFailureKind.ConnectTimedOut);
-            await Assert.That(secondProbe.FailureDiagnostic).Contains("Could not establish a Unity connection");
+            await Assert.That(secondProbe.FailureDiagnostic).Contains("Could not connect to Unity");
             await Assert.That(secondProbe.Result).IsNull();
             await Assert.That(firstProbe.IsCompleted).IsFalse();
             await Assert.That(await client.IsEditorOfflineAsync(projectPath, ct)).IsFalse();
@@ -314,7 +314,7 @@ public sealed partial class UnityBridgeClientTests
         );
 
         await Assert.That(result.FailureKind).IsEqualTo(BridgeRuntimeFailureKind.ConnectTimedOut);
-        await Assert.That(result.FailureDiagnostic).Contains("Could not establish a Unity connection");
+        await Assert.That(result.FailureDiagnostic).Contains("Could not connect to Unity");
         await Assert.That(result.FailureDiagnostic).DoesNotContain("exited");
     }
 

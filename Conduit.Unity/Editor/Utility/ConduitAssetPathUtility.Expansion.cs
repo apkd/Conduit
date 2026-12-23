@@ -15,7 +15,7 @@ namespace Conduit
             var projectRootPath = GetProjectRootPath();
             var directoryPath = AssetPathToAbsolutePath(directoryAssetPath, projectRootPath);
             if (!Directory.Exists(directoryPath))
-                throw new ToolInputException($"Directory '{directoryAssetPath}' does not exist in the Unity project.");
+                throw new ToolInputException($"Directory `{directoryAssetPath}` does not exist in the Unity project.");
 
             return ScanDirectory(directoryPath, CreatePathMappings(directoryAssetPath), normalizedExtensions);
         }

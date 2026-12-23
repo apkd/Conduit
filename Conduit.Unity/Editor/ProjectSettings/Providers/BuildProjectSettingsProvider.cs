@@ -47,13 +47,13 @@ namespace Conduit
 
                     var group = BuildPipeline.GetBuildTargetGroup(target);
                     if (group == BuildTargetGroup.Unknown)
-                        throw new ToolInputException($"Build target '{target}' has no build target group.");
+                        throw new ToolInputException($"Build target `{target}` has no build target group.");
                     if (!BuildPipeline.IsBuildTargetSupported(group, target))
                         throw new ToolInputException(
-                            $"Build target '{target}' is not installed or supported by this Unity Editor."
+                            $"Build target `{target}` is not installed or supported by this Unity Editor."
                         );
                     if (!EditorUserBuildSettings.SwitchActiveBuildTarget(group, target))
-                        throw new ToolInputException($"Unity declined to switch to build target '{target}'.");
+                        throw new ToolInputException($"Unity declined to switch to build target `{target}`.");
                 }
             );
 
@@ -101,8 +101,8 @@ namespace Conduit
             {
                 if ((BuildSceneValue?)ProjectSettingValueCodec.Parse(value, typeof(BuildSceneValue)) is not { path: { Length: > 0 } path } parsed)
                     throw new ToolInputException(
-                        "A build scene needs JSON with path and enabled fields. "
-                        + "To change one field, set build_settings.scenes.<index>.enabled or .path."
+                        "A build scene needs JSON with `path` and `enabled`. "
+                        + "To change one field, set `build_settings.scenes.<index>.enabled` or `build_settings.scenes.<index>.path`."
                     );
 
                 return CreateBuildScene(path, parsed.enabled);
@@ -111,7 +111,7 @@ namespace Conduit
             static EditorBuildSettingsScene CreateBuildScene(string path, bool enabled)
                 => AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(SceneAsset)
                     ? new(path, enabled)
-                    : throw new ToolInputException($"'{path}' is not a scene asset.");
+                    : throw new ToolInputException($"`{path}` is not a scene asset.");
 
             static void AddBuildScene(int index, EditorBuildSettingsScene scene)
             {
@@ -212,7 +212,7 @@ namespace Conduit
                                 : AssetDatabase.GUIDToAssetPath(value);
                             profile = AssetDatabase.LoadAssetAtPath(path, type);
                             if (profile == null)
-                                throw new ToolInputException($"'{value}' does not resolve to a BuildProfile asset.");
+                                throw new ToolInputException($"`{value}` does not resolve to a BuildProfile asset.");
                         }
 
                         if (ReferenceEquals(getActive.Invoke(null, null), profile))

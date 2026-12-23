@@ -6,16 +6,16 @@ static class UnityProjectOfflinePreflight
         = "The specified path is not a valid Unity project.";
 
     public const string OfflineDiagnostic
-        = "No Unity editor process is running for this project. Use 'restart' to bring it online.";
+        = "No Unity Editor is running for this project. Call `restart` to start it.";
 
     public const string MissingPackageDiagnostic =
-        "The target Unity project does not have the Conduit package installed.\n"
-        + "The manifest.json file should contain:\n\n"
+        "The MCP package is not installed in this Unity project.\n"
+        + "`Packages/manifest.json` should contain:\n\n"
         + "\"dependencies\": {\n"
         + "  \"dev.tryfinally.conduit\": \"https://github.com/apkd/Conduit.git?path=/Conduit.Unity#release\",";
 
     public const string UnresponsiveBridgeDiagnostic
-        = "A Unity editor process is running for this project, but the Unity connection is not responding.";
+        = "A Unity Editor is running for this project, but it does not respond.";
 
     public static async Task<OfflinePreflightResult> ExecuteAsync(
         string normalizedProjectPath,
@@ -116,6 +116,6 @@ static class UnityProjectOfflinePreflight
     // Unity can have opened the project through its real path, which is a different project for Conduit
     static string? DescribeRealPath(string projectPath)
         => ProjectPathNormalizer.TryResolveLinks(projectPath) is { } realPath && realPath != projectPath
-            ? $" The path contains a symbolic link. Its real path is {realPath}. Use that one if Unity opened the project there."
+            ? $" The path contains a symbolic link. Its real path is `{realPath}`. Use that one if Unity opened the project there."
             : null;
 }

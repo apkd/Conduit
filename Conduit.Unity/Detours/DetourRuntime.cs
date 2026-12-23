@@ -83,7 +83,7 @@ namespace Conduit
                     generatedTypeName!,
                     displayName ?? "detour"
                 ),
-                _ => throw new ArgumentException($"Unknown detour mode '{mode}'.", nameof(mode)),
+                _ => throw new ArgumentException($"Unknown detour mode `{mode}`.", nameof(mode)),
             };
         }
 

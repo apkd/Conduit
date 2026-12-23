@@ -142,14 +142,14 @@ public sealed partial class ConduitMcpToolsTests
     {
         Assert.That(ConduitToolRunner.ShouldFailEnterPlayForCompileErrors(true), Is.True);
         Assert.That(ConduitToolRunner.ShouldFailEnterPlayForCompileErrors(false), Is.False);
-        Assert.That(ConduitToolRunner.BuildEnterPlayCompileErrorDiagnostic(), Is.EqualTo("Cannot enter play mode because the project has compilation errors."));
+        Assert.That(ConduitToolRunner.BuildEnterPlayCompileErrorDiagnostic(), Is.EqualTo("Cannot enter Play Mode, because the project has compilation errors."));
     }
 
     [Test]
     public void PlayCompletionDiagnostic_ReportsAlreadyInTargetMode()
     {
-        Assert.That(ConduitToolRunner.BuildPlayCompletionDiagnostic(true, false, false), Is.EqualTo("Already in play mode. Paused: no."));
-        Assert.That(ConduitToolRunner.BuildPlayCompletionDiagnostic(false, false, false), Is.EqualTo("Already in edit mode."));
+        Assert.That(ConduitToolRunner.BuildPlayCompletionDiagnostic(true, false, false), Is.EqualTo("Already in Play Mode. Paused: no."));
+        Assert.That(ConduitToolRunner.BuildPlayCompletionDiagnostic(false, false, false), Is.EqualTo("Already in Edit Mode."));
     }
 
     [Test]
@@ -195,7 +195,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(matched, Is.True);
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.outcome, Is.EqualTo(ToolOutcome.Cancelled));
-        Assert.That(result.diagnostic, Is.EqualTo("The user has manually stopped the play mode test run."));
+        Assert.That(result.diagnostic, Is.EqualTo("The user stopped the Play Mode test run."));
         Assert.That(result.exception, Is.Null);
 
         matched = RunTestsTool.TryCreateUserStoppedPlayModeTestRunResult(

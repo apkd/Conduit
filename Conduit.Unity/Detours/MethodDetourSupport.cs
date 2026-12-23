@@ -58,13 +58,13 @@ namespace Conduit
 
             var unsupportedModifier = FindUnsupportedRequiredModifier(methodInfo.ReturnParameter);
             if (unsupportedModifier != null)
-                return $"required custom modifier '{unsupportedModifier}' cannot be represented exactly in C#";
+                return $"required custom modifier `{unsupportedModifier}` cannot be represented exactly in C#";
 
             foreach (var parameter in methodInfo.GetParameters())
             {
                 unsupportedModifier = FindUnsupportedRequiredModifier(parameter);
                 if (unsupportedModifier != null)
-                    return $"required custom modifier '{unsupportedModifier}' cannot be represented exactly in C#";
+                    return $"required custom modifier `{unsupportedModifier}` cannot be represented exactly in C#";
             }
 
             return null;
@@ -87,13 +87,13 @@ namespace Conduit
                 if (arity >= 0)
                     name = name.Substring(0, arity);
                 if (!CSharpIdentifier.IsValid(name))
-                    return $"metadata type name '{current.Name}' cannot be represented in C#";
+                    return $"metadata type name `{current.Name}` cannot be represented in C#";
             }
 
             if (type.Namespace is { Length: > 0 } @namespace)
                 foreach (var segment in @namespace.Split('.'))
                     if (!CSharpIdentifier.IsValid(segment))
-                        return $"metadata namespace '{@namespace}' cannot be represented in C#";
+                        return $"metadata namespace `{@namespace}` cannot be represented in C#";
 
             if (!type.IsGenericType)
                 return null;
@@ -146,7 +146,7 @@ namespace Conduit
                     throw Mismatch();
 
             ArgumentException Mismatch() => new(
-                $"Replacement '{replacement}' does not match '{target}', including its receiver and by-reference parameters.",
+                $"Replacement `{replacement}` does not match `{target}`, including its receiver and by-reference parameters.",
                 nameof(replacement)
             );
 

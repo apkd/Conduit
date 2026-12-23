@@ -50,7 +50,7 @@ namespace Conduit
             {
                 previewInstance = CreatePreviewInstance(previewSource, previewScene);
                 if (!TryCalculateRendererBounds(previewInstance, out var bounds))
-                    throw new InvalidOperationException($"Target '{previewSource.name}' has no non-trivial renderer bounds to preview.");
+                    throw new InvalidOperationException($"Target `{previewSource.name}` has no non-trivial renderer bounds to preview.");
 
                 return RenderSceneBounds(previewScene, bounds, topDown: false);
             }
@@ -122,7 +122,7 @@ namespace Conduit
 
             previewTexture ??= AssetPreview.GetMiniThumbnail(target);
             if (previewTexture == null)
-                throw new InvalidOperationException($"Unity could not generate a preview image for '{target.name}'.");
+                throw new InvalidOperationException($"Unity could not generate a preview image for `{target.name}`.");
 
             return await SaveTextureAsync(previewTexture, prefix);
         }

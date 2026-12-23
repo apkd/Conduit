@@ -44,7 +44,7 @@ namespace Conduit
                     throw new ArgumentException("A fully qualified method name is required.", nameof(name));
                 int separator = name.LastIndexOf('.');
                 if (separator <= 0 || separator == name.Length - 1)
-                    throw new ArgumentException("Use Namespace.Type.Method, with + between nested type names.", nameof(name));
+                    throw new ArgumentException("Use `Namespace.Type.Method`, with `+` between nested type names.", nameof(name));
                 var typeName = name.Substring(0, separator);
                 Type? type = null;
                 // exact assembly lookups avoid scanning every type or depending on the reflection UI layer.
@@ -54,10 +54,10 @@ namespace Conduit
                     if (candidate == null || candidate == type)
                         continue;
                     if (type != null)
-                        throw new AmbiguousMatchException($"Multiple loaded types are named '{typeName}'; use the Type overload.");
+                        throw new AmbiguousMatchException($"Multiple loaded types are named `{typeName}`. Use the `Type` overload.");
                     type = candidate;
                 }
-                return (type ?? throw new TypeLoadException($"Loaded type '{typeName}' was not found."), name.Substring(separator + 1));
+                return (type ?? throw new TypeLoadException($"Loaded type `{typeName}` was not found."), name.Substring(separator + 1));
             }
         }
 
@@ -78,7 +78,7 @@ namespace Conduit
                 if (parameterTypes != null && !ParametersMatch(method, parameterTypes))
                     continue;
                 if (found != null)
-                    throw new AmbiguousMatchException($"Multiple methods match '{type.FullName}.{name}'; specify parameter types or use MethodInfo.");
+                    throw new AmbiguousMatchException($"Multiple methods match `{type.FullName}.{name}`. Specify the parameter types or use `MethodInfo`.");
                 found = method;
             }
             return found ?? throw new MissingMethodException(type.FullName, name);
@@ -108,7 +108,7 @@ namespace Conduit
             var assembly = CompiledAssembly.Load(assemblyBytes, pdbBytes);
 
             var type = assembly.GetType(generatedTypeName, throwOnError: true)
-                       ?? throw new TypeLoadException($"Generated detour type '{generatedTypeName}' was not found.");
+                       ?? throw new TypeLoadException($"Generated detour type `{generatedTypeName}` was not found.");
             var method = type.GetMethod("Replace", BindingFlags.Public | BindingFlags.Static)
                          ?? throw new MissingMethodException(type.FullName, "Replace");
             var accessProbe = type.GetMethod("AccessProbe", BindingFlags.Public | BindingFlags.Static)
@@ -138,13 +138,13 @@ namespace Conduit
                 catch (ArgumentException exception)
                 {
                     throw new InvalidOperationException(
-                        "The target metadata changed after compilation; run detour again.",
+                        "The target method changed after the replacement was compiled. Call `detour` again.",
                         exception
                     );
                 }
 
             throw new InvalidOperationException(
-                $"Loaded target module '{moduleVersionId:N}' was not found; scripts may have recompiled."
+                $"Loaded target module `{moduleVersionId:N}` was not found. Unity may have compiled the scripts again."
             );
         }
 

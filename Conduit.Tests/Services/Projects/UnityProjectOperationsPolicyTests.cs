@@ -167,7 +167,7 @@ public sealed class UnityProjectOperationsPolicyTests
         var connectionFailure = BridgeClientResult.Failure(
             handshake: null,
             ConnectTimedOut,
-            "Could not establish a Unity connection.",
+            "Could not connect to Unity.",
             commandSent: false
         );
 
@@ -192,8 +192,8 @@ public sealed class UnityProjectOperationsPolicyTests
             UnityProjectEnvironmentProbe.SafeModeDiagnostic
         );
 
-        await Assert.That(diagnostic).IsEqualTo(
-            "The Unity Editor is in safe mode. (To recompile scripts in safe mode, use the `restart` tool.)"
+        await Assert.That(diagnostic).Contains(
+            "`restart`"
         );
     }
 
@@ -205,7 +205,7 @@ public sealed class UnityProjectOperationsPolicyTests
             UnityProjectEnvironmentProbe.SafeModeDiagnostic
         );
 
-        await Assert.That(diagnostic).IsEqualTo("The Unity Editor is in safe mode.");
+        await Assert.That(diagnostic).IsEqualTo(UnityProjectEnvironmentProbe.SafeModeDiagnostic);
     }
 
     [Test]
@@ -241,7 +241,7 @@ public sealed class UnityProjectOperationsPolicyTests
             editorLogPath: null
         );
 
-        await Assert.That(text).Contains("Unity editor processes running: 1");
+        await Assert.That(text).Contains("Unity Editor processes running: 1");
         await Assert.That(text).DoesNotContain("Unity.exe processes");
     }
 
@@ -412,11 +412,11 @@ public sealed class UnityProjectOperationsPolicyTests
             BridgeCommandTypes.RefreshAssetDatabase,
             TimeSpan.FromMinutes(10),
             acknowledged: true,
-            lastObservedState: "is_compiling=false, is_updating=true, active_command_type='refresh_asset_database'",
+            lastObservedState: "is_compiling=false, is_updating=true, active_command_type=`refresh_asset_database`",
             lastStatusIssue: null
         );
 
-        await Assert.That(diagnostic).Contains("Last observed status: is_compiling=false, is_updating=true, active_command_type='refresh_asset_database'.");
+        await Assert.That(diagnostic).Contains("Last observed status: is_compiling=false, is_updating=true, active_command_type=`refresh_asset_database`.");
         await Assert.That(diagnostic).DoesNotContain("Editor.log activity");
     }
 

@@ -13,7 +13,7 @@ namespace Conduit
         {
             var normalizedType = NormalizeQuery(typeQuery);
             if (normalizedType.Length == 0 && memberQuery.Text.Length == 0)
-                throw new InvalidOperationException("reflect member modes require `type` or `member`.");
+                throw new InvalidOperationException("The member modes of `reflect` require `type` or `member`.");
 
             if (normalizedType.Length == 0)
                 return CollectWideMembers(index, memberQuery, kind);
@@ -34,11 +34,11 @@ namespace Conduit
         {
             var match = MatchSingleType(index, typeQuery);
             if (match.Kind == TypeMatchKind.None)
-                throw new InvalidOperationException($"No type matched '{typeQuery}'.");
+                throw new InvalidOperationException($"No type matched `{typeQuery}`.");
 
             if (match.Kind == TypeMatchKind.Ambiguous)
                 throw new InvalidOperationException(TypeCandidates(
-                    $"Multiple types match '{typeQuery}'. Rerun with a full type name or 'Full.Type.Name, AssemblyName'.",
+                    $"Multiple types match `{typeQuery}`. Rerun with a full type name or `Full.Type.Name, AssemblyName`.",
                     match.Candidates,
                     match.CandidateCount
                 ));

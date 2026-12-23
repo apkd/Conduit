@@ -89,7 +89,7 @@ namespace Conduit
                 );
             }
 
-            throw new InvalidOperationException($"Could not allocate a screenshot output path for '{sanitizedPrefix}'.");
+            throw new InvalidOperationException($"Could not allocate a screenshot output path for `{sanitizedPrefix}`.");
         }
 
         static int FindNextOutputIndex(string directory, string prefix)
@@ -180,10 +180,10 @@ namespace Conduit
         static void EnsureCanRenderScreenshot(string prefix)
         {
             if (Application.isBatchMode)
-                throw new ToolInputException($"'{prefix}' screenshots require an interactive Unity editor window.");
+                throw new ToolInputException($"`{prefix}` screenshots require an interactive Unity Editor window.");
 
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-                throw new ToolInputException($"'{prefix}' screenshots require a graphics device. Unity is running without one.");
+                throw new ToolInputException($"`{prefix}` screenshots require a graphics device. Unity is running without one.");
         }
 
         internal readonly struct ScreenshotOutputPath

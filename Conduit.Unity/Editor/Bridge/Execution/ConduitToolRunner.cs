@@ -75,8 +75,8 @@ namespace Conduit
             => BridgeCommandKinds.Parse(commandType);
 
         internal static string BuildAssemblyReloadInterruptionDiagnostic(string commandType)
-            => $"'{commandType}' was interrupted by a Unity domain reload; side effects may have occurred. "
-               + "The command was not re-executed.";
+            => $"A script reload interrupted `{commandType}`. Some of its changes may have happened. "
+               + "It was not run again.";
 
         internal static bool ShouldWaitForTestRunCompletion(
             bool isTestRunnerActive,

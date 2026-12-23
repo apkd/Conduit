@@ -59,7 +59,7 @@ sealed partial class LongSnippets(TimeSpan replyAfter, TimeProvider clock)
 
         await lifetime.CancelAsync();
         var duration = clock.GetElapsedTime(run.Started);
-        return ToolExecutionResult.Timeout(duration, $"Unity did not start the snippet within {duration.TotalSeconds:0} seconds. Conduit cancelled it.");
+        return ToolExecutionResult.Timeout(duration, $"MCP cancelled the snippet, because Unity did not start it within {duration.TotalSeconds:0} seconds.");
     }
 
     /// <summary>Returns null if the snippet needs longer than the client waits.</summary>
@@ -80,8 +80,8 @@ sealed partial class LongSnippets(TimeSpan replyAfter, TimeProvider clock)
         Outcome = ToolOutcome.Success,
         Diagnostic = $"""
             `{name}` is still running after {clock.GetElapsedTime(run.Started).TotalSeconds:0} seconds.
-            To get its result, call `execute_code` with the snippet: Collect("{name}");
-            To stop it, call `execute_code` with the snippet: Cancel("{name}");
+            To get its result, call `execute_code` with `Collect("{name}");`
+            To stop it, call `execute_code` with `Cancel("{name}");`
             """,
     };
 

@@ -61,7 +61,7 @@ namespace Conduit
         static Rect GetViewPosition(object view)
             => viewWindowPositionProperty?.GetValue(view) is Rect position
                 ? position
-                : throw new MissingMemberException("Unity editor view position");
+                : throw new MissingMemberException("Unity Editor view position");
 
         static Action<RenderTexture, Rect> CreateGrabPixelsDelegate(object guiView)
         {
@@ -112,7 +112,7 @@ namespace Conduit
         static void EnsureInteractive()
         {
             if (Application.isBatchMode)
-                throw new InvalidOperationException("Editor view capture requires an interactive Unity editor window.");
+                throw new InvalidOperationException("Editor view capture requires an interactive Unity Editor window.");
 
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 throw new InvalidOperationException("Editor view capture requires a graphics device.");

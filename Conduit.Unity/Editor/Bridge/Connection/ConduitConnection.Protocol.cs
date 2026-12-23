@@ -50,10 +50,9 @@ namespace Conduit
                 return true;
 
             ConduitDiagnostics.Warn(
-                BridgeContract.FormatProtocolMismatch(
-                    message.protocol_version,
-                    BridgeProtocol.Version
-                )
+                message.protocol_version < BridgeProtocol.Version
+                    ? $"Conduit server protocol {message.protocol_version} is older than Unity Editor bridge protocol {BridgeProtocol.Version}."
+                    : $"Unity Editor bridge protocol {BridgeProtocol.Version} is older than Conduit server protocol {message.protocol_version}."
             );
             return false;
         }
@@ -148,7 +147,7 @@ namespace Conduit
                 return;
 
             var commands = ConduitToolRunner.RunningCommands;
-            var cause = HangingScript.Duration != null ? " A script in Play Mode probably does not return. Call `playmode` with paused=true to stop it."
+            var cause = HangingScript.Duration != null ? " A script in Play Mode probably does not return. Call `playmode` with `paused=true` to stop it."
                 : commands.Length > 0 ? $" It is running {commands}."
                 : " It may be importing, compiling or showing a dialog.";
             await TrySendResultAsync(clientId, message.request_id!, new()
@@ -163,6 +162,6 @@ namespace Conduit
             string messageType,
             string? requestId,
             string? commandType)
-            => $"bridge message '{messageType}' for request '{requestId ?? string.Empty}' ({commandType ?? "unknown_command"}) on pid {BridgeStatusUtility.ProcessId}, session {sessionInstanceId}, client {clientId}";
+            => $"bridge message `{messageType}` for request `{requestId ?? string.Empty}` ({commandType ?? "unknown_command"}) on pid {BridgeStatusUtility.ProcessId}, session {sessionInstanceId}, client {clientId}";
     }
 }

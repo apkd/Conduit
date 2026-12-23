@@ -60,7 +60,7 @@ static class ReplyLimitFilter
 
                 using (var writer = new StreamWriter(file))
                     writer.Write(text);
-                return $"The full reply is in {path}";
+                return $"The full reply is in `{path}`.";
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

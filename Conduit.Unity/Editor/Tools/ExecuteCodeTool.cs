@@ -19,8 +19,8 @@ namespace Conduit
                 .Aggregate(SnippetApis.None, static (apis, artifact) => apis | SuspendedSnippets.FindApis(artifact.Decode()));
             if ((apis & (SnippetApis.PlayModeWait | SnippetApis.PlayModeCheck)) == SnippetApis.PlayModeWait && !EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new ToolInputException(
-                    "Unity never completes Awaitable.FixedUpdateAsync in Edit Mode. "
-                    + "Await Awaitable.NextFrameAsync instead, or enter Play Mode first."
+                    "Unity never completes `Awaitable.FixedUpdateAsync` in Edit Mode. "
+                    + "Await `Awaitable.NextFrameAsync` instead, or enter Play Mode first."
                 );
 
             var execution = CompiledSnippetRunner.ExecuteAsync(

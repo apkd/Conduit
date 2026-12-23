@@ -14,7 +14,7 @@ namespace Conduit
             foreach (var edit in directEdits)
             {
                 var property = serializedObject.FindProperty(edit.Path)
-                               ?? throw new InvalidOperationException($"Material overwrite could not resolve '{edit.Path}'.");
+                               ?? throw new InvalidOperationException($"Material overwrite could not resolve `{edit.Path}`.");
 
                 switch (edit.PropertyType)
                 {
@@ -29,7 +29,7 @@ namespace Conduit
                         property.intValue = SerializedJsonValueDecoder.DecodeInt(edit.Path, edit.EncodedValue);
                         break;
                     default:
-                        throw new InvalidOperationException($"Material overwrite does not support direct property '{edit.Path}'.");
+                        throw new InvalidOperationException($"Material overwrite does not support direct property `{edit.Path}`.");
                 }
             }
         }
@@ -61,7 +61,7 @@ namespace Conduit
                 var entry = FindOrAddMaterialSavedPropertyEntry(colorArray, pair.Key);
                 WriteSerializedColor(
                     entry.FindPropertyRelative("second")
-                    ?? throw new InvalidOperationException($"Material overwrite could not resolve color value for '{pair.Key}'."),
+                    ?? throw new InvalidOperationException($"Material overwrite could not resolve color value for `{pair.Key}`."),
                     pair.Value
                 );
             }
@@ -82,7 +82,7 @@ namespace Conduit
                 var entry = FindOrAddMaterialSavedPropertyEntry(arrayProperty, pair.Key);
                 assign(
                     entry.FindPropertyRelative("second")
-                    ?? throw new InvalidOperationException($"Material overwrite could not resolve '{collectionPath}' value for '{pair.Key}'."),
+                    ?? throw new InvalidOperationException($"Material overwrite could not resolve `{collectionPath}` value for `{pair.Key}`."),
                     pair.Value
                 );
             }
@@ -90,7 +90,7 @@ namespace Conduit
 
         static SerializedProperty FindMaterialSavedPropertyArray(SerializedObject serializedObject, string collectionPath)
             => serializedObject.FindProperty(collectionPath)
-               ?? throw new InvalidOperationException($"Material overwrite could not resolve '{collectionPath}'.");
+               ?? throw new InvalidOperationException($"Material overwrite could not resolve `{collectionPath}`.");
 
         static SerializedProperty FindOrAddMaterialSavedPropertyEntry(SerializedProperty arrayProperty, string propertyName)
             => FindMaterialSavedPropertyEntry(arrayProperty, propertyName) ?? AddMaterialSavedPropertyEntry(arrayProperty, propertyName);
@@ -102,7 +102,7 @@ namespace Conduit
             var entry = arrayProperty.GetArrayElementAtIndex(index);
             (
                 entry.FindPropertyRelative("first")
-                ?? throw new InvalidOperationException($"Material overwrite could not resolve key for '{propertyName}'.")
+                ?? throw new InvalidOperationException($"Material overwrite could not resolve key for `{propertyName}`.")
             ).stringValue = propertyName;
             return entry;
         }
@@ -136,7 +136,7 @@ namespace Conduit
 
             color = ReadSerializedColor(
                 entry.FindPropertyRelative("second")
-                ?? throw new InvalidOperationException($"Material overwrite could not resolve color value for '{propertyName}'.")
+                ?? throw new InvalidOperationException($"Material overwrite could not resolve color value for `{propertyName}`.")
             );
             return true;
         }
@@ -186,9 +186,9 @@ namespace Conduit
         internal static void ApplyDisabledShaderPasses(SerializedObject serializedObject, string[] disabledShaderPasses)
         {
             var disabledPasses = serializedObject.FindProperty("disabledShaderPasses")
-                               ?? throw new InvalidOperationException("Material overwrite could not resolve 'disabledShaderPasses'.");
+                               ?? throw new InvalidOperationException("Material overwrite could not resolve `disabledShaderPasses`.");
             if (!disabledPasses.isArray)
-                throw new InvalidOperationException("Material overwrite expected 'disabledShaderPasses' to be an array of strings.");
+                throw new InvalidOperationException("Material overwrite expected `disabledShaderPasses` to be an array of strings.");
 
             disabledPasses.arraySize = disabledShaderPasses.Length;
             for (var index = 0; index < disabledShaderPasses.Length; index++)

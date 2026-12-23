@@ -23,12 +23,12 @@ sealed partial class MethodCatalog
         var signature = signatureStart < 0 ? default : selector.AsSpan(signatureStart);
         var separator = name.LastIndexOfAny('.', ':');
         if (separator < 0 || separator + 1 == name.Length)
-            return MethodResolution.Failed($"No loaded managed method matches '{selector}'.");
+            return MethodResolution.Failed($"No loaded managed method matches `{selector}`.");
         var lookup = methodBuckets.GetAlternateLookup<ReadOnlySpan<char>>();
         var methodName = name[(separator + 1)..];
         if (!lookup.TryGetValue(methodName, out var bucket)
             && (methodName[0] != '@' || !lookup.TryGetValue(methodName[1..], out bucket)))
-            return MethodResolution.Failed($"No loaded managed method matches '{selector}'.");
+            return MethodResolution.Failed($"No loaded managed method matches `{selector}`.");
 
         List<MethodTarget>? matches = null;
         List<string>? overloads = null;
@@ -52,8 +52,8 @@ sealed partial class MethodCatalog
 
         if (matches is not { Count: > 0 })
             return MethodResolution.Failed(overloads is null
-                ? $"No loaded managed method matches '{selector}'."
-                : $"No overload matches '{selector}'. Use one of:\n" + string.Join("\n", overloads));
+                ? $"No loaded managed method matches `{selector}`."
+                : $"No overload matches `{selector}`. Use one of:\n" + string.Join("\n", overloads));
 
         if (supported is { Count: 1 })
             return MethodResolution.Succeeded(supported[0]);
@@ -61,7 +61,7 @@ sealed partial class MethodCatalog
         if (supported is not { Count: > 0 })
         {
             var reasons = matches
-                .Select(method => $"{method.CanonicalSelector}: {method.UnsupportedReason}")
+                .Select(method => $"`{method.CanonicalSelector}`: {method.UnsupportedReason}")
                 .Distinct(StringComparer.Ordinal);
             return MethodResolution.Failed(string.Join("\n", reasons));
         }

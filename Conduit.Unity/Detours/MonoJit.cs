@@ -22,23 +22,23 @@ namespace Conduit
             RuntimeHelpers.PrepareMethod(method.MethodHandle); // JIT the body before looking up its native address
             var pointer = method.MethodHandle.GetFunctionPointer();
             if (pointer == IntPtr.Zero)
-                throw new InvalidOperationException($"Mono did not return JIT code for '{method}'.");
+                throw new InvalidOperationException($"Mono did not return JIT code for `{method}`.");
 
             var api = exports.Value;
             var domain = api.DomainGet();
             var info = api.JitInfoTableFind(domain, pointer);
             if (info == IntPtr.Zero)
-                throw new InvalidOperationException($"Mono JIT metadata was not found for '{method}'.");
+                throw new InvalidOperationException($"Mono JIT metadata was not found for `{method}`.");
 
             var start = api.JitInfoGetCodeStart(info);
             int size = checked((int)api.JitInfoGetCodeSize(info));
             // wrappers can have their own calling convention or lifetime; do not guess how to patch them.
             if (start != pointer)
                 throw new NotSupportedException(
-                    $"Mono returned an alternate entry thunk for '{method}'; this call path cannot be patched safely."
+                    $"Mono returned an alternate entry thunk for `{method}`; this call path cannot be patched safely."
                 );
             if (size <= 0)
-                throw new InvalidOperationException($"Mono reported an invalid JIT body size for '{method}'.");
+                throw new InvalidOperationException($"Mono reported an invalid JIT body size for `{method}`.");
             return new(start, size);
         }
 

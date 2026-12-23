@@ -20,7 +20,7 @@ namespace Conduit.Runtime
         {
             var matches = ConduitRuntimeSearch.ResolveManyForDisplay(query);
             if (matches.Count == 0)
-                return $"No matches for '{query?.Trim() ?? string.Empty}'.";
+                return $"No matches for `{query?.Trim() ?? string.Empty}`.";
 
             return ConduitRuntimeSearch.FormatMatches(matches, includeHint: false);
         }

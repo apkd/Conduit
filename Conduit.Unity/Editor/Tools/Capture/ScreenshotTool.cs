@@ -40,15 +40,15 @@ namespace Conduit
             => (imageConversionEnabled, screenCaptureEnabled) switch
             {
                 (false, false) =>
-                    "ERROR: Unity built-in modules `com.unity.modules.imageconversion` and " +
-                    "`com.unity.modules.screencapture` are not enabled in this project. " +
-                    "Ask the user for permission to enable the modules so that the `screenshot` tool can be used.",
+                    "`screenshot` needs the Unity modules `com.unity.modules.imageconversion` and " +
+                    "`com.unity.modules.screencapture`, which are not enabled in this project. " +
+                    "Ask the user for permission to enable them.",
                 (false, true) =>
-                    "ERROR: Unity built-in module `com.unity.modules.imageconversion` is not enabled in this project. " +
-                    "Ask the user for permission to enable the module so that the `screenshot` tool can be used.",
+                    "`screenshot` needs the Unity module `com.unity.modules.imageconversion`, which is not enabled in this project. " +
+                    "Ask the user for permission to enable it.",
                 (true, false) =>
-                    "ERROR: Unity built-in module `com.unity.modules.screencapture` is not enabled in this project. " +
-                    "Ask the user for permission to enable the module so that the `screenshot` tool can be used.",
+                    "`screenshot` needs the Unity module `com.unity.modules.screencapture`, which is not enabled in this project. " +
+                    "Ask the user for permission to enable it.",
                 _ => string.Empty,
             };
 
@@ -92,7 +92,7 @@ namespace Conduit
             if (EditorUtility.IsPersistent(target))
                 return await CaptureAssetPreviewAsync(target, match.Name);
 
-            throw new InvalidOperationException($"Target '{match.Name}' could not be rendered as a screenshot.");
+            throw new InvalidOperationException($"Target `{match.Name}` could not be rendered as a screenshot.");
         }
 
         static async Task<string> CaptureEditorAsync()
@@ -134,7 +134,7 @@ namespace Conduit
         static async Task<string> CaptureSceneAssetAsync(string sceneAssetPath)
         {
             if (EditorApplication.isPlaying)
-                throw new ToolInputException("Scene asset screenshots are only supported in edit mode.");
+                throw new ToolInputException("Screenshots of scene assets need Edit Mode. Call `editmode` first.");
 
             EnsureCanRenderScreenshot(Path.GetFileNameWithoutExtension(sceneAssetPath));
             var previewScene = EditorSceneManager.OpenPreviewScene(sceneAssetPath);
@@ -142,7 +142,7 @@ namespace Conduit
             {
                 await EditorCaptureSource.WaitForNextEditorUpdateAsync();
                 if (!TryCalculateSceneBounds(previewScene, out var bounds))
-                    throw new InvalidOperationException($"Scene '{sceneAssetPath}' has no visible renderer bounds to capture.");
+                    throw new InvalidOperationException($"Scene `{sceneAssetPath}` has no visible renderer bounds to capture.");
 
                 return await SaveAndDestroyAsync(
                     RenderSceneBounds(previewScene, bounds, topDown: true),

@@ -144,7 +144,7 @@ namespace Conduit
         {
             var packageInfo = PackageInfo.FindForAssembly(typeof(ConduitProjectIdentity).Assembly);
             if (packageInfo == null || string.IsNullOrWhiteSpace(packageInfo.resolvedPath))
-                throw new AssertionException("Could not resolve the Conduit package root from the Unity editor.");
+                throw new AssertionException("Could not resolve the Conduit package root from the Unity Editor.");
 
             return Path.GetFullPath(packageInfo.resolvedPath);
         }

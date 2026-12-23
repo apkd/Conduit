@@ -6,7 +6,7 @@ namespace Conduit
 {
     static class BridgeIdleCloseMarker
     {
-        internal const string Diagnostic = "Unity was closed after a long idle period. Use the `restart` tool and continue.";
+        internal const string Diagnostic = "Unity was closed after a long idle period. Call `restart`, then continue.";
 
         internal static bool Exists(string projectPath) => File.Exists(GetPath(projectPath));
 

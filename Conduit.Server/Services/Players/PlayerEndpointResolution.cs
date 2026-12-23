@@ -9,7 +9,7 @@ readonly record struct PlayerEndpointResolution(
         new(endpoint, null);
 
     public static PlayerEndpointResolution NotFound(PlayerSelector selector) =>
-        new(null, $"No live Unity player uses selector '{selector}'.");
+        new(null, $"No running player matches `{selector}`.");
 
     public static PlayerEndpointResolution Gone(PlayerSelector selector, DateTimeOffset lastSeen) =>
         new(null, $"Unity player {selector.ProcessId} is no longer running. It was last seen at {lastSeen.ToLocalTime():yyyy-MM-dd HH:mm:ss}.");
@@ -20,6 +20,6 @@ readonly record struct PlayerEndpointResolution(
     ) =>
         new(
             null,
-            $"Player selector '{selector}' is ambiguous: {endpointCount} live player sessions use that process ID."
+            $"`{selector}` is ambiguous: {endpointCount} running players use that process ID."
         );
 }

@@ -43,9 +43,9 @@ namespace Conduit.Runtime
             {
                 builder.AppendLine();
                 builder.AppendLine("Multiple objects match your query.");
-                builder.Append("Rerun with ")
+                builder.Append("Rerun with `")
                     .Append(BridgeObjectId.Prefix)
-                    .AppendLine("<number> to select a specific match.");
+                    .AppendLine("<number>` to select a specific match.");
             }
 
             while (builder.Length > 0 && builder[^1] is '\r' or '\n')
@@ -91,7 +91,7 @@ namespace Conduit.Runtime
         static T SelectSingle<T>(string query, IReadOnlyList<T> values) where T : Object
         {
             if (values.Count == 0)
-                throw new InvalidOperationException($"No matches for '{query}'.");
+                throw new InvalidOperationException($"No matches for `{query}`.");
 
             if (values.Count == 1)
                 return values[0];

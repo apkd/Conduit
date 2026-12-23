@@ -33,12 +33,12 @@ public sealed partial class UnityProjectOperations
 
         var diagnostic = kind switch
         {
-            BridgeCommandKind.DiscardScenes => $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying.",
+            BridgeCommandKind.DiscardScenes => $"Unity did not confirm the discard within {ConduitText.FormatDuration(timeout)}. It may still run. Check `status` before you try again.",
             BridgeCommandKind.Record when command.Args is ["action=start" or "action=stop", ..] =>
-                $"Unity did not confirm the recording command within {timeout}. Check recording status before retrying.",
+                $"Unity did not confirm the recording command within {ConduitText.FormatDuration(timeout)}. Check `action=status` before you try again.",
             _ when environmentInspector.ReadReloadDuration(normalizedProjectPath) is { } reload =>
-                $"{DescribeReload(reload)} '{command.CommandType}' waited {timeout} for it. Try again, or check the Editor.",
-            _ => $"Unity did not start or finish '{command.CommandType}' within {timeout}.",
+                $"{DescribeReload(reload)} `{command.CommandType}` waited {ConduitText.FormatDuration(timeout)} for it. Try again, or check the Editor.",
+            _ => $"Unity did not finish `{command.CommandType}` within {ConduitText.FormatDuration(timeout)}.",
         };
         return ToolExecutionResult.Timeout(timeout, $"{diagnostic} {hangingScript}".TrimEnd());
 
@@ -60,8 +60,8 @@ public sealed partial class UnityProjectOperations
                 {
                     abandoned.Cancel();
                     return responsive
-                        ? ToolExecutionResult.Timeout(timeout, $"Conduit cancelled this `{command.CommandType}` call. {hangingScript}")
-                        : ToolExecutionResult.NotConnected(normalizedProjectPath, $"{dialogs.Report} Call unity.restart to close the Editor.");
+                        ? ToolExecutionResult.Timeout(timeout, $"MCP cancelled this `{command.CommandType}` call. {hangingScript}")
+                        : ToolExecutionResult.NotConnected(normalizedProjectPath, $"{dialogs.Report} Call `restart` to close the Editor.");
                 }
             }
             var result = await work;
@@ -294,7 +294,7 @@ public sealed partial class UnityProjectOperations
         }
         if (execution.FailureKind == BridgeRuntimeFailureKind.ProcessExited || ShouldReplayRequest(execution) && EditorExited())
         {
-            var diagnostic = $"Unity editor process {originalProcessId} exited while '{command.CommandType}' was running.";
+            var diagnostic = $"Unity Editor process {originalProcessId} exited while `{command.CommandType}` was running.";
             if (EditorLogProgress.ReadRecentCrash(execution.Handshake!.EditorLogPath) is { } crash)
                 diagnostic += $"\n{crash}";
             execution = BridgeClientResult.Failure(execution.Handshake, BridgeRuntimeFailureKind.ProcessExited, diagnostic, execution.CommandSent);
@@ -369,7 +369,7 @@ public sealed partial class UnityProjectOperations
             return ToolExecutionResult.NotConnected(projectPath);
 
         var diagnostic = string.IsNullOrWhiteSpace(execution.FailureDiagnostic)
-            ? $"Unity did not complete '{commandType}'."
+            ? $"Unity did not complete `{commandType}`."
             : execution.FailureDiagnostic;
 
         return execution.FailureKind is BridgeRuntimeFailureKind.SendTimedOut

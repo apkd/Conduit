@@ -67,7 +67,7 @@ public sealed partial class UnityBridgeClient : IAsyncDisposable
             return BridgeClientResult.Failure(
                 handshake: null,
                 BridgeRuntimeFailureKind.ConnectTimedOut,
-                $"Could not establish a Unity connection for '{normalizedProjectPath}' in time.",
+                $"Could not connect to Unity for `{normalizedProjectPath}` in time.",
                 commandSent: false
             );
         }
@@ -141,12 +141,12 @@ public sealed partial class UnityBridgeClient : IAsyncDisposable
         if (!resumeOnly && expectedSessionId is not null && expectedSessionId != handshake.SessionInstanceId)
             return BridgeClientResult.Failure(
                 handshake, BridgeRuntimeFailureKind.SessionChanged,
-                "Unity reloaded after compilation, before the command could be sent.", commandSent: false);
+                "Unity reloaded its scripts before the command could be sent.", commandSent: false);
 
         // a command that is repeated after a lost connection belongs to the Editor that received it first
         if (expectedProcessId is { } expected && expected != handshake.EditorProcessId)
             return BridgeClientResult.Failure(
-                handshake, BridgeRuntimeFailureKind.ProcessExited, $"Unity editor process {expected} was replaced.", commandSent: false);
+                handshake, BridgeRuntimeFailureKind.ProcessExited, $"Unity Editor process {expected} was replaced.", commandSent: false);
 
         if (timing != null)
         {

@@ -86,7 +86,7 @@ namespace Conduit
                 const int closeOnExec = 0x80000;
                 descriptor = open(path, readWrite | nonBlocking | closeOnExec);
                 if (descriptor < 0)
-                    throw new IOException($"Could not open FIFO '{path}' (errno {Marshal.GetLastWin32Error()}).");
+                    throw new IOException($"Could not open FIFO `{path}` (errno {Marshal.GetLastWin32Error()}).");
             }
 
             public void Dispose() => close(descriptor);

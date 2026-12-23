@@ -241,7 +241,7 @@ public sealed partial class ConduitMcpEndToEndTests
             )
         );
 
-        AssertTextContainsAny(failure.Text, "cannot be safely and sensibly converted to JSON", "Use the `show` tool");
+        AssertTextContainsAny(failure.Text, "cannot be converted to JSON", "`show`");
     }
 
     [Test]

@@ -46,7 +46,7 @@ namespace Conduit
                 if (!type.IsValueType || nullableType != null)
                     return null;
 
-                throw new ToolInputException($"'{declaredType.Name}' cannot be cleared with null.");
+                throw new ToolInputException($"`{declaredType.Name}` cannot be cleared with null.");
             }
 
             if (type == typeof(string))
@@ -67,7 +67,7 @@ namespace Conduit
                        && (isFlags || value.IndexOfAny(new[] { '|', ',' }) < 0 && Enum.IsDefined(type, parsedEnum))
                     ? parsedEnum
                     : throw new ToolInputException(
-                        $"Unknown value '{value}'. Expected {(isFlags ? "a combination" : "one")} "
+                        $"Unknown value `{value}`. Expected {(isFlags ? "a combination" : "one")} "
                         + $"of: {string.Join(", ", Enum.GetNames(type))}."
                     );
             }
@@ -88,7 +88,7 @@ namespace Conduit
                                               or ArgumentException
                                               or InvalidCastException)
             {
-                throw new ToolInputException($"Could not parse '{value}' as {declaredType.Name}.", exception);
+                throw new ToolInputException($"Could not parse `{value}` as {declaredType.Name}.", exception);
             }
         }
 
@@ -118,7 +118,7 @@ namespace Conduit
 
             return ConduitSimpleJson.ParseValue(value) is ConduitSimpleJson.JsonStringValue text
                 ? text.Value
-                : throw new ToolInputException($"Could not parse '{value}' as String.");
+                : throw new ToolInputException($"Could not parse `{value}` as String.");
         }
 
         static bool ParseBoolean(string value)
@@ -126,7 +126,7 @@ namespace Conduit
             {
                 "true" or "1" or "yes" or "on"  => true,
                 "false" or "0" or "no" or "off" => false,
-                _ => throw new ToolInputException($"Expected true or false, not '{value}'."),
+                _ => throw new ToolInputException($"Expected `true` or `false`, not `{value}`."),
             };
 
         internal static string FormatObjectReference(Object value)
@@ -155,7 +155,7 @@ namespace Conduit
                 if (reference.Properties.TryGetValue("guid", out var guidValue))
                 {
                     if (guidValue is not ConduitSimpleJson.JsonStringValue { Value: { Length: > 0 } } guid)
-                        throw new ToolInputException("An object reference guid must be a non-empty string.");
+                        throw new ToolInputException("The `guid` of an object reference must be a non-empty string.");
 
                     string referencePath = AssetDatabase.GUIDToAssetPath(guid.Value);
                     if (!reference.Properties.TryGetValue("file_id", out var fileIdValue))
@@ -166,7 +166,7 @@ namespace Conduit
                     else
                     {
                         if (fileIdValue is not ConduitSimpleJson.JsonNumberValue fileId)
-                            throw new ToolInputException("An object reference file_id must be an integer.");
+                            throw new ToolInputException("The `file_id` of an object reference must be an integer.");
 
                         long expectedFileId = long.Parse(
                             fileId.Value,
@@ -185,7 +185,7 @@ namespace Conduit
                     }
 
                     throw new ToolInputException(
-                        $"Object reference '{value}' does not resolve to an asset assignable to {expectedType.Name}."
+                        $"Object reference `{value}` does not resolve to an asset assignable to {expectedType.Name}."
                     );
                 }
 
@@ -204,11 +204,11 @@ namespace Conduit
                         return target;
 
                     throw new ToolInputException(
-                        $"Object reference '{value}' does not resolve to a live {expectedType.Name}."
+                        $"Object reference `{value}` does not resolve to a live {expectedType.Name}."
                     );
                 }
 
-                throw new ToolInputException("An object reference JSON object requires guid or entity_id.");
+                throw new ToolInputException("An object reference requires `guid` or `entity_id`.");
             }
 
             var result = AssetDatabase.LoadAssetAtPath(value, expectedType);
@@ -219,7 +219,7 @@ namespace Conduit
             result = path.Length == 0 ? null : AssetDatabase.LoadAssetAtPath(path, expectedType);
             if (result == null)
                 throw new ToolInputException(
-                    $"'{value}' does not resolve to a project asset assignable to {expectedType.Name}."
+                    $"`{value}` does not resolve to a project asset assignable to {expectedType.Name}."
                 );
             return result;
         }

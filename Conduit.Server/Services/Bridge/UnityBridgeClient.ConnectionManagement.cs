@@ -84,7 +84,7 @@ public sealed partial class UnityBridgeClient
         return (null, lastFailure ?? BridgeClientResult.Failure(
             handshake: null,
             BridgeRuntimeFailureKind.ConnectTimedOut,
-            $"Could not establish a Unity connection for '{projectPath}' in time.",
+            $"Could not connect to Unity for `{projectPath}` in time.",
             commandSent: false
         ));
     }
@@ -138,7 +138,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.HandshakeDisconnected,
-                    $"The Unity connection for '{normalizedProjectPath}' closed during the hello handshake.",
+                    $"The Unity connection for `{normalizedProjectPath}` closed before the handshake finished.",
                     commandSent: false
                 ));
             }
@@ -149,7 +149,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.HandshakeDisconnected,
-                    $"The Unity connection for '{normalizedProjectPath}' closed during the hello handshake.",
+                    $"The Unity connection for `{normalizedProjectPath}` closed before the handshake finished.",
                     commandSent: false
                 ));
             }
@@ -161,7 +161,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.HandshakeDisconnected,
-                    $"The Unity connection for '{normalizedProjectPath}' closed during the hello handshake.",
+                    $"The Unity connection for `{normalizedProjectPath}` closed before the handshake finished.",
                     commandSent: false
                 ));
             }
@@ -173,7 +173,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.InvalidHandshake,
-                    $"Unity returned an invalid hello handshake for '{normalizedProjectPath}'. This usually means the editor is reloading.",
+                    $"Unity returned an invalid handshake for `{normalizedProjectPath}`. This usually means that the Editor is reloading scripts.",
                     commandSent: false
                 ));
             }
@@ -198,7 +198,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.InvalidHandshake,
-                    $"Unity returned an invalid hello handshake for '{normalizedProjectPath}'. This usually means the editor is reloading.",
+                    $"Unity returned an invalid handshake for `{normalizedProjectPath}`. This usually means that the Editor is reloading scripts.",
                     commandSent: false
                 ));
             }
@@ -211,7 +211,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.ProjectMismatch,
-                    $"Unity connection responded for '{response.Project.ProjectPath}' while '{normalizedProjectPath}' was requested.",
+                    $"Unity connection responded for `{response.Project.ProjectPath}` while `{normalizedProjectPath}` was requested.",
                     commandSent: false
                 ));
             }
@@ -229,7 +229,7 @@ public sealed partial class UnityBridgeClient
                 return (null, BridgeClientResult.Failure(
                     handshake: null,
                     BridgeRuntimeFailureKind.ProjectMismatch,
-                    $"The endpoint for '{normalizedProjectPath}' changed during its bridge handshake.",
+                    $"The endpoint for `{normalizedProjectPath}` changed during the handshake.",
                     commandSent: false
                 ));
             }
@@ -250,7 +250,7 @@ public sealed partial class UnityBridgeClient
             return (null, BridgeClientResult.Failure(
                 handshake: null,
                 BridgeRuntimeFailureKind.ConnectTimedOut,
-                $"Could not establish a Unity connection for '{normalizedProjectPath}' in time.",
+                $"Could not connect to Unity for `{normalizedProjectPath}` in time.",
                 commandSent: false
             ));
         }
@@ -261,7 +261,7 @@ public sealed partial class UnityBridgeClient
             return (null, BridgeClientResult.Failure(
                 handshake: null,
                 BridgeRuntimeFailureKind.ConnectTimedOut,
-                $"Could not establish a Unity connection for '{normalizedProjectPath}' in time.",
+                $"Could not connect to Unity for `{normalizedProjectPath}` in time.",
                 commandSent: false
             ));
         }
@@ -272,7 +272,7 @@ public sealed partial class UnityBridgeClient
             return (null, BridgeClientResult.Failure(
                 handshake: null,
                 BridgeRuntimeFailureKind.ConnectTimedOut,
-                $"Could not establish a Unity connection for '{normalizedProjectPath}' in time.",
+                $"Could not connect to Unity for `{normalizedProjectPath}` in time.",
                 commandSent: false
             ));
         }
@@ -283,7 +283,7 @@ public sealed partial class UnityBridgeClient
             return (null, BridgeClientResult.Failure(
                 handshake: null,
                 BridgeRuntimeFailureKind.ConnectTimedOut,
-                $"Could not establish a Unity connection for '{normalizedProjectPath}' in time.",
+                $"Could not connect to Unity for `{normalizedProjectPath}` in time.",
                 commandSent: false
             ));
         }

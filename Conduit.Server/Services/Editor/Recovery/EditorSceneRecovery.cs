@@ -71,8 +71,8 @@ static class EditorSceneRecovery
                 var name = scene?.Path is { Length: > 0 } path ? Path.GetFileNameWithoutExtension(path) : "Untitled";
                 var copy = CopyToRecovery(projectPath, backup, name);
                 report.AppendLine(scene?.Path is { Length: > 0 } source
-                    ? $"Preserved unsaved changes to {source} in {copy}."
-                    : $"Preserved an unsaved scene in {copy}.");
+                    ? $"Saved the unsaved changes to `{source}` as `{copy}`."
+                    : $"Saved an unsaved scene as `{copy}`.");
             }
         }
         // unity offers to recover these backups in a dialog that blocks startup, even if the folder is empty

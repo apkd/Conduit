@@ -90,7 +90,7 @@ public static class HangingScriptScenarios
                     await CallAsync("execute_code", ("snippet",
                         $"for (int i = 0; i < {objects}; i++) new GameObject(\"Hang\", typeof(HangTestScript)); return Application.isPlaying;"));
                     Hang(where, how);
-                    await StopAsync("Conduit stopped HangTestScript.", "Play Mode is paused.", objects);
+                    await StopAsync("MCP stopped `HangTestScript", "Play Mode is paused.", objects);
                 });
 
             await ScenarioAsync("OnGUI", async () =>
@@ -99,9 +99,9 @@ public static class HangingScriptScenarios
                 await CallAsync("execute_code", ("snippet", "return new GameObject(\"Hang\", typeof(HangTestScript)).name;"));
                 Hang("OnGUI", "Loop");
                 var first = CallAsync("screenshot", ("target", "game_view")); // draws the Game view, even if it is hidden
-                await StopAsync("Conduit stopped HangTestScript.", "Play Mode is paused.", usable: false);
+                await StopAsync("MCP stopped `HangTestScript", "Play Mode is paused.", usable: false);
                 var second = CallAsync("screenshot", ("target", "game_view"));
-                await StopAsync("Conduit stopped HangTestScript.", "so Unity left Play Mode.");
+                await StopAsync("MCP stopped `HangTestScript", "so Unity left Play Mode.");
                 await Task.WhenAll(first, second);
             });
 
@@ -110,7 +110,7 @@ public static class HangingScriptScenarios
                 {
                     Hang(where, "Loop");
                     var entering = CallAsync("playmode");
-                    await StopAsync("Conduit stopped HangTestScript.HangIn", "Play Mode is paused.");
+                    await StopAsync("MCP stopped `HangTestScript.HangIn", "Play Mode is paused.");
                     await entering;
                 });
 
@@ -121,7 +121,7 @@ public static class HangingScriptScenarios
                     await CallAsync("execute_code", ("snippet", "return new GameObject(\"Hang\", typeof(HangTestScript)).name;"));
                     Hang(where, "Loop");
                     var leaving = CallAsync("editmode");
-                    await StopAsync("Conduit stopped HangTestScript.HangIn", "Unity is in Edit Mode.");
+                    await StopAsync("MCP stopped `HangTestScript.HangIn", "Unity is in Edit Mode.");
                     await leaving;
                 });
 
@@ -129,7 +129,7 @@ public static class HangingScriptScenarios
             {
                 Hang("HangingTest", "Loop");
                 var tests = CallAsync("run_tests_playmode", ("testFilter", "HangTestScript.HangingTest"));
-                await StopAsync("Conduit stopped the hanging test.", "The test run reports it as failed.");
+                await StopAsync("MCP stopped the hanging test.", "The test run reports it as failed.");
                 Check(!(await tests).Contains("Passed"), "test failed");
             });
 
@@ -138,8 +138,8 @@ public static class HangingScriptScenarios
                 await CallAsync("playmode");
                 await CallAsync("execute_code", ("snippet", "return new GameObject(\"Hang\", typeof(HangTestScript)).name;"));
                 Hang("Update", "Loop");
-                Check((await CallAsync("show", ("query", "/Hang"))).Contains("Conduit cancelled this `show` call."), "waiting call");
-                await StopAsync("Conduit stopped HangTestScript.HangIn", "Play Mode is paused.");
+                Check((await CallAsync("show", ("query", "/Hang"))).Contains("MCP cancelled this `show` call."), "waiting call");
+                await StopAsync("MCP stopped `HangTestScript.HangIn", "Play Mode is paused.");
             });
 
             await ScenarioAsync("job", async () =>
@@ -160,7 +160,7 @@ public static class HangingScriptScenarios
                 Hang("Update", "SlowFrame");
                 await Task.Delay(TimeSpan.FromSeconds(3));
                 var reply = await CallAsync("playmode", ("paused", true));
-                Check(reply.Contains("Paused: yes") && !reply.Contains("Conduit stopped"), "paused normally");
+                Check(reply.Contains("Paused: yes") && !reply.Contains("MCP stopped"), "paused normally");
                 await CheckUsableAsync();
             });
 
@@ -178,7 +178,7 @@ public static class HangingScriptScenarios
 
         internal async Task AfterReloadAsync()
         {
-            await StopAsync("Conduit stopped HangTestScript.HangIn", "Play Mode is paused.");
+            await StopAsync("MCP stopped `HangTestScript.HangIn", "Play Mode is paused.");
             await CallAsync("execute_code", ("snippet",
                 "EditorSettings.enterPlayModeOptions = (EnterPlayModeOptions)SessionState.GetInt(\"HangTest\", 0); Environment.SetEnvironmentVariable(\"CONDUIT_HANG_IN\", null);"));
             Hang("", "");

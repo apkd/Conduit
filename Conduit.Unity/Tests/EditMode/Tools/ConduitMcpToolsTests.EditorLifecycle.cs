@@ -480,8 +480,8 @@ public sealed partial class ConduitMcpToolsTests
         );
 
         Assert.That(diagnostic, Does.Contain(BridgeCommandTypes.ExecuteCode));
-        Assert.That(diagnostic, Does.Contain("domain reload"));
-        Assert.That(diagnostic, Does.Contain("side effects may have occurred"));
-        Assert.That(diagnostic, Does.Contain("not re-executed"));
+        Assert.That(diagnostic, Does.Contain("script reload"));
+        Assert.That(diagnostic, Does.Contain("changes may have happened"));
+        Assert.That(diagnostic, Does.Contain("not run again"));
     }
 }

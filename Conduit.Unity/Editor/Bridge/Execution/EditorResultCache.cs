@@ -75,7 +75,7 @@ namespace Conduit
                     Result = new()
                     {
                         outcome = entry.Result.outcome,
-                        diagnostic = $"Original request: {entry.Result.outcome}. The full response was too large to retain.",
+                        diagnostic = $"The original request ended with `{entry.Result.outcome}`. Its full reply was too large to store.",
                     },
                 };
                 bytes = RetainedBytes(entry.Result);

@@ -33,6 +33,6 @@ namespace Conduit
         internal Object RequireTarget()
             => Target != null
                 ? Target
-                : throw new ToolInputException($"The Editor window '{Name}' is not open."); // only windows match by type
+                : throw new ToolInputException($"The \"{Name}\" window is not open."); // only windows match by type
     }
 }

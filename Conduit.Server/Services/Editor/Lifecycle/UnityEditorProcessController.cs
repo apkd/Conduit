@@ -70,7 +70,7 @@ public sealed partial class UnityEditorProcessController(
                     log.Sample();
                     if (log.IsQuiet)
                         return ToolExecutionResult.NotConnected(projectPath, EditorLogProgress.Report(projectPath,
-                            $"Another Conduit process holds the restart lock for this project. This call did not start an Editor. {log.QuietReason}", log.Path));
+                            $"Another MCP server is restarting this project. This call did not start an Editor. {log.QuietReason}", log.Path));
                     await Task.Delay(UnityToolTimeouts.RestartStartupPollInterval, clock, ct);
                 }
             }
@@ -164,7 +164,7 @@ public sealed partial class UnityEditorProcessController(
                     && (approval.Editor != actual || stalledLog != environmentInspector.GetEditorLogSnapshot(log.Path)))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed or resumed startup. It was not stopped.");
 
-                builder.AppendLine($"Found running Unity editor: pid={editorProcess.Id}");
+                builder.AppendLine($"Found running Unity Editor: pid={editorProcess.Id}");
                 editorEnvironment = UnityEditorLaunchEnvironment.TryReadProcessEnvironment(editorProcess.Id);
                 caller.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
@@ -175,7 +175,7 @@ public sealed partial class UnityEditorProcessController(
             }
             else if (responsive || handshake != null || snapshot.HasEditorClaim)
             {
-                builder.AppendLine("Conduit could not identify the running Editor process for this project. It did not launch another editor.");
+                builder.AppendLine("MCP could not identify the running Editor of this project. It did not start another one.");
                 return ToolExecutionResult.NotConnected(snapshot.ProjectPath, builder.ToTrimmedString());
             }
             else
@@ -213,8 +213,7 @@ public sealed partial class UnityEditorProcessController(
             if (prelaunchSnapshot.HasEditorClaim || bridgeClient.TryGetLiveHandshake(projectPath, out var live)
                 && live?.SessionInstanceId != handshake?.SessionInstanceId)
             {
-                builder.AppendLine("Another Unity editor claimed the project before launch.");
-                builder.AppendLine("Conduit did not launch a duplicate editor.");
+                builder.AppendLine("Another Unity Editor opened the project first. This call did not start an Editor.");
                 return ToolExecutionResult.NotConnected(snapshot.ProjectPath, builder.ToTrimmedString());
             }
 
@@ -232,12 +231,12 @@ public sealed partial class UnityEditorProcessController(
 
             if (restartedProcess == null)
             {
-                builder.AppendLine("Failed to start the Unity editor process.");
+                builder.AppendLine("Failed to start the Unity Editor process.");
                 return ToolExecutionResult.NotConnected(snapshot.ProjectPath, builder.ToTrimmedString());
             }
 
             restartLock.BeginLaunch(launchId, environmentInspector.TryReadProcessRuntime(restartedProcess.Id));
-            builder.AppendLine($"Started Unity editor: {editorPath}");
+            builder.AppendLine($"Started Unity Editor: {editorPath}");
             using var readiness = timing?.Measure("readiness");
             return await WaitForRestartedEditorAsync(snapshot.ProjectPath, log, restartedProcess, restartLock, builder, ct);
         }
@@ -286,7 +285,7 @@ public sealed partial class UnityEditorProcessController(
 
     static ToolExecutionResult DrainFailed(string projectPath) =>
         ToolExecutionResult.NotConnected(projectPath,
-            "Could not verify that the previous Unity launch stopped. Conduit did not start another Editor.");
+            "MCP could not verify that the previous Unity process stopped. It did not start another Editor.");
 
     async Task<ToolExecutionResult> WaitForRestartedEditorAsync(
         string projectPath,
@@ -357,13 +356,13 @@ public sealed partial class UnityEditorProcessController(
                     return DrainFailed(projectPath);
                 restartLock.Clear();
                 builder.AppendLine(launched ? RestartedProcessExitedDiagnostic
-                    : "The observed Unity Editor is no longer running. Call unity.restart again to retry.");
+                    : "The Unity Editor is no longer running. Call `restart` again.");
                 AppendEvents();
                 if (log.ReadCrash() is { } crash)
                 {
                     builder.AppendLine(crash);
                     if (launched)
-                        builder.AppendLine("If the crash looks unrelated to the project, call unity.restart again.");
+                        builder.AppendLine("If the crash looks unrelated to the project, call `restart` again.");
                 }
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
             }
@@ -378,7 +377,7 @@ public sealed partial class UnityEditorProcessController(
                 if (safeModeDiagnostic != null)
                     builder.AppendLine(safeModeDiagnostic);
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
-                builder.AppendLine().AppendLine("Fix the errors, then call unity.restart. It will close this Editor, which cannot finish starting.");
+                builder.AppendLine().AppendLine("Fix the errors, then call `restart`. It closes this Editor, which cannot finish starting.");
                 restartLock.AnnounceReplacement();
                 return failedCompilation
                     ? new() { Outcome = ToolOutcome.CompileError, Diagnostic = builder.ToTrimmedString() }
@@ -390,7 +389,7 @@ public sealed partial class UnityEditorProcessController(
             {
                 AppendEvents();
                 builder.AppendLine(packageError);
-                builder.AppendLine("Fix Packages/manifest.json, then call unity.restart. It will close this Editor, which cannot finish starting.");
+                builder.AppendLine("Fix `Packages/manifest.json`, then call `restart`. It closes this Editor, which cannot finish starting.");
                 restartLock.AnnounceReplacement();
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
             }
@@ -398,7 +397,7 @@ public sealed partial class UnityEditorProcessController(
             if (dialogs.Answer() && dialogs.Stuck)
             {
                 AppendEvents();
-                builder.AppendLine("Call unity.restart again to close this Editor.");
+                builder.AppendLine("Call `restart` again to close this Editor.");
                 restartLock.AnnounceReplacement();
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
             }
@@ -408,7 +407,7 @@ public sealed partial class UnityEditorProcessController(
                 return StalledPrompt(builder, log, new(stalled, environmentInspector.GetEditorLogSnapshot(log.Path)));
             if (log.IsQuiet)
                 return Stalled(launched ? "The Unity Editor did not respond after launch."
-                    : "No Unity Editor responded after the restart. Call unity.restart again to retry.");
+                    : "No Unity Editor responded after the restart. Call `restart` again.");
             await Task.Delay(UnityToolTimeouts.RestartStartupPollInterval, clock, ct);
         }
 
@@ -429,7 +428,7 @@ public sealed partial class UnityEditorProcessController(
     }
 
     static string RepeatInstruction =>
-        $"To restart this Editor, repeat unity.restart with the same arguments within {RestartConfirmations.Window.TotalSeconds:0} seconds.";
+        $"To restart this Editor, repeat `restart` with the same arguments within {RestartConfirmations.Window.TotalSeconds:0} seconds.";
 
     /// <summary>Finds what a starting Editor waits for that only the user could answer in its window.</summary>
     string? FindStartupBlocker(UnityProjectEnvironmentSnapshot snapshot, EditorLogProgress log)

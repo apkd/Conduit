@@ -38,7 +38,7 @@ sealed partial class BridgeTransport(
             BridgeTransportKinds.Fifo when endpoint.EndpointDirectoryPath.Length > 0
                 => ConnectFifoAsync(endpoint.EndpointDirectoryPath, timeout, ct),
             _ => throw new IOException(
-                $"Unity endpoint '{endpoint.EndpointId}' advertises unsupported transport '{endpoint.Transport}'."
+                $"Unity endpoint `{endpoint.EndpointId}` advertises unsupported transport `{endpoint.Transport}`."
             ),
         };
 

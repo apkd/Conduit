@@ -98,7 +98,7 @@ namespace Conduit
             catch (Exception exception) when (exception is NotSupportedException or ArgumentException
                                               or InvalidProgramException or BadImageFormatException or TypeLoadException)
             {
-                throw new NotSupportedException($"Cannot call the original '{target.DeclaringType}.{target.Name}': {exception.Message}", exception);
+                throw new NotSupportedException($"Cannot call the original `{target.DeclaringType}.{target.Name}`: {exception.Message}", exception);
             }
         }
 

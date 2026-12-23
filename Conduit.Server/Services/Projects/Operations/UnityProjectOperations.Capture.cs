@@ -116,9 +116,9 @@ public sealed partial class UnityProjectOperations
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             if (stop && last == null)
-                return ToolExecutionResult.Timeout(replyAfter, "Unity did not confirm the stop. Check recording status before retrying.");
+                return ToolExecutionResult.Timeout(replyAfter, "Unity did not confirm the stop. Check `action=status` before you try again.");
             var progress = last?.Message ?? "Waiting for recording status.";
-            return Reply(stopResult ?? new(), $"{progress}\nCall record with action=wait again to continue waiting.");
+            return Reply(stopResult ?? new(), $"{progress}\nCall `record` with `action=wait` again to continue waiting.");
         }
 
         // only the initial stop collects logs, even if a later poll reports an encoder failure

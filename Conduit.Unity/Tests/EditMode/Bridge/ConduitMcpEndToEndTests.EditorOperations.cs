@@ -31,14 +31,14 @@ public sealed partial class ConduitMcpEndToEndTests
                 Args(("projectPath", projectPath))
             );
 
-            AssertSuccessful(enteredPlay, "Entered play mode", "Paused:");
+            AssertSuccessful(enteredPlay, "Entered Play Mode", "Paused:");
 
             var alreadyPlay = await client.CallToolAsync(
                 BridgeCommandTypes.PlayMode,
                 Args(("projectPath", projectPath))
             );
 
-            AssertSuccessful(alreadyPlay, "Already in play mode", "Paused:");
+            AssertSuccessful(alreadyPlay, "Already in Play Mode", "Paused:");
 
             Assert.That(await ExecuteSnippetAsync("Debug.Break(); return 1;", default), Does.Contain("paused=false"));
             Assert.That(EditorApplication.isPaused, Is.True);
@@ -55,7 +55,7 @@ public sealed partial class ConduitMcpEndToEndTests
                 Args(("projectPath", projectPath))
             );
 
-            AssertSuccessful(enteredEdit, "Entered edit mode.");
+            AssertSuccessful(enteredEdit, "Entered Edit Mode.");
             LogAssert.ignoreFailingMessages = false;
 
             var alreadyEdit = await client.CallToolAsync(
@@ -63,7 +63,7 @@ public sealed partial class ConduitMcpEndToEndTests
                 Args(("projectPath", projectPath))
             );
 
-            AssertSuccessful(alreadyEdit, "Already in edit mode.");
+            AssertSuccessful(alreadyEdit, "Already in Edit Mode.");
         }
         finally
         {
@@ -279,14 +279,14 @@ public sealed partial class ConduitMcpEndToEndTests
                 Args(("projectPath", projectPath))
             );
 
-            AssertSuccessful(enteredPlay, "Entered play mode", "Paused:");
+            AssertSuccessful(enteredPlay, "Entered Play Mode", "Paused:");
 
             var result = await client.CallToolAsync(
                 BridgeCommandTypes.RefreshAssetDatabase,
                 Args(("projectPath", projectPath))
             );
 
-            AssertTextContainsAny(result.Text, "Cannot run 'refresh_asset_database' while Unity is in play mode");
+            AssertTextContainsAny(result.Text, "Cannot run `refresh_asset_database` in Play Mode");
         }
         finally
         {

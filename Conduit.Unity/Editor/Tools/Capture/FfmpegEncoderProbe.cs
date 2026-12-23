@@ -19,7 +19,7 @@ namespace Conduit
                 "-frames:a", "1", "-c:a", codec,
             });
             if (!probe.Supported)
-                throw new InvalidOperationException($"FFmpeg audio encoder '{codec}' is unavailable: {probe.Diagnostic}");
+                throw new InvalidOperationException($"FFmpeg audio encoder `{codec}` is unavailable: {probe.Diagnostic}");
         }
 
         internal static ProbeResult Probe(FfmpegEncoderSpec spec, int width, int height) =>

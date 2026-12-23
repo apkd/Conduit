@@ -77,7 +77,7 @@ namespace Conduit
                 var silence = Elapsed(Volatile.Read(ref current.Progress));
                 if (silence >= giveUpDelay)
                     return BridgeCommandResult.Error(
-                        $"{current.Describe()}Unity is still busy, but not with C# code that Conduit can stop. It may wait for a Burst job. "
+                        $"{current.Describe()}Unity is still busy, but not with C# code that MCP can stop. It may wait for a Burst job. "
                         + "The script stops when that ends. If it does not end, call `restart` to close the Editor.");
                 if (current.Scripts.Count == 0 || silence >= nextScriptDelay)
                     aborter.Send();
@@ -109,7 +109,7 @@ namespace Conduit
             interruption = null;
             string result;
             if (current.IsTest)
-                result = "Conduit stopped the hanging test. The test run reports it as failed.";
+                result = "MCP stopped the hanging test. The test run reports it as failed.";
             else if (current.LeavesPlayMode)
                 result = current.Describe() + "The script also runs while Play Mode is paused, so Unity left Play Mode.";
             else if (EditorApplication.isPlaying)
@@ -151,7 +151,7 @@ namespace Conduit
             internal string Describe()
                 => string.Concat(Scripts
                     .GroupBy(static script => script)
-                    .Select(static group => $"Conduit stopped {group.Key}{(group.Count() > 1 ? $" {group.Count()} times" : "")}.\n"));
+                    .Select(static group => $"MCP stopped {group.Key}{(group.Count() > 1 ? $" {group.Count()} times" : "")}.\n"));
         }
     }
 }

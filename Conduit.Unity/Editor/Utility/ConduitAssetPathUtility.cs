@@ -48,7 +48,7 @@ namespace Conduit
                 normalizedInput = AssetDatabase.GUIDToAssetPath(normalizedInput);
 
             if (string.IsNullOrWhiteSpace(normalizedInput))
-                throw new ToolInputException($"Could not resolve asset '{asset}'.");
+                throw new ToolInputException($"Could not resolve asset `{asset}`.");
 
             if (TryConvertAbsolutePath(normalizedInput, out var absoluteAssetPath))
                 normalizedInput = absoluteAssetPath;
@@ -56,7 +56,7 @@ namespace Conduit
             if (TryResolveExistingPath(normalizedInput, out var resolvedAssetPath))
                 return resolvedAssetPath;
 
-            throw new ToolInputException($"Asset '{asset}' does not exist in the Unity project.");
+            throw new ToolInputException($"Asset `{asset}` does not exist in the Unity project.");
         }
 
         internal static string[] ExpandAssetPaths(string assetPattern, params string[] allowedExtensions)
@@ -70,9 +70,9 @@ namespace Conduit
             => EnumerateAssets(assetPattern).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray() switch
             {
                 { Length: 1 } paths => paths[0],
-                { Length: 0 }       => throw new ToolInputException($"No assets matched '{assetPattern}'."),
+                { Length: 0 }       => throw new ToolInputException($"No assets matched `{assetPattern}`."),
                 var paths           => throw new ToolInputException(
-                    $"'{assetPattern}' matches more than one asset, for example '{paths[0]}' and '{paths[1]}'. This tool requires a single asset."
+                    $"`{assetPattern}` matches more than one asset, for example `{paths[0]}` and `{paths[1]}`. This tool requires a single asset."
                 ),
             };
 

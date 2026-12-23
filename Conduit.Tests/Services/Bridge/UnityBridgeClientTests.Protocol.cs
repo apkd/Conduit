@@ -146,7 +146,7 @@ public sealed partial class UnityBridgeClientTests
     public async Task OlderUnityProtocolReturnsATerminalCompatibilityDiagnostic(CancellationToken ct) =>
         await AssertProtocolMismatchAsync(
             BridgeProtocol.Version - 1,
-            $"Unity Editor bridge protocol {BridgeProtocol.Version - 1} is older than Conduit server protocol {BridgeProtocol.Version}.",
+            $"The MCP package in Unity (protocol {BridgeProtocol.Version - 1}) is older than the MCP server (protocol {BridgeProtocol.Version}).",
             ct
         );
 
@@ -154,7 +154,7 @@ public sealed partial class UnityBridgeClientTests
     public async Task NewerUnityProtocolReturnsATerminalCompatibilityDiagnostic(CancellationToken ct) =>
         await AssertProtocolMismatchAsync(
             BridgeProtocol.Version + 1,
-            $"Conduit server protocol {BridgeProtocol.Version} is older than Unity Editor bridge protocol {BridgeProtocol.Version + 1}.",
+            $"The MCP server (protocol {BridgeProtocol.Version}) is older than the MCP package in Unity (protocol {BridgeProtocol.Version + 1}).",
             ct
         );
 

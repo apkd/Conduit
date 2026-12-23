@@ -14,7 +14,7 @@ static class MetadataPublicizer
         using var stream = File.OpenRead(path);
         var headers = new PEHeaders(stream);
         if (headers.MetadataSize == 0)
-            throw new BadImageFormatException($"'{path}' has no managed metadata.");
+            throw new BadImageFormatException($"`{path}` has no managed metadata.");
 
         // method bodies and resources are never needed for binding, even when granting private access.
         var bytes = GC.AllocateUninitializedArray<byte>(headers.MetadataSize, pinned: true);

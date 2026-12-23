@@ -28,7 +28,7 @@ namespace Conduit
                 "code" => "code",
                 "remarks" => "remarks",
                 "raw" => "raw",
-                _ => throw new ArgumentException("Expected view: auto, stats, code, remarks or raw."),
+                _ => throw new ArgumentException("`view` must be `auto`, `stats`, `code`, `remarks` or `raw`."),
             };
             Find = Arg(2);
             if (Find.Length > 1024)
@@ -36,7 +36,7 @@ namespace Conduit
             if (string.Equals(Arg(3), "true", StringComparison.OrdinalIgnoreCase))
             {
                 if (Find.Length == 0)
-                    throw new ArgumentException("Specify find when using regex.");
+                    throw new ArgumentException("`regex` requires `find`.");
                 try
                 {
                     pattern = new Regex(Find, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
@@ -48,7 +48,7 @@ namespace Conduit
             }
             if (Arg(4).Length != 0 && (!int.TryParse(Arg(4), NumberStyles.None, CultureInfo.InvariantCulture, out Limit)
                 || Limit is < 1 or > 500))
-                throw new ArgumentException("Expected a limit between 1 and 500 lines.");
+                throw new ArgumentException("`limit` must be between 1 and 500.");
 
             string Arg(int i) => args != null && i < args.Length ? args[i] ?? "" : "";
         }

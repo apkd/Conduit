@@ -124,7 +124,7 @@ namespace Conduit
                     string text = (string)ProjectSettingValueCodec.Parse(value, typeof(string))!;
                     var valueProperty = guidValueProperty!;
                     var guid = Activator.CreateInstance(valueProperty.PropertyType, text)
-                               ?? throw new ToolInputException($"Could not construct GUID '{text}'.");
+                               ?? throw new ToolInputException($"Could not construct GUID `{text}`.");
                     valueProperty.SetValue(property, guid);
                     return;
                 }
@@ -219,7 +219,7 @@ namespace Conduit
                         break;
                     default:
                         throw new NotSupportedException(
-                            $"Serialized setting '{property.propertyPath}' has unsupported "
+                            $"Serialized setting `{property.propertyPath}` has unsupported "
                             + $"type {property.propertyType}."
                         );
                 }
@@ -231,8 +231,8 @@ namespace Conduit
                     or TargetInvocationException)
             {
                 throw new ToolInputException(
-                    $"Could not parse '{value}' for serialized setting "
-                    + $"'{property.propertyPath}' ({property.propertyType}).",
+                    $"Could not parse `{value}` for serialized setting "
+                    + $"`{property.propertyPath}` ({property.propertyType}).",
                     exception
                 );
             }
@@ -257,7 +257,7 @@ namespace Conduit
             if (property.isArray)
             {
                 if (value is not ConduitSimpleJson.JsonArrayValue arrayValue)
-                    throw new ToolInputException($"'{property.propertyPath}' requires a JSON array.");
+                    throw new ToolInputException($"`{property.propertyPath}` requires a JSON array.");
                 property.arraySize = arrayValue.Items.Count;
                 for (int index = 0, count = arrayValue.Items.Count; index < count; ++index)
                     ApplyJson(property.GetArrayElementAtIndex(index), arrayValue.Items[index]);
@@ -265,7 +265,7 @@ namespace Conduit
             }
 
             if (value is not ConduitSimpleJson.JsonObjectValue objectValue)
-                throw new ToolInputException($"'{property.propertyPath}' requires a JSON object.");
+                throw new ToolInputException($"`{property.propertyPath}` requires a JSON object.");
 
             var children = GetDirectChildren(property)
                 .ToDictionary(child => ToKey(child.name), StringComparer.Ordinal);
@@ -274,7 +274,7 @@ namespace Conduit
                 string key = ProjectSettingKey.Canonicalize(field.Key);
                 if (!children.TryGetValue(key, out var child))
                     throw new ToolInputException(
-                        $"Unknown field '{field.Key}' for serialized setting '{property.propertyPath}'."
+                        $"Unknown field `{field.Key}` for serialized setting `{property.propertyPath}`."
                     );
                 ApplyJson(child, field.Value);
             }
@@ -284,13 +284,13 @@ namespace Conduit
         {
             if (!TryParseArrayElementPath(property.propertyPath, out var arrayPath, out var index))
                 throw new InvalidOperationException(
-                    $"Serialized setting '{property.propertyPath}' is not a collection element."
+                    $"Serialized setting `{property.propertyPath}` is not a collection element."
                 );
 
             var parent = property.serializedObject.FindProperty(arrayPath);
             if (parent == null || !parent.isArray)
                 throw new InvalidOperationException(
-                    $"Serialized setting '{property.propertyPath}' has no collection parent."
+                    $"Serialized setting `{property.propertyPath}` has no collection parent."
                 );
 
             DeleteArraySlot(parent, index);
@@ -321,7 +321,7 @@ namespace Conduit
                 }
 
             throw new ToolInputException(
-                $"Unknown value '{value}'. Expected one of: {string.Join(", ", property.enumNames)}."
+                $"Unknown value `{value}`. Expected one of: {string.Join(", ", property.enumNames)}."
             );
         }
 

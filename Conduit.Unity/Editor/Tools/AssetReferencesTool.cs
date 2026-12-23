@@ -37,7 +37,7 @@ namespace Conduit
                         dependencies.Add((dependencyGuid, dependencyPath));
 
             if (dependencies.Count == 0)
-                return $"No direct dependencies found for '{assetPath}'.";
+                return $"No direct dependencies found for `{assetPath}`.";
 
             dependencies.Sort(static (left, right) =>
             {
@@ -60,7 +60,7 @@ namespace Conduit
         {
             var assetPath = ConduitAssetPathUtility.ResolveSingleAsset(asset);
             if (AssetDatabase.AssetPathToGUID(assetPath) is not { Length: > 0 } assetGuid)
-                throw new InvalidOperationException($"Could not resolve a GUID for asset '{assetPath}'.");
+                throw new InvalidOperationException($"Could not resolve a GUID for asset `{assetPath}`.");
 
             var cache = GetOrCreateReverseReferenceCache(rebuildCache);
             RefreshChangedOwners();
@@ -84,7 +84,7 @@ namespace Conduit
                 }
 
             if (builder.Length == 0)
-                return $"No direct references found to '{assetPath}'.";
+                return $"No direct references found to `{assetPath}`.";
 
             return builder.ToString();
         }

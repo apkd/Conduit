@@ -55,7 +55,7 @@ namespace Conduit
             var scene = GetOpenScene(targetScenePath!);
             RecordPrefabInstanceChanges(scene);
             if (!EditorSceneManager.SaveScene(scene))
-                throw new InvalidOperationException($"Failed to save scene '{scene.path}'.");
+                throw new InvalidOperationException($"Failed to save scene `{scene.path}`.");
 
             return $"Saved scene: {scene.path}";
         }
@@ -82,7 +82,7 @@ namespace Conduit
 
             PrefabUtility.SaveAsPrefabAsset(prefabStage.prefabContentsRoot, prefabStage.assetPath, out bool saved);
             if (!saved)
-                throw new InvalidOperationException($"Failed to save prefab '{prefabStage.assetPath}'.");
+                throw new InvalidOperationException($"Failed to save prefab `{prefabStage.assetPath}`.");
             prefabStage.ClearDirtiness();
         }
 
@@ -99,7 +99,7 @@ namespace Conduit
 
             var scene = GetOpenScene(targetScenePath!);
             if (GetDirtyPrefabStage() is { } dirtyStage)
-                throw new ToolInputException($"Loading a scene closes Prefab Mode, which has unsaved changes to '{dirtyStage.assetPath}'. Save or discard them first.");
+                throw new ToolInputException($"Loading a scene closes Prefab Mode, which has unsaved changes to `{dirtyStage.assetPath}`. Call `save_scenes` or `discard_scenes` with this path first.");
 
             var scenePath = scene.path;
             ReloadScenes(new[] { scenePath });
@@ -112,9 +112,9 @@ namespace Conduit
                 return string.Empty;
 
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.Append("Cannot run '");
+            builder.Append("Cannot run `");
             builder.Append(commandType);
-            builder.AppendLine("' while scenes have unsaved changes.");
+            builder.AppendLine("` while scenes have unsaved changes.");
             builder.AppendLine("Dirty scenes:");
             for (var index = 0; index < dirtyScenes.Length; index++)
             {
@@ -122,11 +122,11 @@ namespace Conduit
                 builder.AppendLine(dirtyScenes[index]);
             }
 
-            builder.Append("Use '");
+            builder.Append("Use `");
             builder.Append(BridgeCommandTypes.SaveScenes);
-            builder.Append("' to save them or '");
+            builder.Append("` to save them or `");
             builder.Append(BridgeCommandTypes.DiscardScenes);
-            builder.Append("' to discard them.");
+            builder.Append("` to discard them.");
             return builder.ToString();
         }
 
@@ -144,7 +144,7 @@ namespace Conduit
                 // an unloaded scene keeps its position in the hierarchy
                 foreach (var path in paths)
                     if (!EditorSceneManager.CloseScene(SceneManager.GetSceneByPath(path), removeScene: false))
-                        throw new InvalidOperationException($"Failed to unload scene '{path}'.");
+                        throw new InvalidOperationException($"Failed to unload scene `{path}`.");
                 whileUnloaded?.Invoke();
             }
             finally
@@ -185,7 +185,7 @@ namespace Conduit
                 {
                     var tempPath = CreateTempScenePath();
                     if (!EditorSceneManager.SaveScene(scene, tempPath))
-                        throw new InvalidOperationException($"Failed to save untitled scene to '{tempPath}'.");
+                        throw new InvalidOperationException($"Failed to save untitled scene to `{tempPath}`.");
 
                     createdScenes.Add(tempPath);
                     savedScenes.Add(tempPath);
@@ -193,7 +193,7 @@ namespace Conduit
                 }
 
                 if (!EditorSceneManager.SaveScene(scene))
-                    throw new InvalidOperationException($"Failed to save scene '{scenePath}'.");
+                    throw new InvalidOperationException($"Failed to save scene `{scenePath}`.");
 
                 savedScenes.Add(scenePath);
             }
@@ -246,7 +246,7 @@ namespace Conduit
             if (SceneManager.sceneCount == 1)
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             else if (!EditorSceneManager.CloseScene(scene, removeScene: true))
-                throw new InvalidOperationException($"Failed to discard untitled scene '{scene.name}'.");
+                throw new InvalidOperationException($"Failed to discard untitled scene `{scene.name}`.");
         }
 
         static PrefabStage? FindPrefabStage(string? assetPath)
@@ -261,12 +261,12 @@ namespace Conduit
             {
                 var scene = SceneManager.GetSceneAt(sceneIndex);
                 if (string.Equals(scene.path, targetScenePath, StringComparison.OrdinalIgnoreCase))
-                    return scene.isLoaded ? scene : throw new ToolInputException($"Scene '{scene.path}' is not loaded.");
+                    return scene.isLoaded ? scene : throw new ToolInputException($"Scene `{scene.path}` is not loaded.");
 
                 openScenes[sceneIndex] = GetSceneDisplayName(scene);
             }
 
-            throw new ToolInputException($"Scene '{targetScenePath}' is not open. Open scenes: {string.Join(", ", openScenes)}.");
+            throw new ToolInputException($"Scene `{targetScenePath}` is not open. Open scenes: {string.Join(", ", openScenes)}.");
         }
 
         static string BuildSaveSummary(List<string> savedScenes, List<string> createdScenes)

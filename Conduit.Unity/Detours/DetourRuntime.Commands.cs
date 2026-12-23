@@ -45,7 +45,7 @@ namespace Conduit
             {
                 active.TryGetValue(key, out var existing);
                 if (existing is { IsCallerOwned: true })
-                    throw new InvalidOperationException($"{canonicalName} has a caller-owned detour; restore it before applying another.");
+                    throw new InvalidOperationException($"Project code already detours `{canonicalName}`. Restore that detour before you apply another.");
 
                 var snapshot = new DetourSnapshot
                 {
@@ -61,9 +61,9 @@ namespace Conduit
                 };
                 Install(target, replacement, canonicalName, displayName, existing, snapshot);
                 var result = existing == null
-                    ? $"Detoured {canonicalName} with {displayName}."
+                    ? $"Detoured `{canonicalName}` with `{displayName}`."
                     // the previous one can belong to another agent, who would not notice otherwise
-                    : $"Updated detour for {canonicalName} with {displayName}. It replaces {existing.DisplayName}.";
+                    : $"Detoured `{canonicalName}` with `{displayName}` instead of `{existing.DisplayName}`.";
                 return result + GetInliningWarning(target);
             }
         }
@@ -79,7 +79,7 @@ namespace Conduit
             {
                 var name = target.DeclaringType!.FullName + "." + target.Name;
                 if (active.ContainsKey((target.Module.ModuleVersionId, target.MetadataToken)))
-                    throw new InvalidOperationException($"{name} already has an active detour; restore it before applying another.");
+                    throw new InvalidOperationException($"`{name}` already has a detour. Restore it before you apply another.");
                 return Install(target, replacement, name, replacement.DeclaringType!.FullName + "." + replacement.Name);
             }
         }
@@ -142,11 +142,11 @@ namespace Conduit
             lock (gate)
             {
                 if (!active.TryGetValue(key, out var detour))
-                    return $"No detour is applied to {canonicalName} in the current domain lifetime.";
+                    return $"`{canonicalName}` has no detour.";
                 NativePatch.Restore(detour.Patch);
                 active.Remove(key);
                 RebuildActiveMethodNames();
-                return $"Restored the original implementation of {canonicalName}. Removed {detour.DisplayName}.";
+                return $"Restored the original implementation of `{canonicalName}`. Removed `{detour.DisplayName}`.";
             }
         }
     }

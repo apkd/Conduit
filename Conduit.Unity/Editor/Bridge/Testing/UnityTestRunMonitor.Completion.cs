@@ -35,7 +35,7 @@ namespace Conduit
                 && result.PassCount == 0 && result.FailCount == 0 && result.InconclusiveCount == 0
                 && result.SkipCount == 0 && result.TestStatus != TestStatus.Skipped)
             {
-                QueueCompletion(new() { outcome = ToolOutcome.NoTestsMatched, diagnostic = $"No tests matched '{filter}'." });
+                QueueCompletion(new() { outcome = ToolOutcome.NoTestsMatched, diagnostic = $"No tests matched `{filter}`." });
                 return;
             }
 
@@ -193,7 +193,7 @@ namespace Conduit
                 QueueCompletion(new()
                 {
                     outcome = ToolOutcome.Cancelled,
-                    diagnostic = $"Unity stopped '{run.CommandType}' without reporting a result. "
+                    diagnostic = $"Unity stopped `{run.CommandType}` without reporting a result. "
                                  + "This happens when the run or a prompt to save scenes is cancelled in the Editor.",
                 });
         }

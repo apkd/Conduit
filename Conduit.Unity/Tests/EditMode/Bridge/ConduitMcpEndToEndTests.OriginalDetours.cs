@@ -21,12 +21,12 @@ public sealed partial class ConduitMcpEndToEndTests
         {
             AssertSuccessful(await CallDetourAsync(method, "return arg0*100;"), "Detoured");
             AssertSuccessful(await CallDetourAsync(method,
-                "global::ConduitMcpEndToEndTests.capturedOriginal=@base;return @base(arg0)+@base(arg0+1);"), "Updated");
+                "global::ConduitMcpEndToEndTests.capturedOriginal=@base;return @base(arg0)+@base(arg0+1);"), "instead of");
             Assert.That(DetourProbe(3), Is.EqualTo(expected));
             var snapshot = DetourRuntime.GetSnapshots().Single();
             var original = capturedOriginal;
 
-            AssertSuccessful(await CallDetourAsync(method, "return arg0<0 ? 0 : @base(arg0)*3;"), "Updated");
+            AssertSuccessful(await CallDetourAsync(method, "return arg0<0 ? 0 : @base(arg0)*3;"), "instead of");
             Assert.That(DetourProbe(-1), Is.Zero);
             Assert.That(DetourProbe(3), Is.EqualTo((int)original.DynamicInvoke(3)! * 3));
             AssertSuccessful(await CallDetourAsync(method, "restore"), "Restored");

@@ -54,7 +54,7 @@ static class ToolCallArgumentValidationFilter
 
         foreach (var name in cachedSchema.RequiredProperties)
             if (arguments is null || !arguments.ContainsKey(name))
-                (errors ??= []).Add($"missing required argument '{name}'");
+                (errors ??= []).Add($"missing required argument `{name}`");
 
         if (arguments is not null)
             foreach (var (name, value) in arguments)
@@ -63,8 +63,8 @@ static class ToolCallArgumentValidationFilter
                 {
                     (errors ??= []).Add(
                         cachedSchema.ExpectedArguments.Length == 0
-                            ? $"unknown argument '{name}' (this tool accepts no arguments)"
-                            : $"unknown argument '{name}' (expected arguments: {cachedSchema.ExpectedArguments})"
+                            ? $"unknown argument `{name}` (this tool accepts no arguments)"
+                            : $"unknown argument `{name}` (expected arguments: {cachedSchema.ExpectedArguments})"
                     );
                     continue;
                 }
@@ -73,7 +73,7 @@ static class ToolCallArgumentValidationFilter
             }
 
         if (errors is { Count: > 0 })
-            throw new McpException($"Invalid arguments for '{toolName}': {string.Join("; ", errors)}.");
+            throw new McpException($"Invalid arguments for `{toolName}`: {string.Join("; ", errors)}.");
     }
 
     static void ValidateArgument(
@@ -87,8 +87,8 @@ static class ToolCallArgumentValidationFilter
         {
             (errors ??= []).Add(
                 value.ValueKind == JsonValueKind.Null
-                    ? $"argument '{name}' cannot be null; expected {schema.ExpectedValue}"
-                    : $"argument '{name}' must be {schema.ExpectedValue}, but received {DescribeValueKind(value.ValueKind)}"
+                    ? $"argument `{name}` cannot be null; expected {schema.ExpectedValue}"
+                    : $"argument `{name}` must be {schema.ExpectedValue}, but received {DescribeValueKind(value.ValueKind)}"
             );
             return;
         }
@@ -96,7 +96,7 @@ static class ToolCallArgumentValidationFilter
         if (schema.AllowedValues is { } allowedValues
             && !ContainsEquivalentValue(allowedValues, value))
         {
-            (errors ??= []).Add($"argument '{name}' must be {schema.ExpectedValue}");
+            (errors ??= []).Add($"argument `{name}` must be {schema.ExpectedValue}");
             return;
         }
 
@@ -104,7 +104,7 @@ static class ToolCallArgumentValidationFilter
             return;
 
         if (!IsValidClrValue(value, parameterType))
-            (errors ??= []).Add($"argument '{name}' must be {schema.ExpectedValue}");
+            (errors ??= []).Add($"argument `{name}` must be {schema.ExpectedValue}");
     }
 
     static bool IsValidClrValue(JsonElement value, Type parameterType)
@@ -168,7 +168,7 @@ static class ToolCallArgumentValidationFilter
     static string DescribeExpectedValue(JsonElement schema, Type? parameterType)
     {
         if (schema.TryGetProperty("enum", out var allowedValues))
-            return $"one of {string.Join(", ", allowedValues.EnumerateArray().Select(value => $"'{value.GetString()}'"))}";
+            return $"one of {string.Join(", ", allowedValues.EnumerateArray().Select(value => $"`{value.GetString()}`"))}";
 
         if (parameterType == typeof(int))
             return "a 32-bit integer";
@@ -228,7 +228,7 @@ static class ToolCallArgumentValidationFilter
                 if (parameterTypes != null)
                     parameterTypes.TryGetValue(property.Name, out parameterType);
                 Properties.Add(property.Name, new(property.Value, parameterType));
-                names.Add($"'{property.Name}'");
+                names.Add($"`{property.Name}`");
             }
 
             ExpectedArguments = string.Join(", ", names);

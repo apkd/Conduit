@@ -19,8 +19,8 @@ namespace Conduit
         internal string DescribeRunning() => running == 0
             ? string.Empty
             : string.Join(", ", operations.Take(running).Select(operation => string.IsNullOrEmpty(operation.DisplayName)
-                ? $"'{operation.CommandType}'"
-                : $"'{operation.CommandType}' ({operation.DisplayName})"));
+                ? $"`{operation.CommandType}`"
+                : $"`{operation.CommandType}` ({operation.DisplayName})"));
 
         internal void Enqueue(PendingOperationState operation) => operations.Add(operation);
 

@@ -37,7 +37,7 @@ namespace Conduit
                 { IsInPlayMode: true } when activeTestMode != null
                     => $"Cannot start `{commandType}` while Unity is running {activeTestMode} tests. "
                        + "Wait for them to finish, or call `editmode` to stop them.",
-                { IsInPlayMode: true } => $"Cannot start `{commandType}` while Unity is in Play Mode. Call `editmode` first.",
+                { IsInPlayMode: true } => $"Cannot run `{commandType}` in Play Mode. Call `editmode` first.",
                 _ when activeTestMode != null
                     => $"Cannot start `{commandType}` while another run is executing {activeTestMode} tests. Try again when it finishes.",
                 _ => null,
@@ -60,7 +60,7 @@ namespace Conduit
             result = new()
             {
                 outcome = ToolOutcome.Cancelled,
-                diagnostic = "The user has manually stopped the play mode test run.",
+                diagnostic = "The user stopped the Play Mode test run.",
             };
             return true;
         }

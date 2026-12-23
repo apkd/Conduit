@@ -137,7 +137,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             matchedProcess: new(1234, @"C:\Program Files\Unity\Editor\Unity.exe", "Unity.exe -projectPath \"B:\\src\\SampleProject\"")
         );
 
-        const string safeModeDiagnostic = "Unity editor appears to be in Safe Mode.";
+        const string safeModeDiagnostic = "Unity Editor appears to be in Safe Mode.";
         var connectTimeout = BridgeClientResult.Failure(
             handshake: null,
             BridgeRuntimeFailureKind.ConnectTimedOut,
@@ -301,7 +301,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             await Assert.That(setup).DoesNotContain("Fixture").And.DoesNotContain("Unloaded");
             var copy = await Assert.That(Directory.GetFiles(Path.Combine(projectPath, "Assets", "_Recovery"))).HasSingleItem();
             await Assert.That(File.ReadAllText(copy!)).IsEqualTo("unsaved");
-            await Assert.That(report.ToString()).Contains("Assets/It's dirty.unity in Assets/_Recovery/" + Path.GetFileName(copy));
+            await Assert.That(report.ToString()).Contains($"`Assets/It's dirty.unity` as `Assets/_Recovery/{Path.GetFileName(copy)}`");
             await Assert.That(Directory.Exists(backupDirectoryPath)).IsFalse();
         }
         finally
@@ -353,7 +353,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             clock.Advance(TimeSpan.FromMinutes(3));
             var result = await wait.WaitAsync(ct);
             await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
-            await Assert.That(result.Diagnostic!).Contains("restart lock");
+            await Assert.That(result.Diagnostic!).Contains("Another MCP server");
             await Assert.That(ProjectRestartLock.IsHeld(project)).IsTrue();
         }
         finally { Directory.Delete(project, recursive: true); }
@@ -407,7 +407,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
             if (stalled)
             {
                 await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.NotConnected);
-                await Assert.That(result.Diagnostic!).Contains("unity.restart");
+                await Assert.That(result.Diagnostic!).Contains("`restart`");
                 if (resumed)
                 {
                     log += errors;
@@ -426,14 +426,14 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
                 File.WriteAllText(logPath, log + "[Project] Loading completed in 9.9 seconds\n");
                 result = await Call();
                 await Assert.That(editor.HasExited).IsFalse();
-                await Assert.That(result.Diagnostic!).Contains("unity.restart");
+                await Assert.That(result.Diagnostic!).Contains("`restart`");
                 return;
             }
             // the reply about compile errors announced that the next call closes the Editor
             if (!replaced)
                 result = await Call();
             await Assert.That(editor.HasExited).IsTrue();
-            await Assert.That(result.Diagnostic!).Contains("duplicate");
+            await Assert.That(result.Diagnostic!).Contains("opened the project first");
             await Assert.That(File.ReadAllText(logPath)).IsEqualTo(log);
 
             Task<ToolExecutionResult> Call() => confirmations.RunAsync(key, ct,

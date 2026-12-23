@@ -11,7 +11,7 @@ namespace Conduit
 {
     static partial class ProfilerTool
     {
-        const string ThreadSelectors = "main, render, all_workers, worker<N>, or t<index>";
+        const string ThreadSelectors = "`main`, `render`, `all_workers`, `worker<N>` or `t<index>`";
 
         static int ResolveSingleFrame(string selector, out List<string> warnings)
         {
@@ -38,7 +38,7 @@ namespace Conduit
                 return frames[ordinal];
 
             throw new InvalidOperationException(
-                $"Frame selector '{selector}' did not match an available profiler frame. Use selected, latest, or 0..{frames.Count - 1}."
+                $"Frame selector `{selector}` did not match an available profiler frame. Use `selected`, `latest` or 0..{frames.Count - 1}."
             );
         }
 
@@ -66,7 +66,7 @@ namespace Conduit
                 (start, end) = (end, start);
             if (end < 0 || start >= frames.Count)
                 throw new InvalidOperationException(
-                    $"Frame range '{frameRange}' is outside the available frames 0..{frames.Count - 1} (^{frames.Count}..^1)."
+                    $"Frame range `{frameRange}` is outside the available frames 0..{frames.Count - 1} (^{frames.Count}..^1)."
                 );
 
             start = Math.Max(0, start);
@@ -100,7 +100,7 @@ namespace Conduit
                         out var distance
                     ))
                     throw new InvalidOperationException(
-                        $"Frame selector '{endpoint}' did not match an available profiler frame."
+                        $"Frame selector `{endpoint}` did not match an available profiler frame."
                     );
 
                 return frameCount - distance;
@@ -115,7 +115,7 @@ namespace Conduit
                 return ordinal;
 
             throw new InvalidOperationException(
-                $"Frame selector '{endpoint}' did not match an available profiler frame."
+                $"Frame selector `{endpoint}` did not match an available profiler frame."
             );
         }
 
@@ -187,7 +187,7 @@ namespace Conduit
             if (!IsThreadSelector(selector))
             {
                 thread = default;
-                diagnostic = $"Profiler thread '{selector}' was not found. Use {ThreadSelectors}.";
+                diagnostic = $"Profiler thread `{selector}` was not found. Use {ThreadSelectors}.";
                 return false;
             }
 
@@ -210,7 +210,7 @@ namespace Conduit
 
             thread = default;
             diagnostic = hasThreads
-                ? $"Frame {frameIndex} has no profiler thread '{selector}'."
+                ? $"Frame {frameIndex} has no profiler thread `{selector}`."
                 : $"No profiler threads are available for frame {frameIndex}.";
             return false;
         }

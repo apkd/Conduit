@@ -18,11 +18,11 @@ namespace Conduit
                 if (requestedType == typeof(Type))
                     return;
 
-                throw new InvalidOperationException($"Reflect mode '{FormatMode(mode)}' returns Type; requested {requestedType.Name}.");
+                throw new InvalidOperationException($"Reflect mode `{FormatMode(mode)}` returns Type; requested {requestedType.Name}.");
             }
 
             if (!typeof(MemberInfo).IsAssignableFrom(requestedType))
-                throw new InvalidOperationException($"Reflect mode '{FormatMode(mode)}' returns MemberInfo; requested {requestedType.Name}.");
+                throw new InvalidOperationException($"Reflect mode `{FormatMode(mode)}` returns MemberInfo; requested {requestedType.Name}.");
 
             var requestedKind = GetRequestedMemberKind(requestedType);
             if (requestedKind == ReflectMemberKind.None
@@ -30,7 +30,7 @@ namespace Conduit
                 || mode.MemberKind == requestedKind)
                 return;
 
-            throw new InvalidOperationException($"Reflect mode '{FormatMode(mode)}' cannot return {requestedType.Name}.");
+            throw new InvalidOperationException($"Reflect mode `{FormatMode(mode)}` cannot return {requestedType.Name}.");
         }
 
         static ReflectMemberKind GetEffectiveMemberKind<T>(ReflectMemberKind modeKind) where T : class
@@ -64,9 +64,9 @@ namespace Conduit
 
             var query = FormatQuery(mode, type, member);
             if (matches.Count == 0)
-                throw new InvalidOperationException($"No reflected result matched {query}.");
+                throw new InvalidOperationException($"Nothing matches {query}.");
 
-            throw new InvalidOperationException(FormatResultCandidates($"Multiple reflected results match {query}.", matches));
+            throw new InvalidOperationException(FormatResultCandidates($"Several results match {query}.", matches));
         }
 
         static T[] CastResults<T, TSource>(IReadOnlyList<TSource> matches)

@@ -69,7 +69,7 @@ namespace Conduit
                 "save"    => Save(options),
                 "load"    => Load(options),
                 "list"    => ListCaptures(),
-                _         => Failure("Unable to use profiler record action.", $"Unsupported action '{action}'.", null),
+                _         => Failure("Unable to use profiler record action.", $"Unsupported action `{action}`.", null),
             };
         }
 
@@ -88,13 +88,13 @@ namespace Conduit
                 {
                     if (!double.TryParse(thresholdText, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                         || double.IsNaN(value) || double.IsInfinity(value) || value < 0)
-                        throw new ArgumentException("threshold_ms must be a finite, nonnegative number.");
+                        throw new ArgumentException("`thresholdMs` must be a finite, nonnegative number.");
                     threshold = value;
                 }
                 var frames = ResolveFrameRange(frameRange, out var warnings, out var firstFrameOrdinal);
                 BeginAnalysis();
                 if (frames.Count == 0)
-                    return BridgeCommandResult.Success("No profiler frames available. Use profiler_record action=capture first.");
+                    return BridgeCommandResult.Success("There are no profiler frames. Call `profiler_record` with `action=capture` first.");
 
                 using var pooledFrameStats = ConduitPool.GetPooledList<FrameStats>(out var frameStats);
                 if (frameStats.Capacity < frames.Count)
@@ -153,7 +153,7 @@ namespace Conduit
                         return BrowseInvocation(reference, limit);
                 }
                 if (frame < 0)
-                    return BridgeCommandResult.Success("No profiler frames available. Use profiler_record action=capture first.");
+                    return BridgeCommandResult.Success("There are no profiler frames. Call `profiler_record` with `action=capture` first.");
 
                 if (!TryReadBrowseTree(frame, threadSelector, out var rows,
                         out var frameTimeMs, out var aggregateWorkerCount, out var threadSummary, out var threadDiagnostic))
@@ -161,12 +161,12 @@ namespace Conduit
 
                 var selectedRoot = ResolveRoot(rows[0], rows, rootSelector, warnings);
                 if (selectedRoot == null)
-                    return Failure("Unable to browse profiler hierarchy.", $"Root '{rootSelector}' was not found.", null);
+                    return Failure("Unable to browse profiler hierarchy.", $"Root `{rootSelector}` was not found.", null);
 
                 if (hasReference && reference.Kind == 'c')
                     return BrowseCalls(frame, threadSelector, selectedRoot, reference.Key, sort, limit, onlyNonTrivial ? GetTrivialMs(frameTimeMs) : 0);
                 if (sort == "start_ms")
-                    return Failure("Unable to sort hierarchy by start time.", "Open the calls reference, then use sort=start_ms.", null);
+                    return Failure("Unable to sort hierarchy by start time.", "Open the calls reference, then use `sort=start_ms`.", null);
 
                 using var pooledVisibleRows = ConduitPool.GetPooledSet<HierarchyRow>(out var visibleRows);
                 SelectVisibleRows(selectedRoot, depth, sort, onlyNonTrivial, frameTimeMs, visibleRows);

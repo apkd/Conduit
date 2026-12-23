@@ -143,7 +143,7 @@ sealed class CSharpSignatureProvider(MetadataReader reader) : ISignatureTypeProv
         PrimitiveTypeCode.UIntPtr => nuintType,
         PrimitiveTypeCode.Object => objectType,
         PrimitiveTypeCode.TypedReference => typedReferenceType,
-        _ => new("", typeCode.ToString(), UnsupportedReason: $"primitive type '{typeCode}' is unsupported"),
+        _ => new("", typeCode.ToString(), UnsupportedReason: $"primitive type `{typeCode}` is unsupported"),
     };
 
     public CSharpType GetSZArrayType(CSharpType elementType)
@@ -279,7 +279,7 @@ sealed class CSharpSignatureProvider(MetadataReader reader) : ISignatureTypeProv
         var name = StripArity(metadataName);
         if (!SyntaxFacts.IsValidIdentifier(name))
         {
-            unsupported = $"metadata type name '{metadataName}' cannot be represented in C#";
+            unsupported = $"metadata type name `{metadataName}` cannot be represented in C#";
             return name;
         }
 

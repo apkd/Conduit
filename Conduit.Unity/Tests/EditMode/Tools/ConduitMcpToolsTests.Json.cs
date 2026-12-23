@@ -144,7 +144,7 @@ public sealed partial class ConduitMcpToolsTests
         var error = Assert.Throws<ToolInputException>(() =>
             ConduitObjectJsonUtility.FromJsonOverwrite(path!, "{\"Material\":{\"m_CustomRenderQueue\":1234}}"));
 
-        Assert.That(error!.Message, Does.Contain("immutable package"));
+        Assert.That(error!.Message, Does.Contain("read-only package"));
         Assert.That(LoadMaterial(path!).renderQueue, Is.EqualTo(renderQueue));
         Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
     }
@@ -189,15 +189,7 @@ public sealed partial class ConduitMcpToolsTests
         var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.ToJson(SceneAsset));
 
         Assert.That(exception, Is.Not.Null);
-        Assert.That(
-            exception!.Message,
-            Is.EqualTo(
-                $"Target scene '{SceneAsset}' cannot be safely and sensibly converted to JSON. " +
-                "Use the `show` tool to display a compact representation of the scene. " +
-                "(Note that the scene needs to be opened to show its contents.) " +
-                "After that, you can use `to_json` and `from_json_overwrite` targeting specific scene objects."
-            )
-        );
+        Assert.That(exception!.Message, Does.StartWith($"`{SceneAsset}` is a scene").And.Contain("`show`"));
     }
 
     [Test]
@@ -451,7 +443,7 @@ public sealed partial class ConduitMcpToolsTests
                 "{\"Material\":{\"m_SavedProperties\":{\"m_Ints\":[{\"first\":\"_Surface\",\"second\":1}]}}}"));
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("does not support integer property '_Surface'"));
+            Assert.That(exception!.Message, Does.Contain("does not support integer property `_Surface`"));
         }
         finally
         {
@@ -470,7 +462,7 @@ public sealed partial class ConduitMcpToolsTests
                 "{\"Material\":{\"m_SavedProperties\":{\"m_Ints\":[{\"first\":\"_Cull\",\"second\":1}]}}}"));
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("does not support integer property '_Cull'"));
+            Assert.That(exception!.Message, Does.Contain("does not support integer property `_Cull`"));
         }
         finally
         {
@@ -535,7 +527,7 @@ public sealed partial class ConduitMcpToolsTests
                 "{\"Material\":{\"m_Shader\":{\"fileID\":4800000}}}"));
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path 'm_Shader.fileID'"));
+            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path `m_Shader.fileID`"));
         }
         finally
         {
@@ -554,7 +546,7 @@ public sealed partial class ConduitMcpToolsTests
                 "{\"Material\":{\"m_SavedProperties\":{\"m_TexEnvs\":[{\"first\":\"_BaseMap\",\"second\":{\"m_Offset\":{\"x\":0.5}}}]}}}"));
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path 'm_SavedProperties.m_TexEnvs"));
+            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path `m_SavedProperties.m_TexEnvs"));
         }
         finally
         {
@@ -575,7 +567,7 @@ public sealed partial class ConduitMcpToolsTests
                 "{\"Material\":{\"m_CustomRenderQueue\":2500,\"m_Shader\":{\"fileID\":4800000}}}"));
 
             Assert.That(exception, Is.Not.Null);
-            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path 'm_Shader.fileID'"));
+            Assert.That(exception!.Message, Does.Contain("Material overwrite does not support path `m_Shader.fileID`"));
             Assert.That(ConduitObjectJsonUtility.ToJson(assetPath), Is.EqualTo(beforeJson));
         }
         finally
@@ -686,7 +678,7 @@ public sealed partial class ConduitMcpToolsTests
             "{\"Transform\":{\"m_Name\":\"WrongWrapper\"}}"));
 
         Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Message, Does.Contain("'Transform'").And.Contain("'GameObject'"));
+        Assert.That(exception!.Message, Does.Contain("`Transform`").And.Contain("`GameObject`"));
         Assert.That(gameObject.name, Is.EqualTo(originalName));
     }
 

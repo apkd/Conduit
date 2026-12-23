@@ -28,9 +28,9 @@ static partial class UnityEditorPathResolver
         diagnostic = path != null ? null
             : IsOtherVersion(processPath, snapshot.EditorVersion)
                 ? $"This project is set to Unity {snapshot.EditorVersion}, which is not installed. The running Editor is {VersionDirectoryRegex().Match(processPath!).Value}. "
-                  + "Opening the project in it shows a version prompt that blocks startup. "
-                  + "Install the project's version, or set CONDUIT_UNITY_EDITOR to choose an Editor."
-                : "Could not locate a Unity editor executable for this project.";
+                  + "That version would have to convert the project first. "
+                  + "Install the project's version, or set `CONDUIT_UNITY_EDITOR` to the path of the Editor to use."
+                : "Could not find a Unity Editor for this project. Set `CONDUIT_UNITY_EDITOR` to its path.";
         return path != null;
     }
 

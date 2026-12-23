@@ -96,6 +96,6 @@ namespace Conduit
             => BuildEmptyOutputDiagnostic(target, "assembly");
 
         internal static string BuildEmptyOutputDiagnostic(BurstTarget target, string outputName) =>
-            $"Failed to compile '{BurstSymbolFormatter.CleanDisplayName(target.DisplayName)}': Burst returned no {outputName.ToLowerInvariant()} or diagnostic text.";
+            $"Failed to compile `{BurstSymbolFormatter.CleanDisplayName(target.DisplayName)}`: Burst returned no {outputName.ToLowerInvariant()} or diagnostic text.";
     }
 }

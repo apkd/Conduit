@@ -49,7 +49,7 @@ sealed class SnippetDiagnosticHints(CSharpCompilation compilation, CancellationT
                     Accessibility.ProtectedOrInternal => "protected internal",
                     var value => value.ToString().ToLowerInvariant(),
                 };
-                yield return $"{Signature(inaccessible)} is {access}. Use a public API or expose an accessible wrapper.";
+                yield return $"`{Signature(inaccessible)}` is {access}. Use a public API or expose an accessible wrapper.";
             }
         }
 
@@ -102,9 +102,9 @@ sealed class SnippetDiagnosticHints(CSharpCompilation compilation, CancellationT
             yield break;
         yield return local switch
         {
-            { IsForEach: true } => $"foreach makes {local.Name} read-only. To change the collection, write back a modified copy.",
-            { IsUsing: true } => $"using keeps {local.Name} read-only for disposal. Modify a separate writable copy.",
-            _ => $"{local.Name} is read-only. Modify a writable copy instead.",
+            { IsForEach: true } => $"`foreach` makes `{local.Name}` read-only. To change the collection, write back a modified copy.",
+            { IsUsing: true } => $"`using` keeps `{local.Name}` read-only for disposal. Modify a separate writable copy.",
+            _ => $"`{local.Name}` is read-only. Modify a writable copy instead.",
         };
     }
 
@@ -121,7 +121,7 @@ sealed class SnippetDiagnosticHints(CSharpCompilation compilation, CancellationT
             .Where(m => Model.IsAccessible(call.SpanStart, m))
             .OrderBy(m => Math.Abs(m.Parameters.Length - count));
         foreach (var method in methods)
-            yield return "Available overload: " + Signature(method);
+            yield return $"Available overload: `{Signature(method)}`";
     }
 
     static string Signature(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);

@@ -83,7 +83,7 @@ public sealed partial class UnityProjectOperations
                     effectiveHandshake,
                     processRuntime,
                     compilationDiagnostics,
-                    result.Diagnostic ?? $"Connected to the bridge, but Unity did not complete a status command within {statusTimeout ?? UnityToolTimeouts.StatusCommand}."
+                    result.Diagnostic ?? $"Unity is connected, but did not answer `status` within {ConduitText.FormatDuration(statusTimeout ?? UnityToolTimeouts.StatusCommand)}."
                 );
 
             return environmentInspector.FormatPingFailure(currentSnapshot, result);

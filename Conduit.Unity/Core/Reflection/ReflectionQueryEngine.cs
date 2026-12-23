@@ -46,8 +46,8 @@ namespace Conduit
             var normalizedMember = new MemberQuery(memberQuery);
             if (normalizedType.Length == 0 && normalizedMember.Text.Length == 0)
                 return BridgeCommandResult.Error(
-                    "reflect type modes require `type` or `member`. Examples: "
-                    + "reflect(\"types\", type: \"Camera\") or reflect(\"types\", member: \"Awake\")."
+                    "The type modes of `reflect` require `type` or `member`. Examples: "
+                    + "`reflect(mode: \"types\", type: \"Camera\")` or `reflect(mode: \"types\", member: \"Awake\")`."
                 );
 
             var typeNameQuery = new TypeNameQuery(normalizedType);
@@ -140,8 +140,8 @@ namespace Conduit
             var normalizedMember = new MemberQuery(memberQuery);
             if (normalizedType.Length == 0 && normalizedMember.Text.Length == 0)
                 return BridgeCommandResult.Error(
-                    "reflect member modes require `type` or `member`. Examples: "
-                    + "reflect(\"members\", type: \"Camera\") or reflect(\"methods\", member: \"Awake\")."
+                    "The member modes of `reflect` require `type` or `member`. Examples: "
+                    + "`reflect(mode: \"members\", type: \"Camera\")` or `reflect(mode: \"methods\", member: \"Awake\")`."
                 );
 
             if (normalizedType.Length > 0)
@@ -160,11 +160,11 @@ namespace Conduit
         {
             var match = MatchSingleType(index, typeQuery);
             if (match.Kind == TypeMatchKind.None)
-                return BridgeCommandResult.Error($"No type matched '{typeQuery}'.");
+                return BridgeCommandResult.Error($"No type matched `{typeQuery}`.");
 
             if (match.Kind == TypeMatchKind.Ambiguous)
                 return BridgeCommandResult.Ambiguous(TypeCandidates(
-                    $"Multiple types match '{typeQuery}'. Rerun with a full type name or 'Full.Type.Name, AssemblyName'.",
+                    $"Multiple types match `{typeQuery}`. Rerun with a full type name or `Full.Type.Name, AssemblyName`.",
                     match.Candidates,
                     match.CandidateCount
                 ));

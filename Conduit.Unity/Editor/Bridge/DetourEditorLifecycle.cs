@@ -105,7 +105,7 @@ namespace Conduit
             var records = JsonUtility.FromJson<SnapshotManifest>(json).snapshots;
             var lost = records.Where(static record => !DetourRuntime.IsLoaded(new(record.moduleVersionId))).ToArray();
             if (lost.Length > 0)
-                ReplyNotes.Add($"A script reload removed these detours, because their code was recompiled: {string.Join(", ", lost.Select(static record => record.canonicalName))}.");
+                ReplyNotes.Add($"A script reload removed these detours, because their code was recompiled: {string.Join(", ", lost.Select(static record => $"`{record.canonicalName}`"))}.");
             foreach (var record in records.Except(lost))
                 try
                 {

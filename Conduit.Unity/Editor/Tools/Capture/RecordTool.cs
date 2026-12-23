@@ -18,7 +18,7 @@ namespace Conduit
             {
                 case "action=start":
                     if (!string.IsNullOrEmpty(operation.Target))
-                        return BridgeCommandResult.Error("Use Conduit.RecordingProvider.ShouldCaptureFrame instead of captureWhen.");
+                        return BridgeCommandResult.Error("Use `Conduit.RecordingProvider.ShouldCaptureFrame` instead of `captureWhen`.");
                     var settings = RecordSettings.Parse(args);
                     var limit = settings.LimitOpenEnded();
                     var started = (await ConduitRecorder.StartAsync(settings)).ToString();

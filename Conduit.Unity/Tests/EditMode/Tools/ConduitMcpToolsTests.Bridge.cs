@@ -101,11 +101,11 @@ public sealed partial class ConduitMcpToolsTests
     {
         Assert.That(
             BridgeContract.FormatProtocolMismatch(5, 4),
-            Is.EqualTo("Unity Editor bridge protocol 4 is older than Conduit server protocol 5.")
+            Is.EqualTo("The MCP package in Unity (protocol 4) is older than the MCP server (protocol 5).")
         );
         Assert.That(
             BridgeContract.FormatProtocolMismatch(5, 6),
-            Is.EqualTo("Conduit server protocol 5 is older than Unity Editor bridge protocol 6.")
+            Is.EqualTo("The MCP server (protocol 5) is older than the MCP package in Unity (protocol 6).")
         );
 
         var result = BridgeCommandResult.UnsupportedEditorTool("future_tool");
@@ -113,7 +113,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             result.diagnostic,
             Is.EqualTo(
-                $"Unity Editor bridge protocol {BridgeProtocol.Version} does not support the `future_tool` tool."
+                $"The MCP package in Unity (protocol {BridgeProtocol.Version}) does not support `future_tool`."
             )
         );
     }

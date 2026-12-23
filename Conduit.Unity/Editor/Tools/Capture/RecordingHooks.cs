@@ -34,7 +34,7 @@ namespace Conduit
                     continue;
                 if (provider != null)
                     throw new ToolInputException(
-                        $"Multiple {ProviderName} classes in {provider.Assembly.GetName().Name} and {type.Assembly.GetName().Name}.");
+                        $"Multiple `{ProviderName}` classes in `{provider.Assembly.GetName().Name}` and `{type.Assembly.GetName().Name}`.");
                 provider = type;
             }
             return provider == null ? None : new(provider);
@@ -45,16 +45,16 @@ namespace Conduit
             if (provider == null)
                 return;
             if (!provider.IsAbstract || !provider.IsSealed || provider.ContainsGenericParameters)
-                throw new ToolInputException($"{ProviderName} must be a non-generic static class.");
+                throw new ToolInputException($"`{ProviderName}` must be a non-generic static class.");
 
             ShouldCaptureFrame = Bind<Func<bool>>(nameof(ShouldCaptureFrame), "bool ShouldCaptureFrame()");
             ReadAudio = Bind<AudioReader>(nameof(ReadAudio), "void ReadAudio(Span<float> samples)");
             BeginAudio = Bind<Action<int, bool>>(nameof(BeginAudio), "void BeginAudio(int frameRate, bool fixedStep)");
             EndAudio = Bind<Action>(nameof(EndAudio), "void EndAudio()");
             if (ShouldCaptureFrame == null && ReadAudio == null)
-                throw new ToolInputException($"{ProviderName} must define ShouldCaptureFrame or ReadAudio.");
+                throw new ToolInputException($"`{ProviderName}` must define `ShouldCaptureFrame` or `ReadAudio`.");
             if ((BeginAudio == null) != (EndAudio == null) || BeginAudio != null && ReadAudio == null)
-                throw new ToolInputException($"{ProviderName}.BeginAudio and EndAudio require each other and ReadAudio.");
+                throw new ToolInputException($"`{ProviderName}` needs `ReadAudio` and both `BeginAudio` and `EndAudio`, or neither of the last two.");
 
             T? Bind<T>(string name, string signature) where T : Delegate
             {
@@ -65,7 +65,7 @@ namespace Conduit
                 }
                 catch (Exception exception) when (exception is AmbiguousMatchException or ArgumentException)
                 {
-                    throw new ToolInputException($"{ProviderName} must have exactly one static {signature}.", exception);
+                    throw new ToolInputException($"`{ProviderName}` must have exactly one static `{signature}`.", exception);
                 }
             }
         }

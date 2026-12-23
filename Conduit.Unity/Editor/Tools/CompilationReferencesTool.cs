@@ -24,7 +24,7 @@ namespace Conduit
                 var artifact = result.artifacts[index];
                 var bytes = artifact.Content
                             ?? throw new InvalidDataException(
-                                $"Assembly reference '{artifact.name}' had no in-memory content."
+                                $"Assembly reference `{artifact.name}` had no in-memory content."
                             );
                 var relativePath = Path.Combine(
                     relativeDirectory,

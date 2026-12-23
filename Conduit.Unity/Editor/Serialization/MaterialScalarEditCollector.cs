@@ -59,7 +59,7 @@ namespace Conduit
             if (values.TryGetValue(collectionPath, out var rootValue))
             {
                 if (rootValue != SerializedJsonDiff.EmptyArrayValue)
-                    throw new ToolInputException($"Material overwrite expected '{collectionPath}' to be an array.");
+                    throw new ToolInputException($"Material overwrite expected `{collectionPath}` to be an array.");
 
                 consumedPaths.Add(collectionPath);
             }
@@ -83,7 +83,7 @@ namespace Conduit
                         entry.EncodedValue = pair.Value;
                         break;
                     default:
-                        throw new ToolInputException($"Material overwrite does not support path '{pair.Key}'.");
+                        throw new ToolInputException($"Material overwrite does not support path `{pair.Key}`.");
                 }
 
                 entries[index] = entry;
@@ -101,10 +101,10 @@ namespace Conduit
             {
                 var entry = entries[index];
                 if (entry.Name is not { Length: > 0 } propertyName || entry.EncodedValue is not { Length: > 0 } encodedValue)
-                    throw new ToolInputException($"Material overwrite requires both 'first' and 'second' in '{collectionPath}[{index}]'.");
+                    throw new ToolInputException($"Material overwrite requires both `first` and `second` in `{collectionPath}[{index}]`.");
 
                 if (!seenNames.Add(propertyName))
-                    throw new ToolInputException($"Material overwrite received duplicate key '{propertyName}' in '{collectionPath}'.");
+                    throw new ToolInputException($"Material overwrite received duplicate key `{propertyName}` in `{collectionPath}`.");
 
                 MaterialShaderPropertyCatalog.ValidatePropertyType(
                     shaderPropertyTypes,

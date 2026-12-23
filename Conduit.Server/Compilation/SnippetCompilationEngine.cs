@@ -61,7 +61,7 @@ static class SnippetCompilationEngine
                 output = Emit(compilation, ct);
             if (output.AssemblyBytes is not null)
                 return CallsAssetDatabaseRefresh(compilation, tree, ct)
-                    ? new([], null, null, "`AssetDatabase.Refresh` should not be called via `execute_code`. Use the `refresh_asset_database` tool instead.")
+                    ? new([], null, null, "Snippets should not call `AssetDatabase.Refresh`. Use `refresh_asset_database` instead.")
                     : output;
 
             if (entry.AmbiguousAwait && output.Diagnostics.Any(SnippetEntryPoint.IsUnboundAwait))
@@ -219,7 +219,7 @@ static class SnippetCompilationEngine
                 yield return Diagnostic.Create(
                     "CONDUIT001",
                     "Conduit",
-                    $"'{type.Name}' derives from {type.BaseType!.Name}. Unity unloads snippet types at the next domain reload, "
+                    $"`{type.Name}` derives from `{type.BaseType!.Name}`. Unity unloads snippet types at the next script reload, "
                     + "so remaining instances become missing scripts. Put the type in a project script to keep it.",
                     DiagnosticSeverity.Warning,
                     DiagnosticSeverity.Warning,

@@ -162,7 +162,7 @@ public sealed partial class UnityEditorProcessController
         foreach (var argument in editorArguments)
             if (argument is null || argument.Contains('\0', StringComparison.Ordinal))
                 throw new ArgumentException(
-                    "Unity Editor arguments cannot be null or contain a null character.",
+                    "Values in `editorArguments` cannot be null or contain a null character.",
                     nameof(editorArguments)
                 );
     }

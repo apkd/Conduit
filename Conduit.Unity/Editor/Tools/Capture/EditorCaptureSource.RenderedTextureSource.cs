@@ -43,20 +43,20 @@ namespace Conduit
             {
                 if (window == null)
                 {
-                    diagnostic = $"The '{Target}' window was closed during recording.";
+                    diagnostic = $"The `{Target}` window was closed during recording.";
                     return false;
                 }
 
                 if (GetSelectedHost(window) == null)
                 {
-                    diagnostic = $"The '{Target}' window is no longer the selected tab.";
+                    diagnostic = $"The `{Target}` window is no longer the selected tab.";
                     return false;
                 }
 
                 var source = getTexture();
                 if (!IsUsable(source))
                 {
-                    diagnostic = $"Unity temporarily has no rendered texture for '{Target}'.";
+                    diagnostic = $"Unity temporarily has no rendered texture for `{Target}`.";
                     return false;
                 }
 

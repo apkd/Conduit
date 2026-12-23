@@ -52,13 +52,13 @@ namespace Conduit
             {
                 if (window == null)
                 {
-                    diagnostic = $"The editor window '{Target}' was closed during recording.";
+                    diagnostic = $"The editor window `{Target}` was closed during recording.";
                     return false;
                 }
 
                 if (GetSelectedHost(window) is not { } parent)
                 {
-                    diagnostic = $"The editor window '{Target}' is no longer the selected tab.";
+                    diagnostic = $"The editor window `{Target}` is no longer the selected tab.";
                     return false;
                 }
 
@@ -86,7 +86,7 @@ namespace Conduit
                 }
                 catch (Exception exception)
                 {
-                    diagnostic = $"Unity failed to capture editor window '{Target}': {exception.Message}";
+                    diagnostic = $"Unity failed to capture editor window `{Target}`: {exception.Message}";
                     return false;
                 }
                 finally

@@ -16,7 +16,7 @@ namespace Conduit
         static async Task<EditorCaptureSource> CreateGameViewAsync()
         {
             if (gameViewType == null || playModeViewType == null)
-                throw new InvalidOperationException("'game_view' capture is not supported in this Unity version.");
+                throw new InvalidOperationException("`game_view` capture is not supported in this Unity version.");
 
             var initialState = EditorWindowState.Capture();
             var window = FindOpenWindow(gameViewType);
@@ -117,7 +117,7 @@ namespace Conduit
 
                 var parent = GetParent(window)
                              ?? throw new InvalidOperationException(
-                                 $"Editor window '{window.titleContent.text}' has no host view."
+                                 $"The \"{window.titleContent.text}\" window has no host view."
                              );
                 float scale = GetBackingScaleFactor(parent);
                 int width = Mathf.Max(1, Mathf.RoundToInt(window.position.width * scale));
@@ -155,7 +155,7 @@ namespace Conduit
                     return texture!;
             }
 
-            throw new InvalidOperationException($"Unity did not expose a rendered texture for '{target}'.");
+            throw new InvalidOperationException($"Unity did not expose a rendered texture for `{target}`.");
         }
 
     }

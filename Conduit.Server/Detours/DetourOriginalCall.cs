@@ -24,12 +24,12 @@ static class DetourOriginalCall
             {
                 int line = chunk.StartLine + token.GetLocation().GetLineSpan().StartLinePosition.Line - prefix.Count(c => c == '\n');
                 if (token.Parent is not IdentifierNameSyntax name)
-                    throw new SnippetParseException(line, "@base is reserved for calling the original method.");
+                    throw new SnippetParseException(line, "`@base` is reserved for calling the original method.");
                 if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name
                     || name.Parent is QualifiedNameSyntax or NameColonSyntax or NameEqualsSyntax)
                     continue;
                 if (!allowOriginal)
-                    throw new SnippetParseException(line, "Use @base in the replacement body; it is unavailable during static initialization or in leading type declarations.");
+                    throw new SnippetParseException(line, "Use `@base` in the replacement body. It is unavailable during static initialization and in leading type declarations.");
                 used = true;
             }
             return used;

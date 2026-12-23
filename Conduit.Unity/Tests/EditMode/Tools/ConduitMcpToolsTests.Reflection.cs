@@ -155,7 +155,7 @@ public sealed partial class ConduitMcpToolsTests
         foreach (var output in new[] { scoped.return_value!, wide.return_value! })
         {
             const string note =
-                "Note: all `extern` methods are incompatible with the `detour` MCP tool.";
+                "Note: `detour` cannot replace `extern` methods.";
             Assert.That(output, Does.Contain(note));
             Assert.That(output, Does.Not.Contain("// detour-incompatible"));
 
@@ -188,7 +188,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             result.return_value,
             Does.Not.Contain(
-                "Note: all `extern` methods are incompatible with the `detour` MCP tool."
+                "Note: `detour` cannot replace `extern` methods."
             )
         );
         foreach (var methodName in new[]
@@ -365,10 +365,10 @@ public sealed partial class ConduitMcpToolsTests
         var empty = Assert.Throws<InvalidOperationException>(() => ConduitReflect.Types());
 
         Assert.That(manyMethods, Is.Not.Empty);
-        Assert.That(ambiguous!.Message, Does.Contain("Multiple reflected results match"));
+        Assert.That(ambiguous!.Message, Does.Contain("Several results match"));
         Assert.That(ambiguous.Message, Does.Contain("ConduitReflectAmbiguousAlpha"));
-        Assert.That(missing!.Message, Does.Contain("No reflected result matched"));
+        Assert.That(missing!.Message, Does.Contain("Nothing matches"));
         Assert.That(invalidType!.Message, Does.Contain("cannot return MethodInfo"));
-        Assert.That(empty!.Message, Does.Contain("reflect type modes require"));
+        Assert.That(empty!.Message, Does.Contain("type modes of `reflect` require"));
     }
 }

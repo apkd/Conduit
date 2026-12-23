@@ -53,8 +53,8 @@ namespace Conduit
             if (assetPath.Length > 0
                 && PackageInfo.FindForAssetPath(assetPath) is { source: not (PackageSource.Embedded or PackageSource.Local) } package)
                 throw new ToolInputException(
-                    $"'{assetPath}' belongs to the immutable package {package.name}@{package.version} ({package.source}). "
-                    + $"Copy the asset into Assets, or move the package into Packages/{package.name}, then edit that copy."
+                    $"`{assetPath}` belongs to the read-only package `{package.name}@{package.version}` ({package.source}). "
+                    + $"Copy the asset into `Assets`, or move the package into `Packages/{package.name}`, then edit that copy."
                 );
         }
 
@@ -65,7 +65,7 @@ namespace Conduit
             // Unity loads an open prefab again when its asset changes
             if (ConduitSceneCommandUtility.GetDirtyPrefabStage()?.assetPath == assetPath)
                 throw new ToolInputException(
-                    $"Prefab Mode has unsaved changes to '{assetPath}'. Use `{BridgeCommandTypes.SaveScenes}` or `{BridgeCommandTypes.DiscardScenes}` first, "
+                    $"Prefab Mode has unsaved changes to `{assetPath}`. Call `{BridgeCommandTypes.SaveScenes}` or `{BridgeCommandTypes.DiscardScenes}` first, "
                     + "or edit the object that is open in Prefab Mode.");
 
             var id = GlobalObjectId.GetGlobalObjectIdSlow(target);
@@ -80,9 +80,9 @@ namespace Conduit
                 MarkPrefabOverrideIfNeeded(editable);
                 PrefabUtility.SaveAsPrefabAsset(root, assetPath, out var saved);
                 if (!saved)
-                    throw new ToolInputException($"Failed to save prefab '{assetPath}'.");
+                    throw new ToolInputException($"Failed to save prefab `{assetPath}`.");
                 return GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id)
-                       ?? throw new ToolInputException($"Could not reload prefab object '{id}'.");
+                       ?? throw new ToolInputException($"Could not reload prefab object `{id}`.");
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
@@ -149,7 +149,7 @@ namespace Conduit
         {
             var fileId = Unsupported.GetLocalIdentifierInFileForPersistentObject(target);
             if (fileId == 0)
-                throw new ToolInputException($"Prefab object '{target.name}' has no file ID.");
+                throw new ToolInputException($"Prefab object `{target.name}` has no file ID.");
             Object[] candidates = target is GameObject
                 ? Array.ConvertAll(root.GetComponentsInChildren<Transform>(true), transform => (Object)transform.gameObject)
                 : root.GetComponentsInChildren(target.GetType(), true);

@@ -394,7 +394,7 @@ namespace Conduit
             {
                 if (!source.IsValid)
                 {
-                    FailCapture($"The recording target '{settings.Target}' was closed during capture.");
+                    FailCapture($"The recording target `{settings.Target}` was closed during capture.");
                     return;
                 }
 

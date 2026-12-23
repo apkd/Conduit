@@ -31,13 +31,13 @@ static class UnityProjectStatusFormatter
                     || diagnostic == UnityProjectOfflinePreflight.UnresponsiveBridgeDiagnostic
                     && compilationDiagnostics is { ErrorCount: > 0, HasUpgradableErrors: false });
             if (blockedByCompilation)
-                diagnostic = "The Unity editor won't start because of compilation issues. Resolve the errors and use `restart`.";
+                diagnostic = "Unity cannot start because of compile errors. Fix them, then call `restart`.";
 
             builder.Append("Bridge: ");
             builder.AppendLine(blockedByCompilation ? "blocked by compilation errors" : FormatBridgeStatus(bridgeResult));
             AppendProcessRuntime(ref builder, processRuntime, snapshot.MatchedProcess?.ProcessId);
             AppendEditorLogPath(ref builder, editorLogPath);
-            builder.Append("Unity editor processes running: ");
+            builder.Append("Unity Editor processes running: ");
             builder.AppendLine(snapshot.RunningUnityProcessCount);
             if (!string.IsNullOrWhiteSpace(diagnostic))
             {
@@ -83,7 +83,7 @@ static class UnityProjectStatusFormatter
 
             AppendProcessRuntime(ref builder, processRuntime, handshake.EditorProcessId > 0 ? handshake.EditorProcessId : snapshot.MatchedProcess?.ProcessId);
             AppendEditorLogPath(ref builder, editorLogPath);
-            builder.Append("Unity editor processes running: ");
+            builder.Append("Unity Editor processes running: ");
             builder.AppendLine(snapshot.RunningUnityProcessCount);
             if (!string.IsNullOrWhiteSpace(diagnostic))
             {

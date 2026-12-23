@@ -68,7 +68,7 @@ namespace Conduit
                 if (value is JsonObjectValue existingObject)
                     return new(existingObject);
 
-                throw new ToolInputException($"JSON property '{propertyName}' must be an object.");
+                throw new ToolInputException($"JSON property `{propertyName}` must be an object.");
             }
 
             var objectValue = new JsonObjectValue();

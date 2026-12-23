@@ -155,7 +155,7 @@ namespace Conduit
             {
                 outcome = ToolOutcome.AmbiguousTarget,
                 diagnostic = Candidates(
-                    $"Multiple Burst compile targets match '{query?.Trim() ?? string.Empty}'.",
+                    $"Multiple Burst compile targets match `{query?.Trim() ?? string.Empty}`.",
                     targets,
                     match.CandidateIndexes,
                     match.CandidateCount
@@ -179,7 +179,7 @@ namespace Conduit
         {
             var trimmed = query?.Trim() ?? string.Empty;
             return Candidates(
-                trimmed.Length == 0 ? string.Empty : $"No Burst compile target matched '{trimmed}'.",
+                trimmed.Length == 0 ? string.Empty : $"No Burst compile target matched `{trimmed}`.",
                 targets,
                 indexes,
                 candidateCount

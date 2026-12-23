@@ -170,7 +170,7 @@ namespace Conduit
                     return new()
                     {
                         outcome = ToolOutcome.Exception,
-                        diagnostic = $"Loaded assembly reference '{referenceId}' was not found.",
+                        diagnostic = $"Loaded assembly reference `{referenceId}` was not found.",
                     };
 
                 selectedAssemblies[index] = assembly;

@@ -19,7 +19,7 @@ namespace Conduit
             if (selector.StartsWith("~", StringComparison.Ordinal))
             {
                 if (!query.IsDefault)
-                    throw new ArgumentException("Paste the continuation into target without changing the query.");
+                    throw new ArgumentException("Paste the continuation into `target` without changing the query.");
                 if (!continuations.TryGetValue(selector, out var continuation))
                     throw new ArgumentException("Expired Burst page. Repeat the search on the current result.");
                 return continuation.Value;
@@ -27,20 +27,20 @@ namespace Conduit
 
             var parts = selector.Split('@');
             if (parts.Length > 2)
-                throw new ArgumentException("Expected @line or @start-end.");
+                throw new ArgumentException("Expected `@line` or `@start-end`.");
             var scope = parts[0].Split('/');
             Function? function = null;
             BurstLoopStats? loop = null;
             if (scope.Length > 1)
             {
                 if (!names.TryGetValue(scope[1], out function))
-                    throw new ArgumentException($"Unknown Burst function. Open {reference} for the current map.");
+                    throw new ArgumentException($"Unknown Burst function. Open `{reference}` for the current map.");
                 if (scope.Length > 2)
                 {
                     if (scope.Length != 3 || !scope[2].StartsWith("L", StringComparison.OrdinalIgnoreCase)
                         || !int.TryParse(scope[2].AsSpan(1), out var id)
                         || (loop = Stats(function).Loops.Find(l => l.Id == id)) == null)
-                        throw new ArgumentException($"Unknown loop. Open {Ref(function)} for the current code.");
+                        throw new ArgumentException($"Unknown loop. Open `{Ref(function)}` for the current code.");
                 }
             }
 

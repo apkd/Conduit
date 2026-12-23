@@ -125,7 +125,7 @@ public sealed partial class ConduitMcpToolsTests
         var output = ConduitSearchUtility.FormatMatches(new[] { cameraMatch, materialMatch }, includeHint: true);
 
         Assert.That(output, Does.Contain("Multiple objects match your query."));
-        Assert.That(output, Does.Contain($"Rerun with {objectId[..prefixLength]}<number> to select a specific match."));
+        Assert.That(output, Does.Contain($"Rerun with `{objectId[..prefixLength]}<number>` to select a specific match."));
     }
 
     [Test]
@@ -204,7 +204,7 @@ public sealed partial class ConduitMcpToolsTests
                 ConduitObjectId.FormatObjectId(instance.GetComponent<BoxCollider>()),
                 "{\"BoxCollider\":{\"m_IsTrigger\":true}}"
             );
-            Assert.That(reply, Does.Contain($"overrides on this instance of {assetPath}"));
+            Assert.That(reply, Does.Contain($"overrides on this instance of `{assetPath}`"));
 
             var added = instance.AddComponent<CapsuleCollider>();
             UnityEngine.Object.DestroyImmediate(instance.GetComponent<SphereCollider>());
@@ -236,7 +236,7 @@ public sealed partial class ConduitMcpToolsTests
         var exception = Assert.Throws<InvalidOperationException>(() => ConduitSearch.Search("ConduitMissingSearchTarget"));
 
         Assert.That(resolved, Is.EqualTo(material));
-        Assert.That(exception!.Message, Does.Contain("No matches for 'ConduitMissingSearchTarget'."));
+        Assert.That(exception!.Message, Does.Contain("No matches for `ConduitMissingSearchTarget`."));
     }
 
     [Test]
@@ -678,7 +678,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             result,
             Is.EqualTo(
-                "Unity search does not support OR operators. Run separate queries instead."
+                "Unity Search does not support `or`. Run separate queries instead."
             )
         );
     }
@@ -691,7 +691,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             result,
             Is.EqualTo(
-                "Unity search does not support OR operators. Run separate queries instead."
+                "Unity Search does not support `or`. Run separate queries instead."
             )
         );
     }
@@ -704,7 +704,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(
             exception!.Message,
             Does.StartWith(
-                "Unity search does not support OR operators. Run separate queries instead."
+                "Unity Search does not support `or`. Run separate queries instead."
             )
         );
     }
@@ -735,7 +735,7 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(exception!.Message, Does.Contain("Invalid search query"));
 
         var partial = ConduitSearchUtility.Search("conduitMissingFilter:1");
-        Assert.That(partial, Does.StartWith("No matches for 'conduitMissingFilter:1'."));
+        Assert.That(partial, Does.StartWith("No matches for `conduitMissingFilter:1`."));
         Assert.That(partial, Does.Contain("asset search:"));
     }
 

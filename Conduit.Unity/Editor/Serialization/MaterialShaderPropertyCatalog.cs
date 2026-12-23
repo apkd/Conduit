@@ -30,12 +30,12 @@ namespace Conduit
             ShaderPropertyType? alternateSupportedType = null)
         {
             if (!shaderPropertyTypes.TryGetValue(propertyName, out var propertyType))
-                throw new ToolInputException($"Material overwrite does not support {label} property '{propertyName}'.");
+                throw new ToolInputException($"Material overwrite does not support {label} property `{propertyName}`.");
 
             if (propertyType == supportedType || propertyType == alternateSupportedType)
                 return;
 
-            throw new ToolInputException($"Material overwrite does not support {label} property '{propertyName}'.");
+            throw new ToolInputException($"Material overwrite does not support {label} property `{propertyName}`.");
         }
     }
 }

@@ -252,7 +252,7 @@ namespace Conduit
             if (previous != null)
                 recent.Remove(previous);
             if (bytes > CacheBudget)
-                return $"Burst listing too large to browse. Full compiler output: {file}";
+                return $"The Burst listing is too large to browse. Full compiler output: {file}";
             recent.Add(this);
             long total = bytes;
             for (int i = recent.Count - 2; i >= 0; i--)
@@ -271,9 +271,9 @@ namespace Conduit
         {
             var end = FindSelectorEnd(selector);
             var listing = Find(selector)
-                ?? throw new ArgumentException($"Unknown Burst reference '{selector[..end]}'. Compile the target by name.");
+                ?? throw new ArgumentException($"Unknown Burst reference `{selector[..end]}`. Compile the target by name.");
             if (!string.IsNullOrWhiteSpace(query.Cpu) && !string.Equals(query.Cpu.Trim(), listing.output.Name, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"This result is for {listing.output.Name}. Compile a target by name to change CPU.");
+                throw new ArgumentException($"This result is for `{listing.output.Name}`. Compile the target by name to change `cpu`.");
             recent.Remove(listing);
             recent.Add(listing);
             return listing.Read(selector[end..], query);

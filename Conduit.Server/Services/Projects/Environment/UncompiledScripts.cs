@@ -21,7 +21,7 @@ static partial class UncompiledScripts
             _ => null,
         };
         return text != null && loadedUtc != default && FailedLookup.IsMatch(text) && FindNewest(projectPath, loadedUtc) is { } script
-            ? $"Unity did not compile the newest scripts yet, for example {script}. Call unity.refresh_asset_database, then try again."
+            ? $"Unity has not compiled the newest scripts yet, for example `{script}`. Call `refresh_asset_database`, then try again."
             : null;
     }
 

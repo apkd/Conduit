@@ -18,14 +18,14 @@ namespace Conduit
 
         /// <summary>Answers a request to resume a command that Unity doesn't know.</summary>
         public const string UnknownRequestDiagnostic =
-            "The original request is no longer available to resume. Its effects may already have occurred; the command was not re-executed.";
+            "The result of the original request is no longer available. Some of its changes may have happened. It was not run again.";
 
         /// <summary>Asks `status` to list edited assets, which needs a scan of every loaded object.</summary>
         public const string UnsavedAssetsArgument = "unsaved_assets";
 
         public static string FormatProtocolMismatch(int serverVersion, int unityVersion)
             => serverVersion < unityVersion
-                ? $"Conduit server protocol {serverVersion} is older than Unity Editor bridge protocol {unityVersion}."
-                : $"Unity Editor bridge protocol {unityVersion} is older than Conduit server protocol {serverVersion}.";
+                ? $"The MCP server (protocol {serverVersion}) is older than the MCP package in Unity (protocol {unityVersion})."
+                : $"The MCP package in Unity (protocol {unityVersion}) is older than the MCP server (protocol {serverVersion}).";
     }
 }

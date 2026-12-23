@@ -37,7 +37,7 @@ namespace Conduit
                     '-' when allowUnityFloats && index + 1 < json.Length && json[index + 1] == 'I' => ParseUnityFloat("-Infinity"),
                     '-' or >= '0' and <= '9' => new JsonNumberValue { Value = ParseNumber() },
                     _ => throw new ToolInputException(
-                        $"Unexpected JSON token '{json[index]}'."
+                        $"Unexpected JSON token `{json[index]}`."
                     ),
                 };
             }
@@ -210,7 +210,7 @@ namespace Conduit
             {
                 if (index + literal.Length > json.Length
                     || string.CompareOrdinal(json, index, literal, 0, literal.Length) != 0)
-                    throw new ToolInputException($"Expected '{literal}'.");
+                    throw new ToolInputException($"Expected `{literal}`.");
 
                 index += literal.Length;
                 return value;
@@ -253,7 +253,7 @@ namespace Conduit
             {
                 SkipWhitespace();
                 if (!TryConsume(character))
-                    throw new ToolInputException($"Expected '{character}'.");
+                    throw new ToolInputException($"Expected `{character}`.");
             }
 
             bool TryConsume(char character)

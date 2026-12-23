@@ -75,7 +75,7 @@ namespace Conduit
                     CultureInfo.InvariantCulture
                 ),
                 _ => throw new NotSupportedException(
-                    $"Serialized setting '{property.propertyPath}' has unsupported type {property.propertyType}."
+                    $"Serialized setting `{property.propertyPath}` has unsupported type {property.propertyType}."
                 ),
             };
         }

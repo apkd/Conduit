@@ -39,7 +39,7 @@ namespace Conduit
             {
                 if (rootView == null)
                 {
-                    diagnostic = $"Unity editor window '{Target}' was closed during capture.";
+                    diagnostic = $"Unity Editor window `{Target}` was closed during capture.";
                     return false;
                 }
 
@@ -53,7 +53,7 @@ namespace Conduit
                     {
                         if (view.View == null)
                         {
-                            diagnostic = $"Unity editor window '{Target}' changed during capture.";
+                            diagnostic = $"Unity Editor window `{Target}` changed during capture.";
                             return false;
                         }
 
@@ -102,7 +102,7 @@ namespace Conduit
                 }
                 catch (Exception exception)
                 {
-                    diagnostic = $"Unity failed to capture editor window '{Target}': {exception.Message}";
+                    diagnostic = $"Unity failed to capture editor window `{Target}`: {exception.Message}";
                     return false;
                 }
                 finally

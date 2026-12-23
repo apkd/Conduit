@@ -28,7 +28,7 @@ sealed class ProjectCommandQueues(TimeProvider clock)
             using var cutoff = deadline.Token.Register(request.Cancel);
             var result = await Enqueue(request.Token, cutoff.Dispose);
             return !ct.IsCancellationRequested && request.IsCancellationRequested && result.Outcome == ToolOutcome.Cancelled
-                ? ToolExecutionResult.Timeout(timeout, $"'{command.CommandType}' did not start within {timeout} in the project queue.")
+                ? ToolExecutionResult.Timeout(timeout, $"`{command.CommandType}` waited {ConduitText.FormatDuration(timeout)} for earlier calls and did not start.")
                 : result;
         }
 

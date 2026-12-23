@@ -117,7 +117,7 @@ public sealed class McpToolArgumentDiagnosticsTests
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(result.Content).HasSingleItem();
             await Assert.That(((TextContentBlock)result.Content[0]).Text).IsEqualTo(
-                $"An error occurred invoking '{tool}': Invalid arguments for '{tool}': {diagnostic}."
+                $"An error occurred invoking '{tool}': Invalid arguments for `{tool}`: {diagnostic.Replace('\'', '`')}."
             );
         }
     }

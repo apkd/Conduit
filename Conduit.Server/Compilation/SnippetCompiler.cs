@@ -72,7 +72,7 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             {
                 if (await LoadScriptAsync(cache, snippetRoot, named, ct) is not { } loadedScript)
                     return SnippetCompilation.FromFailure(
-                        CompileError($"Snippet '{snippet}' was not found in the current target session.")
+                        CompileError($"Snippet `{snippet}` does not exist in this session.")
                     );
                 if (loadedScript.ExecuteCodeCompilation is { } namedCompilation)
                 {

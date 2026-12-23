@@ -16,10 +16,9 @@ namespace Conduit
             if (TryGetSceneAssetPath(target, out var sceneAssetPath))
             {
                 throw new ToolInputException(
-                    $"Target scene '{sceneAssetPath}' cannot be safely and sensibly converted to JSON. " +
-                    "Use the `show` tool to display a compact representation of the scene. " +
-                    "(Note that the scene needs to be opened to show its contents.) " +
-                    "After that, you can use `to_json` and `from_json_overwrite` targeting specific scene objects."
+                    $"`{sceneAssetPath}` is a scene, which cannot be converted to JSON as a whole. " +
+                    "Open it and find the object with `show`. " +
+                    "Then pass the ID of the object to `to_json` or `from_json_overwrite`."
                 );
             }
 
@@ -34,7 +33,7 @@ namespace Conduit
             var target = ConduitSearchUtility.ResolveTarget(query).RequireTarget();
             if (ShouldRejectSceneObjectOverwrite(EditorApplication.isPlaying, target))
                 throw new ToolInputException(
-                    "`from_json_overwrite` cannot modify Editor scene objects during play mode."
+                    "`from_json_overwrite` cannot change scene objects in Play Mode. Call `editmode` first."
                 );
 
             var beforeJson = SceneObjectJson.ToJson(target);
@@ -49,10 +48,10 @@ namespace Conduit
                 return report;
 
             if (PrefabUtility.IsPartOfNonAssetPrefabInstance(gameObject))
-                report += $"\nRecorded as overrides on this instance of {PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(gameObject)}. "
+                report += $"\nRecorded as overrides on this instance of `{PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(gameObject)}`. "
                           + "Edit the prefab asset to change every instance.";
             if (PrefabStageUtility.GetPrefabStage(gameObject) is { } stage)
-                report += $"\nThe object is open in Prefab Mode. Use `{BridgeCommandTypes.SaveScenes}` to write its changes to {stage.assetPath}.";
+                report += $"\nThe object is open in Prefab Mode. Call `{BridgeCommandTypes.SaveScenes}` to write its changes to `{stage.assetPath}`.";
             return report;
         }
 

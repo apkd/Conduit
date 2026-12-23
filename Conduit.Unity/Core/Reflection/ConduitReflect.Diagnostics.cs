@@ -64,24 +64,24 @@ namespace Conduit
             var normalizedType = NormalizeQuery(type);
             var normalizedMember = NormalizeQuery(member);
             using var pooledBuilder = BridgeStringBuilderPool.Rent(out var builder);
-            builder.Append("reflect query mode='");
+            builder.Append("`reflect(mode: \"");
             builder.Append(NormalizeQuery(mode));
-            builder.Append('\'');
+            builder.Append('"');
             if (normalizedType.Length > 0)
             {
-                builder.Append(", type='");
+                builder.Append(", type: \"");
                 builder.Append(normalizedType);
-                builder.Append('\'');
+                builder.Append('"');
             }
 
             if (normalizedMember.Length > 0)
             {
-                builder.Append(", member='");
+                builder.Append(", member: \"");
                 builder.Append(normalizedMember);
-                builder.Append('\'');
+                builder.Append('"');
             }
 
-            return builder.ToString();
+            return builder.Append(")`").ToString();
         }
 
         static string FormatMode(ReflectMode mode)
@@ -105,7 +105,7 @@ namespace Conduit
                 };
 
         static string InvalidModeDiagnostic(string mode)
-            => $"Unsupported reflect mode '{mode}'. Valid modes: {ValidModes}.";
+            => $"Unsupported reflect mode `{mode}`. Valid modes: {ValidModes}.";
 
         static string NormalizeQuery(string? value)
             => value?.Trim() ?? string.Empty;

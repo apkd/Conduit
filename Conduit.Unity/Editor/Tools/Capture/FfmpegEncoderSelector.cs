@@ -24,7 +24,7 @@ namespace Conduit
 
             var detail = diagnostic.ToTrimmedString();
             throw new InvalidOperationException(
-                $"No working FFmpeg encoder was found for format '{format}' at {width}x{height}. {detail}"
+                $"No working FFmpeg encoder was found for format `{format}` at {width}x{height}. {detail}"
             );
         }
     }

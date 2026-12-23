@@ -226,7 +226,7 @@ namespace Conduit.Runtime
                 catch (Exception exception)
                 {
                     throw new InvalidOperationException(
-                        $"Could not overwrite runtime property '{property.Name}' on '{target.GetType().Name}'.",
+                        $"Could not overwrite runtime property `{property.Name}` on `{target.GetType().Name}`.",
                         exception is TargetInvocationException { InnerException: { } inner }
                             ? inner
                             : exception
@@ -250,7 +250,7 @@ namespace Conduit.Runtime
 
                 var property = edits[Math.Min(applied, edits.Count - 1)].Property;
                 throw new InvalidOperationException(
-                    $"Could not overwrite runtime property '{property.Name}' on '{target.GetType().Name}'.",
+                    $"Could not overwrite runtime property `{property.Name}` on `{target.GetType().Name}`.",
                     exception is TargetInvocationException { InnerException: { } inner }
                         ? inner
                         : exception

@@ -106,7 +106,7 @@ namespace Conduit
                 object GetRecord(object settings)
                     => recordField.GetValue(owner(settings))
                        ?? throw new InvalidOperationException(
-                           $"Scene template setting '{recordField.Name}' is unavailable."
+                           $"Scene template setting `{recordField.Name}` is unavailable."
                        );
                 registry.Add(
                     $"scene_template_settings.{key}",
@@ -146,7 +146,7 @@ namespace Conduit
                 IList GetList(object settings)
                     => (IList)(listField.GetValue(owner(settings))
                                ?? throw new InvalidOperationException(
-                                   $"Scene template setting '{listField.Name}' is unavailable."
+                                   $"Scene template setting `{listField.Name}` is unavailable."
                                ));
 
                 object GetItem(IList list, int index)
@@ -278,7 +278,7 @@ namespace Conduit
                 {
                     string key = ProjectSettingKey.Canonicalize(pair.Key);
                     if (!available.TryGetValue(key, out var field))
-                        throw new ToolInputException($"Unknown scene template field '{pair.Key}'.");
+                        throw new ToolInputException($"Unknown scene template field `{pair.Key}`.");
                     field.SetValue(record, ParseJsonValue(pair.Value, field.FieldType));
                 }
             }
@@ -305,18 +305,18 @@ namespace Conduit
 
                 var typeField = fields.FirstOrDefault(field => field.Name == "type")
                                 ?? throw new InvalidOperationException(
-                                    $"Scene template type '{itemType.Name}' has no supported constructor."
+                                    $"Scene template type `{itemType.Name}` has no supported constructor."
                                 );
                 var pair = value.Properties.FirstOrDefault(
                     candidate => ProjectSettingKey.Canonicalize(candidate.Key)
                                  == ProjectSettingKey.Canonicalize(typeField.Name)
                 );
                 if (pair.Key == null || ParseJsonValue(pair.Value, typeof(string)) is not string typeName)
-                    throw new ToolInputException("An appended dependency type requires a 'type' string field.");
+                    throw new ToolInputException("An appended dependency type requires a `type` string field.");
 
                 var constructor = itemType.GetConstructor(new[] { typeof(string), typeof(string) })
                                   ?? throw new InvalidOperationException(
-                                      $"Scene template type '{itemType.Name}' has no supported constructor."
+                                      $"Scene template type `{itemType.Name}` has no supported constructor."
                                   );
                 return constructor.Invoke(new object?[] { typeName, null });
             }

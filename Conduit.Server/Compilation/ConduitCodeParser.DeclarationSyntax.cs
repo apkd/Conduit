@@ -67,7 +67,7 @@ namespace Conduit
                     cursor++;
                 }
 
-                throw CreateParseException(currentLine, $"Unterminated '{openChar}' block in snippet.");
+                throw CreateParseException(currentLine, $"Unterminated `{openChar}` block in snippet.");
             }
 
             void AdvanceTo(int endIndex)

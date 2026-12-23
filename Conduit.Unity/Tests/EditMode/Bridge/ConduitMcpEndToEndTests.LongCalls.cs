@@ -42,7 +42,7 @@ public sealed partial class ConduitMcpEndToEndTests
         });
 
         Assert.That(reply.IsError, Is.True, reply.Text);
-        Assert.That(reply.Text, Does.Contain("Conduit stopped it").And.Not.Contain("ended"));
+        Assert.That(reply.Text, Does.Contain("MCP stopped the cancelled snippet").And.Not.Contain("ended"));
         Assert.That((await RunAsync(impatient, "return \"works\";")).Text, Does.Contain("works"));
     }
 

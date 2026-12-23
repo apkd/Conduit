@@ -57,7 +57,7 @@ namespace Conduit
         internal void MaterializeInEndpoint(string endpointDirectory)
         {
             if (Content is not { } bytes)
-                throw new InvalidOperationException($"Artifact '{name}' has no content to materialize.");
+                throw new InvalidOperationException($"Artifact `{name}` has no content to materialize.");
 
             Verify(bytes);
             var directory = Path.Combine(endpointDirectory, "artifacts");
@@ -75,13 +75,13 @@ namespace Conduit
         internal void ResolveInEndpoint(string endpointDirectory)
         {
             if (string.IsNullOrWhiteSpace(relative_path) || Path.IsPathRooted(relative_path))
-                throw new InvalidDataException($"Artifact '{name}' must use an endpoint-relative path.");
+                throw new InvalidDataException($"Artifact `{name}` must use an endpoint-relative path.");
             if (length < 0 || sha256.Length != 64)
-                throw new InvalidDataException($"Artifact '{name}' has invalid verification metadata.");
+                throw new InvalidDataException($"Artifact `{name}` has invalid verification metadata.");
 
             foreach (var character in sha256)
                 if (!Uri.IsHexDigit(character))
-                    throw new InvalidDataException($"Artifact '{name}' has an invalid SHA-256 value.");
+                    throw new InvalidDataException($"Artifact `{name}` has an invalid SHA-256 value.");
 
             var fileName = sha256.ToLowerInvariant() + GetSafeExtension(name);
             var normalizedRelativePath = relative_path.Replace('/', Path.DirectorySeparatorChar);
@@ -91,7 +91,7 @@ namespace Conduit
                     expectedRelativePath,
                     StringComparison.Ordinal
                 ))
-                throw new InvalidDataException($"Artifact '{name}' has an unexpected endpoint path.");
+                throw new InvalidDataException($"Artifact `{name}` has an unexpected endpoint path.");
 
             var artifactRoot = Path.GetFullPath(Path.Combine(endpointDirectory, "artifacts"));
             RejectLink(artifactRoot);
@@ -101,7 +101,7 @@ namespace Conduit
         internal void ResolveInProject(string projectDirectory)
         {
             if (string.IsNullOrWhiteSpace(relative_path) || Path.IsPathRooted(relative_path))
-                throw new InvalidDataException($"Artifact '{name}' must use a project-relative path.");
+                throw new InvalidDataException($"Artifact `{name}` must use a project-relative path.");
 
             var projectRoot = Path.GetFullPath(projectDirectory);
             var path = Path.GetFullPath(Path.Combine(projectRoot, relative_path));
@@ -109,7 +109,7 @@ namespace Conduit
             if (Path.IsPathRooted(normalized)
                 || normalized == ".."
                 || normalized.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                throw new InvalidDataException($"Artifact '{name}' escaped its Unity project.");
+                throw new InvalidDataException($"Artifact `{name}` escaped its Unity project.");
 
             ResolvedPath = path;
         }
@@ -125,7 +125,7 @@ namespace Conduit
                 bytes = File.ReadAllBytes(path);
             }
             else
-                throw new InvalidOperationException($"Artifact '{name}' has no resolved content.");
+                throw new InvalidOperationException($"Artifact `{name}` has no resolved content.");
 
             Verify(bytes);
             return bytes;
@@ -134,9 +134,9 @@ namespace Conduit
         internal void Verify(byte[] bytes)
         {
             if (bytes.LongLength != length)
-                throw new InvalidDataException($"Artifact '{name}' failed length verification.");
+                throw new InvalidDataException($"Artifact `{name}` failed length verification.");
             if (!string.Equals(ComputeSha256(bytes), sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Artifact '{name}' failed SHA-256 verification.");
+                throw new InvalidDataException($"Artifact `{name}` failed SHA-256 verification.");
         }
 
         static string GetSafeExtension(string artifactName)
@@ -184,19 +184,19 @@ namespace Conduit
         {
             RejectLink(path);
             if (new FileInfo(path).Length != expectedLength)
-                throw new InvalidDataException($"Shared artifact '{path}' has an unexpected length.");
+                throw new InvalidDataException($"Shared artifact `{path}` has an unexpected length.");
 
             using var stream = File.OpenRead(path);
             using var algorithm = SHA256.Create();
             var actualSha256 = FormatSha256(algorithm.ComputeHash(stream));
             if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Shared artifact '{path}' failed SHA-256 verification.");
+                throw new InvalidDataException($"Shared artifact `{path}` failed SHA-256 verification.");
         }
 
         static void RejectLink(string path)
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException($"Shared artifact path '{path}' cannot be a symbolic link.");
+                throw new InvalidDataException($"Shared artifact path `{path}` cannot be a symbolic link.");
         }
 
         internal static string ComputeSha256(byte[] bytes)

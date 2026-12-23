@@ -104,7 +104,7 @@ namespace Conduit
             if (!Path.IsPathRooted(value)
                 && ContainsParentTraversal(value.AsSpan()))
                 throw new InvalidOperationException(
-                    $"Relative profiler capture path '{value}' contains parent traversal."
+                    $"Relative profiler capture path `{value}` contains parent traversal."
                 );
 
             string absolutePath;

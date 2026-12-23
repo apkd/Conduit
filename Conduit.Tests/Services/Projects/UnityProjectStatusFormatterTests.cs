@@ -165,7 +165,7 @@ public sealed class UnityProjectStatusFormatterTests
         );
 
         await Assert.That(report).Contains("Bridge: blocked by compilation errors");
-        await Assert.That(report).Contains("Diagnostic: The Unity editor won't start because of compilation issues. Resolve the errors and use `restart`.");
+        await Assert.That(report).Contains("compile errors. Fix them, then call `restart`.");
         await Assert.That(report).DoesNotContain(diagnostic);
         if (hasErrors)
             await Assert.That(report).Contains(errors);

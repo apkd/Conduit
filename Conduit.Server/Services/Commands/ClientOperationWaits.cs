@@ -52,7 +52,7 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                         if (running = !work.IsCompleted)
                             op.PromisedReplies++;
                     if (running)
-                        return ToolExecutionResult.Success("", $"{op.Describe()}\nCall unity.{key.Tool} again with the same arguments to continue waiting.");
+                        return ToolExecutionResult.Success("", $"{op.Describe()}\nCall `{key.Tool}` again with the same arguments to continue waiting.");
                     result = await work;
                 }
                 if (retry?.Invoke(result) != true)

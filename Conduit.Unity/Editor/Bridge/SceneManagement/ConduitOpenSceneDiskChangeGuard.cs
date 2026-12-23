@@ -48,7 +48,7 @@ namespace Conduit
             var scenes = GetLoadedScenes().Where(scene => IsImported(scene.path)).ToArray();
             var stage = ConduitSceneCommandUtility.GetDirtyPrefabStage();
             if (GetUnsaved(scenes, stage != null && IsImported(stage.assetPath)) is { Length: > 0 } unsaved)
-                return BuildUnsavedDiagnostic($"Cannot run '{commandType}'", unsaved);
+                return BuildUnsavedDiagnostic($"Cannot run `{commandType}`", unsaved);
 
             ImportWhileUnloaded(scenes, import);
             return null;
@@ -115,7 +115,7 @@ namespace Conduit
 
         static string BuildUnsavedDiagnostic(string failure, string[] unsaved)
             => $"{failure}, because loading the files from disk would lose unsaved changes:\n- {string.Join("\n- ", unsaved)}\n"
-               + $"Use '{BridgeCommandTypes.DiscardScenes}' to load the files, or '{BridgeCommandTypes.SaveScenes}' to replace them.";
+               + $"Use `{BridgeCommandTypes.DiscardScenes}` to load the files, or `{BridgeCommandTypes.SaveScenes}` to replace them.";
 
         static IEnumerable<Scene> GetLoadedScenes()
         {

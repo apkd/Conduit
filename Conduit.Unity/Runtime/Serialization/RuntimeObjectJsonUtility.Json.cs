@@ -20,7 +20,7 @@ namespace Conduit.Runtime
                 var existing = current.Members.FirstOrDefault(candidate => candidate.Name == member.Name);
                 if (existing.Name == null)
                     throw new ToolInputException(
-                        $"Unknown field '{fieldPath}'. Nothing was changed. Available: {string.Join(", ", current.Members.Select(candidate => candidate.Name))}."
+                        $"Unknown field `{fieldPath}`. Nothing was changed. Available: {string.Join(", ", current.Members.Select(candidate => candidate.Name))}."
                     );
                 RequireSameShape(existing.Source, member.Source, fieldPath);
             }
@@ -44,7 +44,7 @@ namespace Conduit.Runtime
                         RequireSameShape(existing[Math.Min(index, existing.Count - 1)], elements[index], $"{path}[{index}]");
                     return;
                 case ('{' or '[', _) or (_, '{' or '['):
-                    throw new ToolInputException($"Field '{path}' has the wrong shape. Nothing was changed. Its current value is {current}");
+                    throw new ToolInputException($"Field `{path}` has the wrong shape. Nothing was changed. Its current value is {current}");
             }
         }
 
@@ -120,7 +120,7 @@ namespace Conduit.Runtime
         static bool ParseBoolean(RuntimeJsonMember member)
         {
             if (!bool.TryParse(member.Source, out var value))
-                throw new InvalidOperationException($"JSON property '{member.Name}' must be a boolean.");
+                throw new InvalidOperationException($"JSON property `{member.Name}` must be a boolean.");
             return value;
         }
 
@@ -132,7 +132,7 @@ namespace Conduit.Runtime
                     CultureInfo.InvariantCulture,
                     out var value
                 ))
-                throw new InvalidOperationException($"JSON property '{member.Name}' must be a 32-bit integer.");
+                throw new InvalidOperationException($"JSON property `{member.Name}` must be a 32-bit integer.");
             return value;
         }
 
@@ -150,7 +150,7 @@ namespace Conduit.Runtime
                 matches |= string.Equals(wrapperName, current.Name, StringComparison.OrdinalIgnoreCase);
             if (!matches)
                 throw new InvalidOperationException(
-                    $"JSON wrapper '{wrapperName}' does not match target type '{targetType.Name}'."
+                    $"JSON wrapper `{wrapperName}` does not match target type `{targetType.Name}`."
                 );
 
             return RuntimeJsonObject.Parse(json.Members[0].Source);

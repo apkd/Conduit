@@ -14,7 +14,7 @@ namespace Conduit
     {
         const int MaxInlineExternCompatibilityAnnotations = 4;
         const string ExternDetourCompatibilityNote =
-            "Note: all `extern` methods are incompatible with the `detour` MCP tool.";
+            "Note: `detour` cannot replace `extern` methods.";
 
         enum DetourCompatibilityDisplay : byte
         {

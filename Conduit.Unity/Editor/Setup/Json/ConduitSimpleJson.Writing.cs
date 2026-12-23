@@ -70,7 +70,7 @@ namespace Conduit
                     builder.Append("null");
                     return;
                 default:
-                    throw new InvalidOperationException($"Unsupported JSON value '{value.GetType().Name}'.");
+                    throw new InvalidOperationException($"Unsupported JSON value `{value.GetType().Name}`.");
             }
         }
 

@@ -173,7 +173,7 @@ namespace Conduit
                 // a retry may read the outcome, but only the original connection can authorize a pending discard.
                 if (isClientConnected(operation.ClientID))
                     _ = sendResult(clientId, requestId, BridgeCommandResult.Error(
-                        "This discard is pending on its original connection. Check 'status' before retrying."), commandType);
+                        "This discard still belongs to its original connection. Check `status` before you try again."), commandType);
                 else
                     _ = SendResultAsync(clientId, WithdrawQueuedDiscard(operation));
                 return true;
@@ -190,7 +190,7 @@ namespace Conduit
 
             void RejectConflictingCommand() => _ = sendResult(clientId, requestId, BridgeCommandResult.Error(
                 commandType == null
-                    ? "This command cannot be resumed. It was not re-executed."
+                    ? "This call cannot be continued. It was not run again."
                     : "Request ID is already assigned to a different tool."), commandType);
         }
 

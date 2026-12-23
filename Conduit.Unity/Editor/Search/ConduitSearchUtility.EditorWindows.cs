@@ -73,7 +73,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
-                throw new InvalidOperationException($"Could not open editor window type '{windowType.Name}': {exception.Message}");
+                throw new InvalidOperationException($"Could not open editor window type `{windowType.Name}`: {exception.Message}");
             }
         }
 

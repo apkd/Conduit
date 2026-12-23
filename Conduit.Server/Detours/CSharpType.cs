@@ -44,7 +44,7 @@ sealed record CSharpType(
             IsReadOnly = IsReadOnly || isReadOnly,
             Modifiers = modifiers.Add(modifier),
             UnsupportedReason = UnsupportedReason ?? (required && !supported
-                ? $"required custom modifier '{modifier}' cannot be represented exactly in C#"
+                ? $"required custom modifier `{modifier}` cannot be represented exactly in C#"
                 : null),
         };
     }

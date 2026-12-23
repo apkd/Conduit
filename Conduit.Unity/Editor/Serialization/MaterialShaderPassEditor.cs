@@ -18,7 +18,7 @@ namespace Conduit
             if (values.TryGetValue("disabledShaderPasses", out var rootValue))
             {
                 if (rootValue != SerializedJsonDiff.EmptyArrayValue)
-                    throw new ToolInputException("Material overwrite expected 'disabledShaderPasses' to be an array of strings.");
+                    throw new ToolInputException("Material overwrite expected `disabledShaderPasses` to be an array of strings.");
 
                 consumedPaths.Add("disabledShaderPasses");
                 return Array.Empty<string>();
@@ -36,11 +36,11 @@ namespace Conduit
                     continue;
 
                 if (childPath.Length != 0)
-                    throw new ToolInputException($"Material overwrite does not support path '{pair.Key}'.");
+                    throw new ToolInputException($"Material overwrite does not support path `{pair.Key}`.");
 
                 var passName = SerializedJsonValueDecoder.DecodeString(pair.Key, pair.Value);
                 if (!disabledPassesByIndex.TryAdd(index, passName))
-                    throw new ToolInputException($"Material overwrite received duplicate array index for '{pair.Key}'.");
+                    throw new ToolInputException($"Material overwrite received duplicate array index for `{pair.Key}`.");
 
                 consumedPaths.Add(pair.Key);
             }
@@ -61,10 +61,10 @@ namespace Conduit
                 var requestedPassName = disabledPassesByIndex[indexes[arrayIndex]];
                 var normalizedPassName = NormalizeMaterialShaderPassName(requestedPassName);
                 if (!canonicalPassNames.TryGetValue(normalizedPassName, out var passName))
-                    throw new ToolInputException($"Material overwrite does not support shader pass '{requestedPassName}'.");
+                    throw new ToolInputException($"Material overwrite does not support shader pass `{requestedPassName}`.");
 
                 if (!seenNames.Add(normalizedPassName))
-                    throw new ToolInputException($"Material overwrite received duplicate disabled shader pass '{requestedPassName}'.");
+                    throw new ToolInputException($"Material overwrite received duplicate disabled shader pass `{requestedPassName}`.");
 
                 desiredPasses[arrayIndex] = passName;
             }

@@ -54,13 +54,13 @@ sealed class BridgeClientConnection : IAsyncDisposable
     internal BridgeProjectHandshake Handshake => handshake;
 
     string DescribeRequest(string requestId, string commandType, string phase)
-        => $"{phase} for request '{requestId}' ({commandType}) on pid {handshake.EffectiveProcessId}, session {handshake.SessionInstanceId}";
+        => $"{phase} for request `{requestId}` ({commandType}) on pid {handshake.EffectiveProcessId}, session {handshake.SessionInstanceId}";
 
     internal PendingRequest RegisterRequest(string requestId, string commandType, Action<string>? onCompilationErrors = null)
     {
         var pending = new PendingRequest(handshake, commandType, onCompilationErrors);
         if (!pendingRequests.TryAdd(requestId, pending))
-            throw new InvalidOperationException($"Bridge request '{requestId}' is already pending.");
+            throw new InvalidOperationException($"Bridge request `{requestId}` is already pending.");
 
         if (!IsConnected)
         {
@@ -107,7 +107,7 @@ sealed class BridgeClientConnection : IAsyncDisposable
         BridgeClientResult SendFailure() => BridgeClientResult.Failure(
             handshake,
             BridgeRuntimeFailureKind.SendFailed,
-            $"The Unity connection closed while sending '{command.CommandType}'.",
+            $"The Unity connection closed while sending `{command.CommandType}`.",
             commandSent: false
         );
     }
@@ -135,7 +135,7 @@ sealed class BridgeClientConnection : IAsyncDisposable
             if (cancelBeforeSend.IsCancellationRequested)
                 return false;
             if (!IsConnected)
-                throw new IOException("The Unity bridge connection is closed.");
+                throw new IOException("The Unity connection is closed.");
 
             await transport.WritePayloadAsync(BridgeProtocol.Serialize(message), ct);
             Volatile.Write(ref lastSent, clock.GetTimestamp());
@@ -173,8 +173,8 @@ sealed class BridgeClientConnection : IAsyncDisposable
                         ? BridgeRuntimeFailureKind.StartAckTimedOut
                         : BridgeRuntimeFailureKind.StartAckDisconnected,
                     IsConnected
-                        ? $"Unity did not acknowledge starting '{pending.CommandType}' before the command deadline."
-                        : $"The Unity connection closed before '{pending.CommandType}' acknowledged starting.",
+                        ? $"Unity did not start `{pending.CommandType}` in time."
+                        : $"The Unity connection closed before `{pending.CommandType}` started.",
                     pending.CommandSent
                 )
             );
@@ -199,8 +199,8 @@ sealed class BridgeClientConnection : IAsyncDisposable
                     ? BridgeRuntimeFailureKind.ResultTimedOut
                     : BridgeRuntimeFailureKind.ResultDisconnected,
                 IsConnected
-                    ? $"Unity did not report completion for '{pending.CommandType}' within {timeout}."
-                    : $"The Unity connection closed before '{pending.CommandType}' reported completion.",
+                    ? $"Unity did not finish `{pending.CommandType}` within {ConduitText.FormatDuration(timeout)}."
+                    : $"The Unity connection closed before `{pending.CommandType}` finished.",
                 pending.CommandSent
             );
         }
@@ -350,7 +350,7 @@ sealed class BridgeClientConnection : IAsyncDisposable
         internal void MarkSent() => Volatile.Write(ref commandSent, 1);
 
         internal void StopWaiting() => Complete(BridgeClientResult.Success(handshake,
-            ToolExecutionResult.Cancelled("The request was cancelled while Unity work kept running.")));
+            ToolExecutionResult.Cancelled("The request was cancelled, but Unity continues to work on it.")));
 
         internal void MarkStarted()
         {
@@ -384,8 +384,8 @@ sealed class BridgeClientConnection : IAsyncDisposable
                     ? BridgeRuntimeFailureKind.ResultDisconnected
                     : BridgeRuntimeFailureKind.StartAckDisconnected,
                 wasStarted
-                    ? $"The Unity connection closed before '{CommandType}' reported completion."
-                    : $"The Unity connection closed before '{CommandType}' acknowledged starting.",
+                    ? $"The Unity connection closed before `{CommandType}` finished."
+                    : $"The Unity connection closed before `{CommandType}` started.",
                 CommandSent
             );
             started.TrySetResult(new(null, failure));

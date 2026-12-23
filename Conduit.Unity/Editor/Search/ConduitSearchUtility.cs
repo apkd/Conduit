@@ -128,8 +128,8 @@ namespace Conduit
         {
             var normalizedQuery = query?.Trim() ?? string.Empty;
             return ShouldWarnAboutUnsupportedOrSyntax(normalizedQuery)
-                ? "Unity search does not support OR operators. Run separate queries instead."
-                : $"No matches for '{normalizedQuery}'.";
+                ? "Unity Search does not support `or`. Run separate queries instead."
+                : $"No matches for `{normalizedQuery}`.";
         }
 
         static bool ShouldWarnAboutUnsupportedOrSyntax(string query)
@@ -172,7 +172,7 @@ namespace Conduit
             {
                 builder.AppendLine();
                 builder.AppendLine("Multiple objects match your query.");
-                builder.Append($"Rerun with {objectIdExample} to select a specific match.");
+                builder.Append($"Rerun with `{objectIdExample}` to select a specific match.");
             }
 
             return builder.ToTrimmedString();
@@ -414,11 +414,11 @@ namespace Conduit
             {
                 builder.Append('\n').Append(error.provider?.id).Append(" search: ").Append(error.reason);
                 if (error.index >= 0 && error.index < query.Length)
-                    builder.Append(" At '").Append(query, error.index, query.Length - error.index).Append("'.");
+                    builder.Append(" At `").Append(query, error.index, query.Length - error.index).Append("`.");
             }
 
             return context.providers.All(provider => errors.Any(error => error.provider == provider))
-                ? throw new ToolInputException($"Invalid search query '{query}'.{builder}")
+                ? throw new ToolInputException($"Invalid search query `{query}`.{builder}")
                 : builder.ToString();
         }
 

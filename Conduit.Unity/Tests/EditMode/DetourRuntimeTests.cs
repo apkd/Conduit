@@ -173,7 +173,7 @@ public sealed partial class DetourRuntimeTests
             Assert.That(activeDiagnostic, Does.Contain("Active detour: yes"));
 
             var updated = Execute("apply");
-            Assert.That(updated, Does.StartWith("Updated detour "));
+            Assert.That(updated, Does.Contain(" instead of "));
             Assert.That(Target(1), Is.EqualTo(201));
 
             using var receiverDetour = new MethodDetour(
@@ -199,7 +199,7 @@ public sealed partial class DetourRuntimeTests
         Assert.That(DetourRuntime.ActiveCount, Is.Zero);
         Assert.That(
             Execute("restore"),
-            Does.StartWith("No detour is applied")
+            Does.EndWith("has no detour.")
         );
     }
 

@@ -236,13 +236,13 @@ public sealed partial class SnippetCompiler
                 var artifact = execution.Artifacts[index];
                 if (!string.Equals(artifact.Name, reference.Id + ".dll", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(
-                        $"Unity returned assembly artifact '{artifact.Name}' for reference '{reference.Id}'."
+                        $"Unity returned assembly artifact `{artifact.Name}` for reference `{reference.Id}`."
                     );
 
                 var bytes = artifact.ReadVerified();
                 if (reference.Length > 0 && bytes.LongLength != reference.Length)
                     throw new InvalidDataException(
-                        $"Assembly '{reference.AssemblyName}' changed length during transfer."
+                        $"Assembly `{reference.AssemblyName}` changed length during transfer."
                     );
 
                 var path = Path.Combine(directory, artifact.Sha256 + ".dll");

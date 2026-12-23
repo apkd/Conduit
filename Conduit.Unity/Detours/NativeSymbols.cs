@@ -15,7 +15,7 @@ namespace Conduit
                 ? ResolveWindows(name)
                 : dlsym(IntPtr.Zero, name);
             if (pointer == IntPtr.Zero)
-                throw new EntryPointNotFoundException($"Unity Mono export '{name}' was not found.");
+                throw new EntryPointNotFoundException($"Unity Mono export `{name}` was not found.");
             return (T)Marshal.GetDelegateForFunctionPointer(pointer, typeof(T));
         }
 

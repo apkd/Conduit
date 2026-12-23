@@ -95,11 +95,11 @@ public sealed class ToolResponseFormatterTests
             new()
             {
                 Outcome = ToolOutcome.NotConnected,
-                Diagnostic = "Unity editor is offline for this project.",
+                Diagnostic = "Unity Editor is offline for this project.",
             }
         );
 
-        await Assert.That(text).IsEqualTo("Unity editor is offline for this project.");
+        await Assert.That(text).IsEqualTo("Unity Editor is offline for this project.");
     }
 
     [Test]

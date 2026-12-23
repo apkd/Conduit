@@ -186,13 +186,13 @@ namespace Conduit
 
             if (!EditorApplication.isPlaying)
                 throw new ToolInputException(
-                    "Fixed-step capture needs Play Mode. Omit adjustDeltaTime or pass false to record in Edit Mode."
+                    "Fixed-step capture needs Play Mode. Omit `adjustDeltaTime` or pass `false` to record in Edit Mode."
                 );
 
             if (Math.Abs(Time.captureDeltaTime) > float.Epsilon)
                 throw new ToolInputException(
-                    $"Time.captureDeltaTime is already set to {Time.captureDeltaTime.ToString(CultureInfo.InvariantCulture)}, "
-                    + "so something else is stepping time. Reset it to 0, or pass adjustDeltaTime=false to record in real time."
+                    $"`Time.captureDeltaTime` is already set to {Time.captureDeltaTime.ToString(CultureInfo.InvariantCulture)}, "
+                    + "so something else is stepping time. Reset it to 0, or pass `adjustDeltaTime=false` to record in real time."
                 );
         }
 

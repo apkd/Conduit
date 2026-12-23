@@ -22,7 +22,7 @@ namespace Conduit
             if (values.TryGetValue(collectionPath, out var rootValue))
             {
                 if (rootValue != SerializedJsonDiff.EmptyArrayValue)
-                    throw new ToolInputException($"Material overwrite expected '{collectionPath}' to be an array.");
+                    throw new ToolInputException($"Material overwrite expected `{collectionPath}` to be an array.");
 
                 consumedPaths.Add(collectionPath);
             }
@@ -44,7 +44,7 @@ namespace Conduit
                         break;
                     case "second":
                         if (pair.Value != SerializedJsonDiff.EmptyObjectValue)
-                            throw new ToolInputException($"Material overwrite expected '{pair.Key}' to be a color object.");
+                            throw new ToolInputException($"Material overwrite expected `{pair.Key}` to be a color object.");
                         break;
                     case "second.r":
                         entry.R = SerializedJsonValueDecoder.DecodeFloat(pair.Key, pair.Value);
@@ -59,7 +59,7 @@ namespace Conduit
                         entry.A = SerializedJsonValueDecoder.DecodeFloat(pair.Key, pair.Value);
                         break;
                     default:
-                        throw new ToolInputException($"Material overwrite does not support path '{pair.Key}'.");
+                        throw new ToolInputException($"Material overwrite does not support path `{pair.Key}`.");
                 }
 
                 entries[index] = entry;
@@ -77,13 +77,13 @@ namespace Conduit
             {
                 var entry = entries[index];
                 if (entry.Name is not { Length: > 0 } propertyName)
-                    throw new ToolInputException($"Material overwrite requires a 'first' key in '{collectionPath}[{index}]'.");
+                    throw new ToolInputException($"Material overwrite requires a `first` key in `{collectionPath}[{index}]`.");
 
                 if (!entry.HasAnyChannel)
-                    throw new ToolInputException($"Material overwrite requires at least one color channel in '{collectionPath}[{index}].second'.");
+                    throw new ToolInputException($"Material overwrite requires at least one color channel in `{collectionPath}[{index}].second`.");
 
                 if (!seenNames.Add(propertyName))
-                    throw new ToolInputException($"Material overwrite received duplicate key '{propertyName}' in '{collectionPath}'.");
+                    throw new ToolInputException($"Material overwrite received duplicate key `{propertyName}` in `{collectionPath}`.");
 
                 MaterialShaderPropertyCatalog.ValidatePropertyType(
                     shaderPropertyTypes,

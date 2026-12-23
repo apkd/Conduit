@@ -24,7 +24,7 @@ public sealed partial class UnityProjectOperations(
         "types, classes, structs, enums, interfaces, delegates, members, fields, properties, methods, constructors";
 
     internal static readonly string ReflectMissingModeDiagnostic =
-        $"`reflect` requires a mode. Valid modes: {ReflectValidModes}.";
+        $"`reflect` requires `mode`. Valid modes: {ReflectValidModes}.";
 
     readonly ILogger<UnityProjectOperations> logger = loggerFactory.CreateLogger<UnityProjectOperations>();
 

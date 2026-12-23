@@ -16,7 +16,7 @@ namespace Conduit
 
             if (!AssetDatabase.IsNativeAsset(target))
                 throw new ToolInputException(
-                    $"Target '{AssetDatabase.GetAssetPath(target)}' is not a native editable asset and cannot be overwritten safely."
+                    $"Target `{AssetDatabase.GetAssetPath(target)}` is not a native editable asset and cannot be overwritten safely."
                 );
         }
 
@@ -35,7 +35,7 @@ namespace Conduit
                     DecodeInt(path, encodedValue);
                     return;
                 default:
-                    throw new ToolInputException($"Material overwrite does not support direct property '{path}'.");
+                    throw new ToolInputException($"Material overwrite does not support direct property `{path}`.");
             }
         }
 
@@ -75,7 +75,7 @@ namespace Conduit
         internal static string DecodeString(string path, string encodedValue)
         {
             if (!encodedValue.StartsWith(SerializedJsonDiff.StringValuePrefix, StringComparison.Ordinal))
-                throw new ToolInputException($"Material overwrite expected a string at '{path}'.");
+                throw new ToolInputException($"Material overwrite expected a string at `{path}`.");
 
             return encodedValue[SerializedJsonDiff.StringValuePrefix.Length..];
         }
@@ -83,13 +83,13 @@ namespace Conduit
         internal static bool DecodeBool(string path, string encodedValue)
         {
             if (!encodedValue.StartsWith(SerializedJsonDiff.PrimitiveValuePrefix, StringComparison.Ordinal))
-                throw new ToolInputException($"Material overwrite expected a boolean at '{path}'.");
+                throw new ToolInputException($"Material overwrite expected a boolean at `{path}`.");
 
             return encodedValue[SerializedJsonDiff.PrimitiveValuePrefix.Length..] switch
             {
                 "true"  => true,
                 "false" => false,
-                _       => throw new ToolInputException($"Material overwrite expected a boolean at '{path}'."),
+                _       => throw new ToolInputException($"Material overwrite expected a boolean at `{path}`."),
             };
         }
 
@@ -101,7 +101,7 @@ namespace Conduit
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
                     out var value))
-                throw new ToolInputException($"Material overwrite expected an integer at '{path}'.");
+                throw new ToolInputException($"Material overwrite expected an integer at `{path}`.");
 
             return value;
         }
@@ -114,7 +114,7 @@ namespace Conduit
                     NumberStyles.Float,
                     CultureInfo.InvariantCulture,
                     out var value))
-                throw new ToolInputException($"Material overwrite expected a number at '{path}'.");
+                throw new ToolInputException($"Material overwrite expected a number at `{path}`.");
 
             return value;
         }

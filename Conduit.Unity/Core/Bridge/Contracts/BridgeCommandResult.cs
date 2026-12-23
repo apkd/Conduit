@@ -51,14 +51,14 @@ namespace Conduit
             => new()
             {
                 outcome = ToolOutcome.Exception,
-                diagnostic = $"The tool `{commandName}` is editor-only.",
+                diagnostic = $"`{commandName}` only works in the Unity Editor.",
             };
 
         public static BridgeCommandResult UnsupportedEditorTool(string commandName)
             => new()
             {
                 outcome = ToolOutcome.Exception,
-                diagnostic = $"Unity Editor bridge protocol {BridgeContract.Version} does not support the `{commandName}` tool.",
+                diagnostic = $"The MCP package in Unity (protocol {BridgeContract.Version}) does not support `{commandName}`.",
             };
 
         public static BridgeCommandResult FromException(Exception exception)

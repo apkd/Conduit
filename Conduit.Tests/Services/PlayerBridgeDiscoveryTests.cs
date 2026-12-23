@@ -99,7 +99,7 @@ public sealed class PlayerBridgeDiscoveryTests
             var resolution = discovery.Resolve(new(3910489));
 
             await Assert.That(resolution.Endpoint).IsNull();
-            await Assert.That(resolution.Diagnostic).Contains("2 live player sessions");
+            await Assert.That(resolution.Diagnostic).Contains("2 running players");
         }
         finally
         {

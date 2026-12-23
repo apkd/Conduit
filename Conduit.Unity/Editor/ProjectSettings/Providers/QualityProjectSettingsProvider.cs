@@ -121,7 +121,7 @@ namespace Conduit
                 index = catalog.Levels.FindIndex(level => level == canonical);
                 if (index < 0)
                     throw new ToolInputException(
-                        $"Unknown quality level '{value}'. Expected one of: {string.Join(", ", catalog.Levels)}."
+                        $"Unknown quality level `{value}`. Expected one of: {string.Join(", ", catalog.Levels)}."
                     );
                 return index.ToString(CultureInfo.InvariantCulture);
             }

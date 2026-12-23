@@ -35,7 +35,7 @@ public sealed partial class SnippetCompiler
             if (TryParseScriptFileName(source, out var fileName))
             {
                 if (await LoadScriptAsync(cache, snippetRoot, fileName, ct) is not { } script)
-                    return SourceArtifactResult.Failed(CompileError($"Detour source '{source}' was not found."));
+                    return SourceArtifactResult.Failed(CompileError($"Detour source `{source}` was not found."));
                 if (script.DetourArtifact is { } cachedArtifact)
                     return SourceArtifactResult.Succeeded(cachedArtifact);
 

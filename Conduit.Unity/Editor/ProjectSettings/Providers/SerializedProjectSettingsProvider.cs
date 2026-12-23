@@ -151,7 +151,7 @@ namespace Conduit
         internal static string ReadFile(string path, string propertyPath)
         {
             var target = LoadSettingsAsset(path)
-                         ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
+                         ?? throw new InvalidOperationException($"Unity could not load `{path}`.");
 
             using var serializedObject = new SerializedObject(target);
             return ReadValue(serializedObject, propertyPath);
@@ -160,14 +160,14 @@ namespace Conduit
         internal static string? WriteFile(string path, string propertyPath, string value)
         {
             var target = LoadSettingsAsset(path)
-                         ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
+                         ?? throw new InvalidOperationException($"Unity could not load `{path}`.");
             return Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, value, remove: false);
         }
 
         static void RemoveFile(string path, string propertyPath)
         {
             var target = LoadSettingsAsset(path)
-                         ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
+                         ?? throw new InvalidOperationException($"Unity could not load `{path}`.");
             Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, null, remove: true);
         }
 
@@ -220,7 +220,7 @@ namespace Conduit
         static SerializedProperty Find(SerializedObject serializedObject, string path)
             => serializedObject.FindProperty(path)
                ?? throw new InvalidOperationException(
-                   $"Serialized setting '{path}' is unavailable in this Unity version."
+                   $"Serialized setting `{path}` is unavailable in this Unity version."
                );
 
         static string ReadValue(SerializedObject serializedObject, string path)
@@ -234,7 +234,7 @@ namespace Conduit
                 return "<append>";
 
             throw new InvalidOperationException(
-                $"Serialized setting '{path}' is unavailable in this Unity version."
+                $"Serialized setting `{path}` is unavailable in this Unity version."
             );
         }
 
@@ -254,7 +254,7 @@ namespace Conduit
             if (!array.isArray || index != array.arraySize)
                 throw new InvalidOperationException(
                     $"Append at index {index} is invalid; "
-                    + $"the next index for '{array.propertyPath}' is {array.arraySize}."
+                    + $"the next index for `{array.propertyPath}` is {array.arraySize}."
                 );
 
             // unity duplicates the previous slot when inserting; reset it so an append never inherits hidden fields.

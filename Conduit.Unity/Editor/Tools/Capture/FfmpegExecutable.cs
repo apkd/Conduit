@@ -34,7 +34,7 @@ namespace Conduit
                     return configured;
 
                 throw new ToolInputException(
-                    $"CONDUIT_FFMPEG_PATH points to a missing file: {configured}"
+                    $"`CONDUIT_FFMPEG_PATH` points to a missing file: `{configured}`"
                 );
             }
 
@@ -73,7 +73,7 @@ namespace Conduit
                     return candidate;
 
             throw new ToolInputException(
-                "FFmpeg was not found. Install it on PATH or set CONDUIT_FFMPEG_PATH to its executable."
+                "FFmpeg was not found. Install it on `PATH`, or set `CONDUIT_FFMPEG_PATH` to its executable."
             );
         }
     }

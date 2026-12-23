@@ -129,13 +129,13 @@ public sealed partial class UnityBridgeClient
                 ? BridgeClientResult.Failure(
                     handshake,
                     BridgeRuntimeFailureKind.ResultTimedOut,
-                    $"Unity did not report completion for '{commandType}' within {timeout}.",
+                    $"Unity did not finish `{commandType}` within {ConduitText.FormatDuration(timeout)}.",
                     commandSent
                 )
                 : BridgeClientResult.Failure(
                     handshake,
                     BridgeRuntimeFailureKind.SendTimedOut,
-                    $"Timed out while trying to send '{commandType}' to Unity.",
+                    $"Could not send `{commandType}` to Unity in time.",
                     commandSent
                 );
         }
