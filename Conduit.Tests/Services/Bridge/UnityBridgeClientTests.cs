@@ -106,6 +106,7 @@ public sealed partial class UnityBridgeClientTests
         public Action<JsonObject>? RefreshHello { get; set; }
         public string EditorLogPath { get; set; } = "";
         public int EditorProcessId { get; set; }
+        public System.Reflection.Assembly[] LoadedAssemblies { get; set; } = [typeof(object).Assembly];
         public bool WithholdFirstResult { get; set; }
         public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
 
@@ -284,16 +285,16 @@ public sealed partial class UnityBridgeClientTests
                         commandResult["result"]!["return_value"] = JsonSerializer.Serialize(
                             new BridgeAssemblyReferenceManifest
                             {
-                                References =
-                                [
-                                    new()
+                                References = Array.ConvertAll(
+                                    LoadedAssemblies,
+                                    static assembly => new BridgeAssemblyReference
                                     {
-                                        Id = typeof(object).Module.ModuleVersionId.ToString("N"),
-                                        AssemblyName = typeof(object).Assembly.FullName ?? "System.Private.CoreLib",
-                                        Path = typeof(object).Assembly.Location,
-                                        Length = new FileInfo(typeof(object).Assembly.Location).Length,
-                                    },
-                                ],
+                                        Id = assembly.ManifestModule.ModuleVersionId.ToString("N"),
+                                        AssemblyName = assembly.FullName!,
+                                        Path = assembly.Location,
+                                        Length = new FileInfo(assembly.Location).Length,
+                                    }
+                                ),
                             },
                             ConduitJsonContext.Default.BridgeAssemblyReferenceManifest
                         );

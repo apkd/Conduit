@@ -32,6 +32,7 @@ namespace Conduit
 
         static TypeIndex? cachedIndex;
         static List<Type>? pendingLoadedTypes;
+        static readonly HashSet<Type> dynamicTypes = new();
         static Dictionary<string, Type?>? exactTypeLookup;
         static WideMemberIndex? wideFieldIndex;
         static WideMemberIndex? widePropertyIndex;
@@ -45,6 +46,8 @@ namespace Conduit
 
         static void AddLoadedAssembly(Assembly assembly)
         {
+            if (assembly.IsDynamic)
+                return;
             lock (IndexLock)
                 if (cachedIndex == null)
                     return;

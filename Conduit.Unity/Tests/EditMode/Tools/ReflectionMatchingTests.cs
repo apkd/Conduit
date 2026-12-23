@@ -193,6 +193,18 @@ public sealed class ReflectionMatchingTests
         Assert.That(ConduitReflect.Types("<PrivateImplementationDetails>"), Is.Empty);
     }
 
+    [Test]
+    public void TypesOfDynamicAssembliesAreFoundOnceTheyExist()
+    {
+        string name = "ConduitDynamic_" + Guid.NewGuid().ToString("N");
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run).DefineDynamicModule(name);
+        Assert.That(ConduitReflect.Types(name), Is.Empty);
+        var first = module.DefineType(name + "_First", TypeAttributes.Public).CreateType();
+        Assert.That(ConduitReflect.Types(name), Is.EqualTo(new[] { first }));
+        var second = module.DefineType(name + "_Second", TypeAttributes.Public).CreateType();
+        Assert.That(ConduitReflect.Types(name), Is.EquivalentTo(new[] { first, second }));
+    }
+
     [TestCase("rSt.Escaped.@event")]
     [TestCase("aped.@eve")]
     [TestCase("Escaped+event")]

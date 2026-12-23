@@ -22,7 +22,7 @@ namespace Conduit
             var existing = GetActive(key);
             NativePatch.Plan(targetCode, replacementCode.Start, existing?.Patch.Original); // validates without changing the target
             var result = $"Method: {canonicalName}\n"
-                   + "Detourable: yes\n"
+                   + $"Detourable: {(existing is { IsCallerOwned: true } ? "no; project code owns the active detour, so restore it first" : "yes")}\n"
                    + $"Generated replacement signature: {declaration}\n"
                    + $"Active detour: {(existing == null ? "no" : "yes (" + existing.DisplayName + ")")}";
             return result + GetInliningWarning(target);
@@ -44,7 +44,7 @@ namespace Conduit
             lock (gate)
             {
                 active.TryGetValue(key, out var existing);
-                if (existing is { Snapshot: null })
+                if (existing is { IsCallerOwned: true })
                     throw new InvalidOperationException($"{canonicalName} has a caller-owned detour; restore it before applying another.");
 
                 var snapshot = new DetourSnapshot
@@ -123,14 +123,15 @@ namespace Conduit
             if ((implementation & MethodImplAttributes.NoInlining) != 0)
                 return string.Empty;
 
-            // entry-point patches cannot replace copies of the body already embedded in callers.
+            // Mono inlines the original IL, so even callers compiled after the patch bypass the entry point.
             // the IL size is only a warning heuristic; Mono's actual inlining decisions are not available here.
             bool aggressive = (implementation & MethodImplAttributes.AggressiveInlining) != 0;
             bool triviallyInlineable = target.GetMethodBody()?.GetILAsByteArray() is { Length: <= 16 };
             if (!aggressive && !triviallyInlineable)
                 return string.Empty;
 
-            return "\nWarning: this method may be inlined; already-compiled direct calls can bypass the detour.";
+            return "\nWarning: Mono may inline this method into direct callers, including code compiled after the detour. "
+                   + "Calls through reflection, delegates or virtual dispatch still reach it. If callers ignore the detour, detour them instead.";
         }
 
         static string Restore(

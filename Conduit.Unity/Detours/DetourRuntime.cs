@@ -193,6 +193,7 @@ namespace Conduit
             internal string CanonicalName { get; }
             internal string DisplayName { get; }
             internal DetourSnapshot? Snapshot { get; }
+            internal bool IsCallerOwned => Snapshot == null;
         }
     }
 }

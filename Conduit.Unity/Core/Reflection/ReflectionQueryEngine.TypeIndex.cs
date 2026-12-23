@@ -18,18 +18,27 @@ namespace Conduit
         {
             lock (IndexLock)
             {
-                if (cachedIndex != null)
-                {
-                    // generated snippets are folded into the sorted index only when reflection needs them.
-                    ApplyPendingLoadedTypes();
-                    warning = cachedLoadWarning;
-                    return cachedIndex;
-                }
-
-                cachedIndex = BuildIndex(out cachedLoadWarning);
+                cachedIndex ??= BuildIndex(out cachedLoadWarning);
+                AddDynamicTypes();
+                // generated snippets are folded into the sorted index only when reflection needs them.
+                ApplyPendingLoadedTypes();
                 warning = cachedLoadWarning;
                 return cachedIndex;
             }
+        }
+
+        // a dynamic assembly is empty when it is loaded, and gets its types one by one
+        static void AddDynamicTypes()
+        {
+            var types = new List<Type>();
+            using var pooledWarnings = BridgeStringBuilderPool.Rent(out var unfinished);
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                if (assembly.IsDynamic)
+                    AppendAssemblyTypes(types, assembly, unfinished);
+
+            types.RemoveAll(static type => !dynamicTypes.Add(type));
+            if (types.Count > 0)
+                (pendingLoadedTypes ??= new()).AddRange(types);
         }
 
         internal static IReadOnlyList<Type> LoadIndexForHelpers()
@@ -51,7 +60,7 @@ namespace Conduit
                 var addedAssembly = false;
                 foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
                 {
-                    if (!assemblies.Add(assembly))
+                    if (assembly.IsDynamic || !assemblies.Add(assembly))
                         continue;
 
                     addedAssembly = true;

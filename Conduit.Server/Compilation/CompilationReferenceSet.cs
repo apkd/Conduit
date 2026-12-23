@@ -8,34 +8,43 @@ namespace Conduit;
 sealed class CompilationReferenceSet
 {
     static readonly ParallelOptions loadOptions = new() { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+    readonly HashSet<string> manifestIds;
     readonly Dictionary<ReferenceIdentity, PortableExecutableReference> reusableReferences;
     readonly Lazy<DetourSessionCache> detours;
 
     CompilationReferenceSet(
         string sessionInstanceId,
+        HashSet<string> manifestIds,
         MetadataReference[] references,
         string[] paths,
-        Dictionary<ReferenceIdentity, PortableExecutableReference> reusableReferences)
+        Dictionary<ReferenceIdentity, PortableExecutableReference> reusableReferences,
+        SnippetCompiler.ScriptCache scripts)
     {
         SessionInstanceId = sessionInstanceId;
         References = references;
         Paths = paths;
+        Scripts = scripts;
+        this.manifestIds = manifestIds;
         this.reusableReferences = reusableReferences;
         detours = new(() => new(sessionInstanceId, references, paths));
     }
 
     internal string SessionInstanceId { get; }
     internal ConcurrentDictionary<string, string[]> NamespaceCandidates { get; } = new(StringComparer.Ordinal);
-    internal SnippetCompiler.ScriptCache Scripts { get; } = new();
+    internal SnippetCompiler.ScriptCache Scripts { get; }
     internal MetadataReference[] References { get; }
     internal string[] Paths { get; }
     internal DetourSessionCache GetDetourCache() => detours.Value;
+
+    internal bool Describes(string sessionInstanceId, IEnumerable<BridgeAssemblyReference> manifest) =>
+        SessionInstanceId == sessionInstanceId && manifest.All(item => manifestIds.Contains(item.Id));
 
     internal static CompilationReferenceSet Create(
         string sessionInstanceId,
         IReadOnlyCollection<BridgeAssemblyReference> manifest,
         IReadOnlyDictionary<string, string> resolvedPaths,
-        IEnumerable<CompilationReferenceSet?> existing)
+        IEnumerable<CompilationReferenceSet?> existing,
+        SnippetCompiler.ScriptCache? scripts = null)
     {
         // this temporary lookup is discarded after construction. There is no process-wide
         // strong cache accumulating every historical module version.
@@ -80,7 +89,14 @@ sealed class CompilationReferenceSet
             paths.Add(path);
         }
 
-        return new(sessionInstanceId, references.ToArray(), paths.ToArray(), reusable);
+        return new(
+            sessionInstanceId,
+            [.. manifest.Select(static item => item.Id)],
+            references.ToArray(),
+            paths.ToArray(),
+            reusable,
+            scripts ?? new()
+        );
 
         void Load(int index)
         {

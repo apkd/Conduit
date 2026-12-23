@@ -105,7 +105,11 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             {
                 // the caches only save time. an Editor script is read back from its file, a player script is not.
                 if (cache.BySource.Count >= MaximumCachedSnippets)
+                {
                     cache.BySource.Clear();
+                    foreach (var cachedScript in cache.ScriptsByName.Values)
+                        cachedScript.ExecuteCodeCompilation = null;
+                }
                 if (snippetRoot is not null && cache.ScriptsByName.Count >= MaximumCachedSnippets)
                     cache.ScriptsByName.Clear();
                 cache.ScriptsByName[sourceFileName] = script;
@@ -128,17 +132,14 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             }
 
             var inferredNamespaces = new List<string>();
-            var compile = SnippetCompilationEngine.Compile(
-                typeName,
-                sourceFileName,
-                parsed,
-                sessionCache.References,
-                GetDefaultUsingDirectives(target),
-                inferredNamespaces,
-                sessionCache.NamespaceCandidates,
-                ct,
-                timing
-            );
+            var compile = Compile(sessionCache);
+            // Unity loads some assemblies only when code first uses them
+            if (compile.Diagnostics.Any(static value => value.Id is "CS0103" or "CS0234" or "CS0246")
+                && await FindNewReferencesAsync(target, sessionCache, ct) is { } extended)
+            {
+                inferredNamespaces.Clear();
+                compile = Compile(extended);
+            }
 
             if (compile.AssemblyBytes is null)
             {
@@ -186,6 +187,19 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
                 cache.BySource[source] = compiled;
             script.ExecuteCodeCompilation = compiled;
             return SnippetCompilation.Success(compiled);
+
+            SnippetCompilationEngine.Output Compile(CompilationReferenceSet set) =>
+                SnippetCompilationEngine.Compile(
+                    typeName,
+                    sourceFileName,
+                    parsed,
+                    set.References,
+                    GetDefaultUsingDirectives(target),
+                    inferredNamespaces,
+                    set.NamespaceCandidates,
+                    ct,
+                    timing
+                );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

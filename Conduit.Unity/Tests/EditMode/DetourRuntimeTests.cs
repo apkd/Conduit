@@ -47,7 +47,7 @@ public sealed partial class DetourRuntimeTests
 
         Assert.That(
             DetourRuntime.GetInliningWarning(typeof(DetourRuntimeTests).GetMethod(nameof(Increment), flags)!),
-            Does.Contain("already-compiled direct calls can bypass the detour")
+            Does.Contain("including code compiled after the detour")
         );
         Assert.That(
             DetourRuntime.GetInliningWarning(typeof(DetourRuntimeTests).GetMethod(nameof(Target), flags)!),
@@ -155,6 +155,7 @@ public sealed partial class DetourRuntimeTests
 
             using (var caller = new MethodDetour(target, Method(nameof(Replacement))))
             {
+                Assert.That(Execute("test"), Does.Contain("Detourable: no"));
                 Assert.Throws<InvalidOperationException>(() => Execute("apply"));
                 Assert.That(Target(1), Is.EqualTo(Replacement(1)));
                 Execute("restore");

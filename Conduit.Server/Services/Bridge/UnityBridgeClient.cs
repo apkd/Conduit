@@ -198,5 +198,5 @@ public sealed partial class UnityBridgeClient : IAsyncDisposable
         return cacheEntry.TryGetActive(out _, out handshake);
     }
 
-    internal bool IsPlayerLive(PlayerSelector player) => playerDiscovery.Resolve(player).Endpoint is not null;
+    internal bool IsKnownPlayer(PlayerSelector player) => playerDiscovery.IsKnown(player);
 }

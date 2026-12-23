@@ -23,6 +23,12 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
 
         var sessionCache = references.ReferenceSet!.GetDetourCache();
         var resolution = sessionCache.GetMethodCatalog().Resolve(selector);
+        if (resolution.Target is null
+            && await snippetCompiler.FindNewReferencesAsync(target, references.ReferenceSet, ct) is { } extended)
+        {
+            sessionCache = extended.GetDetourCache();
+            resolution = sessionCache.GetMethodCatalog().Resolve(selector);
+        }
         if (resolution.Target is not { } method)
             return PreparedDetour.Failed(
                 new()

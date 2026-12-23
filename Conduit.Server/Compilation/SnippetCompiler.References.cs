@@ -11,9 +11,9 @@ public sealed partial class SnippetCompiler
         ct.ThrowIfCancellationRequested();
         if (!referenceFlights.TryGetValue(target, out var flight))
         {
-            // every player run adds a process ID, so forget the players that are gone.
+            // every player run adds a process ID, so forget the players that are gone. a paused one still needs its script names.
             foreach (var key in referenceFlights.Keys)
-                if (PlayerSelector.TryParse(key, out var player) && !bridgeClient.IsPlayerLive(player))
+                if (PlayerSelector.TryParse(key, out var player) && !bridgeClient.IsKnownPlayer(player))
                     referenceFlights.TryRemove(key, out _);
             flight = referenceFlights.GetOrAdd(target, static _ => new());
         }
@@ -25,13 +25,28 @@ public sealed partial class SnippetCompiler
                 && live?.SessionInstanceId == cached.SessionInstanceId)
                 return new(cached, Volatile.Read(ref live.preserve_snippets), null);
 
-            task = flight.Task is { IsCompleted: false } active
-                ? active
-                : flight.Task = GetReferencesCoreAsync(target, flight);
+            task = FetchManifest(target, flight);
         }
 
         return await task.WaitAsync(ct);
     }
+
+    /// <summary>Returns an extended reference set if Unity has loaded assemblies that <paramref name="known"/> lacks.</summary>
+    internal async Task<CompilationReferenceSet?> FindNewReferencesAsync(string target, CompilationReferenceSet known, CancellationToken ct)
+    {
+        var flight = referenceFlights.GetOrAdd(target, static _ => new());
+        Task<CompilationReferencePaths> task;
+        lock (flight)
+            task = FetchManifest(target, flight);
+
+        var current = (await task.WaitAsync(ct)).ReferenceSet;
+        return current != known && current?.SessionInstanceId == known.SessionInstanceId ? current : null;
+    }
+
+    Task<CompilationReferencePaths> FetchManifest(string target, ReferenceFlight flight) =>
+        flight.Task is { IsCompleted: false } active
+            ? active
+            : flight.Task = GetReferencesCoreAsync(target, flight);
 
     // callers share this flight, so one caller's cancellation must not abort it
     async Task<CompilationReferencePaths> GetReferencesCoreAsync(string target, ReferenceFlight flight)
@@ -90,7 +105,8 @@ public sealed partial class SnippetCompiler
                     CompileError("Unity returned no usable compilation references.")
                 );
 
-            if (flight.References is { } cached && cached.SessionInstanceId == handshake.SessionInstanceId)
+            var cached = flight.References;
+            if (cached?.Describes(handshake.SessionInstanceId, manifestReferences) == true)
                 return new(cached, manifest.PreserveSnippets, null);
 
             var resolvedPaths = new Dictionary<string, string>(
@@ -104,7 +120,10 @@ public sealed partial class SnippetCompiler
                 if (path is null
                     && downloadedReferences.TryGetValue(reference.Id, out var downloadedPath)
                     && HasExpectedLength(downloadedPath, reference.Length))
+                {
                     path = downloadedPath;
+                    MarkUsed(path);
+                }
 
                 if (path is null)
                     missing.Add(reference);
@@ -135,7 +154,9 @@ public sealed partial class SnippetCompiler
                     handshake.SessionInstanceId,
                     manifestReferences,
                     resolvedPaths,
-                    referenceFlights.Values.Select(static value => value.References)
+                    referenceFlights.Values.Select(static value => value.References),
+                    // script names must stay unique within a session
+                    cached?.SessionInstanceId == handshake.SessionInstanceId ? cached.Scripts : null
                 );
                 if (references.References.Length == 0)
                     return CompilationReferencePaths.Failed(
@@ -226,7 +247,7 @@ public sealed partial class SnippetCompiler
 
                 var path = Path.Combine(directory, artifact.Sha256 + ".dll");
                 if (FileMatches(path, bytes))
-                    File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+                    MarkUsed(path);
                 else
                     File.WriteAllBytes(path, bytes);
 
@@ -295,6 +316,9 @@ public sealed partial class SnippetCompiler
             );
         }
     }
+
+    // files that were not used for a while get deleted
+    static void MarkUsed(string path) => File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
 
     internal static string? TryResolveAccessiblePath(BridgeAssemblyReference reference)
     {

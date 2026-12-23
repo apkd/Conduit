@@ -18,22 +18,32 @@ sealed partial class MethodCatalog
 
     MethodResolution ResolveUncached(string selector)
     {
-        if (!TryGetMethodNameRange(selector, out var methodNameStart, out var methodNameLength))
+        var signatureStart = selector.IndexOf('(');
+        var name = signatureStart < 0 ? selector.AsSpan() : selector.AsSpan(0, signatureStart).TrimEnd();
+        var signature = signatureStart < 0 ? default : selector.AsSpan(signatureStart);
+        var separator = name.LastIndexOfAny('.', ':');
+        if (separator < 0 || separator + 1 == name.Length)
             return MethodResolution.Failed($"No loaded managed method matches '{selector}'.");
         var lookup = methodBuckets.GetAlternateLookup<ReadOnlySpan<char>>();
-        var methodName = selector.AsSpan(methodNameStart, methodNameLength);
+        var methodName = name[(separator + 1)..];
         if (!lookup.TryGetValue(methodName, out var bucket)
             && (methodName[0] != '@' || !lookup.TryGetValue(methodName[1..], out bucket)))
             return MethodResolution.Failed($"No loaded managed method matches '{selector}'.");
 
         List<MethodTarget>? matches = null;
+        List<string>? overloads = null;
         List<MethodTarget>? supported = null;
         var end = bucket.Offset + bucket.Count;
         for (var index = bucket.Offset; index < end; index++)
         {
             var method = indexedMethods[index];
-            if (!method.Matches(selector))
+            if (!method.MatchesName(name))
                 continue;
+            if (!method.MatchesSignature(signature))
+            {
+                (overloads ??= []).Add(method.CanonicalSelector);
+                continue;
+            }
 
             (matches ??= []).Add(method);
             if (method.UnsupportedReason is null)
@@ -41,7 +51,9 @@ sealed partial class MethodCatalog
         }
 
         if (matches is not { Count: > 0 })
-            return MethodResolution.Failed($"No loaded managed method matches '{selector}'.");
+            return MethodResolution.Failed(overloads is null
+                ? $"No loaded managed method matches '{selector}'."
+                : $"No overload matches '{selector}'. Use one of:\n" + string.Join("\n", overloads));
 
         if (supported is { Count: 1 })
             return MethodResolution.Succeeded(supported[0]);
@@ -57,33 +69,6 @@ sealed partial class MethodCatalog
         return MethodResolution.Ambiguous(
             "Method selector is ambiguous. Use one of:\n" + string.Join("\n", supported.Select(static method => method.CanonicalSelector))
         );
-
-        static bool TryGetMethodNameRange(
-            string selector,
-            out int start,
-            out int length)
-        {
-            var parameterStart = selector.IndexOf('(');
-            var end = parameterStart < 0 ? selector.Length : parameterStart;
-            if (end == 0)
-            {
-                start = 0;
-                length = 0;
-                return false;
-            }
-
-            var separator = selector.AsSpan(0, end).LastIndexOfAny('.', ':');
-            if (separator < 0 || separator + 1 == end)
-            {
-                start = 0;
-                length = 0;
-                return false;
-            }
-
-            start = separator + 1;
-            length = end - start;
-            return true;
-        }
     }
 }
 

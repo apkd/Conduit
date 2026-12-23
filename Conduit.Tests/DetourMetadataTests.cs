@@ -103,6 +103,22 @@ public sealed class DetourMetadataTests
             StringComparison.Ordinal
         );
         await Assert.That(catalog.Resolve(clrStyle).Target).IsSameReferenceAs(canonicalTarget);
+        foreach (var selector in new[]
+                 {
+                     "DetourSignatureFixture.Overload(int)",
+                     $"{type.FullName!.Replace('+', '.')}.Overload( int )",
+                     $"{type.FullName}::Overload(System.Int32)",
+                     canonical.Split(" -> ")[0],
+                 })
+            await Assert.That(catalog.Resolve(selector).Target).IsSameReferenceAs(canonicalTarget);
+
+        foreach (var signature in new[] { "(bool)", "(int) -> string" })
+        {
+            var mismatch = catalog.Resolve("DetourSignatureFixture.Overload" + signature);
+            await Assert.That(mismatch.Target).IsNull();
+            await Assert.That(mismatch.Diagnostic).Contains("(int) -> int");
+            await Assert.That(mismatch.Diagnostic).Contains("(string) -> string");
+        }
     }
 
     [Test]

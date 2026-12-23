@@ -80,6 +80,27 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
+    public async Task AssembliesLoadedLaterExtendTheReferencesOfTheSameSession(CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var projectPath = $"/tmp/conduit-reference-growth-{Guid.NewGuid():N}";
+        await using var bridge = await FakeFifoBridge.StartAsync(projectPath, int.MaxValue);
+        var compiler = new SnippetCompiler(new(NullLogger<UnityBridgeClient>.Instance));
+
+        var first = (await compiler.GetReferencePathsAsync(projectPath, ct)).ReferenceSet!;
+        await Assert.That(await compiler.FindNewReferencesAsync(projectPath, first, ct)).IsNull();
+
+        bridge.LoadedAssemblies = [.. bridge.LoadedAssemblies, typeof(JsonNode).Assembly];
+        var extended = await compiler.FindNewReferencesAsync(projectPath, first, ct);
+
+        await Assert.That(extended!.Paths).Contains(typeof(JsonNode).Assembly.Location);
+        await Assert.That(ReferenceEquals(extended.Scripts, first.Scripts)).IsTrue();
+        await Assert.That(ReferenceEquals((await compiler.GetReferencePathsAsync(projectPath, ct)).ReferenceSet, extended)).IsTrue();
+    }
+
+    [Test]
     public async Task CachedCompilationReferencesRefreshMutableMetadata(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
