@@ -9,7 +9,7 @@ public sealed partial class UnityBridgeClient
     static readonly TimeSpan initialConnectWindow = TimeSpan.FromSeconds(15);
     static readonly TimeSpan connectRetryDelay = TimeSpan.FromMilliseconds(250);
     static readonly TimeSpan commandCancellationSendTimeout = TimeSpan.FromSeconds(2);
-    readonly ConcurrentDictionary<string, CachedConnectionEntry> connectionCache = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, CachedConnectionEntry> connectionCache = new(ProjectPathComparer.Instance);
     readonly UnityPlayerDiscovery playerDiscovery;
     readonly ILogger<UnityBridgeClient> logger;
 

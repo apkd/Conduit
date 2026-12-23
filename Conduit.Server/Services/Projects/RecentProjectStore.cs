@@ -48,7 +48,7 @@ public sealed class RecentProjectStore(ConduitOptions options, TimeProvider time
     RecentProjectRecord[] Prune(IEnumerable<RecentProjectRecord> records)
     {
         var cutoff = timeProvider.GetUtcNow() - options.RecentProjectRetention;
-        var latestByPath = new Dictionary<string, RecentProjectRecord>(StringComparer.OrdinalIgnoreCase);
+        var latestByPath = new Dictionary<string, RecentProjectRecord>(ProjectPathComparer.Instance);
 
         foreach (var record in records)
         {

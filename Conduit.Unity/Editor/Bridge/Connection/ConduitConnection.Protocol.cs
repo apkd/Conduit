@@ -25,7 +25,7 @@ namespace Conduit
 
             var expectedProjectPath = ConduitProjectIdentity.GetProjectPath();
             var requestedProjectPath = ConduitProjectIdentity.NormalizeProjectPath(message.project.project_path);
-            if (!string.Equals(requestedProjectPath, expectedProjectPath, StringComparison.OrdinalIgnoreCase))
+            if (!ConduitProjectIdentity.IsSamePath(requestedProjectPath, expectedProjectPath))
             {
                 ConduitDiagnostics.Warn($"Rejected MCP client for '{requestedProjectPath}' because this editor hosts '{expectedProjectPath}'.");
                 return false;

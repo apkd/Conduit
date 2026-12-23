@@ -100,8 +100,9 @@ static partial class UnityEditorProcessProbe
         if (AuxiliaryUnityProcessArgumentRegex().IsMatch(process.CommandLine ?? ""))
             return false;
 
-        var path = UnityProjectMetadata.TryExtractProjectPathFromCommandLine(process.CommandLine, EditorProjectPathArgumentRegex());
-        return string.Equals(path, normalizedProjectPath, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        var path = UnityProjectMetadata.TryExtractProjectPathFromCommandLine(
+            process.CommandLine, EditorProjectPathArgumentRegex(), () => ProcessInspection.TryGetWorkingDirectory(process.ProcessId));
+        return path != null && ProjectPathComparer.Instance.Equals(path, normalizedProjectPath);
     }
 
     internal static UnityProjectProcessInfo[] QueryUnityProcesses()

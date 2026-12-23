@@ -11,7 +11,7 @@ sealed class DetourSessionCache(
     readonly object catalogGate = new();
     readonly object referencesGate = new();
     readonly Dictionary<string, MetadataReference[]> targetedReferences =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(ProjectPathComparer.Instance);
     MethodCatalog? methodCatalog;
     MetadataReference[]? fullyPublicizedReferences;
 

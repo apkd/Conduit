@@ -4,7 +4,7 @@ static class HelpTool
 {
     internal static string ForTarget(string? projectPath)
     {
-        var target = BridgeTarget.Normalize(projectPath);
+        var target = string.IsNullOrWhiteSpace(projectPath) ? "" : BridgeTarget.Normalize(projectPath);
         var unityVersion = target.Length == 0 || PlayerSelector.TryParse(target, out _) ? null : UnityProjectMetadata.TryReadEditorVersion(
             Path.Combine(ProjectPathNormalizer.ToPlatformPath(target), "ProjectSettings", "ProjectVersion.txt"));
         var usesEntityIds = UsesEntityIds(unityVersion);

@@ -66,6 +66,19 @@ public sealed partial class UnityProjectEnvironmentProbeTests
     }
 
     [Test]
+    public async Task RelativeProjectPathMatchesTheEditorThatAlreadyMovedThere()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var workingDirectory = Environment.CurrentDirectory;
+        var process = new UnityProjectProcessInfo(
+            Environment.ProcessId, "/opt/Unity/Editor/Unity", $"Unity -projectPath ./{Path.GetFileName(workingDirectory)}");
+
+        await Assert.That(UnityEditorProcessProbe.MatchesProject(process, ProjectPathNormalizer.Normalize(workingDirectory))).IsTrue();
+    }
+
+    [Test]
     public async Task ResolveUnityEditorPathUsesConduitOverrideBeforeUnityOverride()
     {
         var conduitOverride = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "Unity-conduit-env"));

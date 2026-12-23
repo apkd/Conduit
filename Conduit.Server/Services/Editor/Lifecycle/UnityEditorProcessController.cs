@@ -10,8 +10,8 @@ public sealed partial class UnityEditorProcessController(
     UnityProjectRegistry projectRegistry,
     TimeProvider clock)
 {
-    readonly ConcurrentDictionary<string, EditorLogProgress> restarts = new(StringComparer.OrdinalIgnoreCase);
-    readonly ConcurrentDictionary<string, EditorLogProgress> observedLocks = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, EditorLogProgress> restarts = new(ProjectPathComparer.Instance);
+    readonly ConcurrentDictionary<string, EditorLogProgress> observedLocks = new(ProjectPathComparer.Instance);
     internal const string RestartedProcessExitedDiagnostic = "The restarted Unity process has shut down or crashed.";
 
     internal async Task<ToolExecutionResult> RestartAsync(

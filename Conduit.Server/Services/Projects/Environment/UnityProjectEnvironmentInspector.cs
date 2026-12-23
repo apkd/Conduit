@@ -7,7 +7,7 @@ public sealed class UnityProjectEnvironmentInspector
 {
     readonly UnityCompilationDiagnosticsReader compilationDiagnosticsReader = new();
     readonly ConcurrentDictionary<string, EditorLogPathObservation> editorLogPaths
-        = new(StringComparer.OrdinalIgnoreCase);
+        = new(ProjectPathComparer.Instance);
 
     internal UnityProjectEnvironmentSnapshot Inspect(string projectPath) =>
         UnityProjectEnvironmentProbe.Inspect(projectPath);

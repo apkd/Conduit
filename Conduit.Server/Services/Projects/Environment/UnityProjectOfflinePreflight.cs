@@ -108,8 +108,14 @@ static class UnityProjectOfflinePreflight
             return MissingPackageDiagnostic;
 
         if (snapshot.MatchedProcess is null)
-            return OfflineDiagnostic;
+            return OfflineDiagnostic + DescribeRealPath(snapshot.ProjectPath);
 
         return UnresponsiveBridgeDiagnostic;
     }
+
+    // Unity can have opened the project through its real path, which is a different project for Conduit
+    static string? DescribeRealPath(string projectPath)
+        => ProjectPathNormalizer.TryResolveLinks(projectPath) is { } realPath && realPath != projectPath
+            ? $" The path contains a symbolic link. Its real path is {realPath}. Use that one if Unity opened the project there."
+            : null;
 }

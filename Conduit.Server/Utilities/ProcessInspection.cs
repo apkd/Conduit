@@ -45,6 +45,21 @@ static class ProcessInspection
     }
 
     /// <summary>
+    /// Reads the working directory of a process on Linux.
+    /// </summary>
+    internal static string? TryGetWorkingDirectory(int processId)
+    {
+        try
+        {
+            return OperatingSystem.IsLinux() ? File.ResolveLinkTarget($"/proc/{processId}/cwd", returnFinalTarget: false)?.FullName : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Reads the executable path for a process when the platform allows it.
     /// </summary>
     internal static string? TryGetProcessPath(Process? process)

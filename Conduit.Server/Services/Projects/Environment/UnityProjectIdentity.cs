@@ -9,7 +9,7 @@ readonly record struct UnityProjectIdentity(
 {
     const int IdentityCachePruneThreshold = 64;
     static readonly ConcurrentDictionary<string, CachedProjectIdentity> identityCache =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(ProjectPathComparer.Instance);
 
     public bool Matches(BridgeEndpointDescriptor player) =>
         string.IsNullOrWhiteSpace(player.CloudProjectId)

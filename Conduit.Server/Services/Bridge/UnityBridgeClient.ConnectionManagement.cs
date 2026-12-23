@@ -207,7 +207,7 @@ public sealed partial class UnityBridgeClient
 
             response.Project.ProjectPath = ProjectPathNormalizer.Normalize(response.Project.ProjectPath);
             if (endpoint is null
-                && !string.Equals(response.Project.ProjectPath, normalizedProjectPath, StringComparison.OrdinalIgnoreCase))
+                && !ProjectPathComparer.Instance.Equals(response.Project.ProjectPath, normalizedProjectPath))
             {
                 await DisposeConnectionAsync(transport);
                 return (null, BridgeClientResult.Failure(

@@ -3,7 +3,7 @@ namespace Conduit;
 sealed class ProjectCommandQueues(TimeProvider clock)
 {
     readonly Lock gate = new();
-    readonly Dictionary<string, Target> active = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Target> active = new(ProjectPathComparer.Instance);
 
     internal Task<ToolExecutionResult> EnqueueAsync(string path, ProjectSession? editor, BridgeCommand command,
         CancellationToken ct, Func<ProjectCommandQueue> createQueue, TimeSpan? dispatchTimeout = null,

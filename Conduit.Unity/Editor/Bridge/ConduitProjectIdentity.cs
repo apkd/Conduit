@@ -22,6 +22,17 @@ namespace Conduit
         internal static string GetPipeName(string projectPath)
             => BridgeEndpointNaming.GetPipeName(NormalizeProjectPath(projectPath));
 
+        /// <summary>Tells project paths apart by case only where the file system does, like the server.</summary>
+        internal static bool IsSamePath(string left, string right)
+        {
+#if UNITY_EDITOR_LINUX
+            // WSL mounts Windows drives here
+            if (left.Length < 7 || !left.StartsWith("/mnt/", StringComparison.Ordinal) || !char.IsLetter(left[5]) || left[6] != '/')
+                return string.Equals(left, right, StringComparison.Ordinal);
+#endif
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static string NormalizeProjectPath(string path)
         {
             var normalized = path.Trim().Replace('\\', '/');

@@ -14,7 +14,7 @@ public sealed class ClientOperationWaitsTests
         var queues = new ProjectCommandQueues(clock);
         var started = new TaskCompletionSource<QueuedProjectCommand>(TaskCreationOptions.RunContinuationsAsynchronously);
         var terminal = new TaskCompletionSource<ToolExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var key = new OperationKey("project", BridgeCommandTypes.RefreshAssetDatabase);
+        var key = new OperationKey("/project", BridgeCommandTypes.RefreshAssetDatabase);
         int created = 0, imports = 0;
         using var cancel = new CancellationTokenSource();
 

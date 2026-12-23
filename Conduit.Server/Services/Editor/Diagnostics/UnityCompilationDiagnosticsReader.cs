@@ -8,7 +8,7 @@ sealed class UnityCompilationDiagnosticsReader
     const int CompilationDiagnosticsCachePruneThreshold = 64;
 
     readonly ConcurrentDictionary<string, CompilationDiagnosticsCacheEntry> compilationDiagnosticsCache =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(ProjectPathComparer.Instance);
 
     internal CompilationDiagnosticSummary ReadCompilationDiagnosticsSince(string? logPath, long startOffset) =>
         ReadCompilationDiagnostics(logPath, startOffset);

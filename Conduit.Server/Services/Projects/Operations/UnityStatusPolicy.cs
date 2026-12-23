@@ -47,7 +47,7 @@ static class UnityStatusPolicy
     static bool IsTerminalOfflineDiagnostic(string diagnostic) =>
         diagnostic == UnityProjectOfflinePreflight.InvalidProjectDiagnostic
         || diagnostic == UnityProjectOfflinePreflight.MissingPackageDiagnostic
-        || diagnostic == UnityProjectOfflinePreflight.OfflineDiagnostic
+        || diagnostic.StartsWith(UnityProjectOfflinePreflight.OfflineDiagnostic, StringComparison.Ordinal)
         || diagnostic == BridgeIdleCloseMarker.Diagnostic
         || diagnostic == UnityProjectEnvironmentProbe.SafeModeDiagnostic
         || diagnostic == UnityProjectEnvironmentProbe.RefreshAssetDatabaseSafeModeDiagnostic;

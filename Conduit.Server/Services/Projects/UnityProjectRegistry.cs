@@ -12,7 +12,7 @@ public sealed class UnityProjectRegistry
     readonly ConduitOptions options;
     readonly TimeProvider timeProvider;
     readonly ILogger<UnityProjectRegistry> logger;
-    readonly ConcurrentDictionary<string, ProjectSession> projects = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, ProjectSession> projects = new(ProjectPathComparer.Instance);
 
     public UnityProjectRegistry(
         RecentProjectStore recentProjectStore,

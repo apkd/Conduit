@@ -4,19 +4,29 @@ public static class ProjectPathNormalizer
 {
     public static string Normalize(string? path)
     {
-        if (path is null)
+        var normalized = TrimQuotes(path);
+        if (normalized.IsEmpty)
             return string.Empty;
 
-        var normalized = TrimWhiteSpace(path.AsSpan());
-        normalized = Trim(normalized, '"');
-        normalized = Trim(normalized, '\'');
-
-        if (normalized.IsEmpty || IsWhiteSpace(normalized))
-            return string.Empty;
-
-        var normalizedPath = CreatePathString(path, normalized);
+        var normalizedPath = CreatePathString(path!, normalized);
         normalizedPath = NormalizePathString(normalizedPath);
-        return TrimEndingDirectorySeparators(normalizedPath);
+        return TrimEndingDirectorySeparators(ResolveDots(normalizedPath));
+
+        // the pipe name, the caches and Unity all compare these paths as text
+        static string ResolveDots(string value)
+        {
+            if (!value.StartsWith('/') || !value.Contains("//", StringComparison.Ordinal) && !value.Contains("/.", StringComparison.Ordinal))
+                return value;
+
+            var segments = new List<string>();
+            foreach (var segment in value.Split('/', StringSplitOptions.RemoveEmptyEntries))
+                if (segment != ".." && segment != ".")
+                    segments.Add(segment);
+                else if (segment == ".." && segments.Count > 0)
+                    segments.RemoveAt(segments.Count - 1);
+            var networkShare = OperatingSystem.IsWindows() && value.StartsWith("//", StringComparison.Ordinal);
+            return (networkShare ? "//" : "/") + string.Join('/', segments);
+        }
 
         static string NormalizePathString(string value)
         {
@@ -45,43 +55,6 @@ public static class ProjectPathNormalizer
             {
                 return separatorNormalized;
             }
-        }
-
-        static ReadOnlySpan<char> TrimWhiteSpace(ReadOnlySpan<char> value)
-        {
-            var start = 0;
-            var end = value.Length - 1;
-
-            while (start <= end && char.IsWhiteSpace(value[start]))
-                start++;
-
-            while (end >= start && char.IsWhiteSpace(value[end]))
-                end--;
-
-            return value[start..(end + 1)];
-        }
-
-        static ReadOnlySpan<char> Trim(ReadOnlySpan<char> value, char trimChar)
-        {
-            var start = 0;
-            var end = value.Length - 1;
-
-            while (start <= end && value[start] == trimChar)
-                start++;
-
-            while (end >= start && value[end] == trimChar)
-                end--;
-
-            return value[start..(end + 1)];
-        }
-
-        static bool IsWhiteSpace(ReadOnlySpan<char> value)
-        {
-            foreach (var character in value)
-                if (!char.IsWhiteSpace(character))
-                    return false;
-
-            return true;
         }
 
         static string CreatePathString(string original, ReadOnlySpan<char> value)
@@ -195,6 +168,33 @@ public static class ProjectPathNormalizer
 
         static bool IsDirectorySeparator(char value) =>
             value == Path.DirectorySeparatorChar || value == Path.AltDirectorySeparatorChar;
+    }
+
+    /// <summary>Accepts Unix, Windows drive and UNC paths on every platform. `C:game` and `\game` depend on the current directory.</summary>
+    internal static bool IsAbsolute(string? path)
+        => TrimQuotes(path) is ['/', ..] or ['\\', '\\', ..] or [>= 'A' and <= 'Z' or >= 'a' and <= 'z', ':', '/' or '\\', ..];
+
+    static ReadOnlySpan<char> TrimQuotes(string? path) => path.AsSpan().Trim().Trim('"').Trim('\'').Trim();
+
+    /// <summary>Follows the symbolic links in all parts of the path. Returns null if that is not possible.</summary>
+    internal static string? TryResolveLinks(string path)
+    {
+        try
+        {
+            return Normalize(Resolve(new(ToPlatformPath(path))));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        static string Resolve(DirectoryInfo directory)
+        {
+            if (directory.Parent is not { } parent)
+                return directory.FullName;
+            var resolved = new DirectoryInfo(Path.Combine(Resolve(parent), directory.Name));
+            return resolved.ResolveLinkTarget(returnFinalTarget: true) is { } target ? Resolve(new(target.FullName)) : resolved.FullName;
+        }
     }
 
     public static string ToPlatformPath(string? path)

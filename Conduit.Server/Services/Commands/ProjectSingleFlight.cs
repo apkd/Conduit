@@ -4,7 +4,7 @@ namespace Conduit;
 
 sealed class ProjectSingleFlight<TResult>
 {
-    readonly ConcurrentDictionary<string, Lazy<Task<TResult>>> inFlightOperations = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, Lazy<Task<TResult>>> inFlightOperations = new(ProjectPathComparer.Instance);
 
     public Task<TResult> RunAsync(
         string projectPath,
