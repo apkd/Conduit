@@ -129,11 +129,7 @@ namespace Conduit
         {
             // compilation on the MCP server may span a script reload. Resolve the exact module version, rather than
             // silently patching a same-named method whose signature or metadata token may have changed.
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            foreach (var module in assembly.GetModules())
-            {
-                if (module.ModuleVersionId != moduleVersionId)
-                    continue;
+            if (FindModule(moduleVersionId) is { } module)
                 try
                 {
                     return module.ResolveMethod(metadataToken) as MethodInfo
@@ -146,11 +142,21 @@ namespace Conduit
                         exception
                     );
                 }
-            }
 
             throw new InvalidOperationException(
                 $"Loaded target module '{moduleVersionId:N}' was not found; scripts may have recompiled."
             );
+        }
+
+        internal static bool IsLoaded(Guid moduleVersionId) => FindModule(moduleVersionId) != null;
+
+        static Module? FindModule(Guid moduleVersionId)
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var module in assembly.GetModules())
+                if (module.ModuleVersionId == moduleVersionId)
+                    return module;
+            return null;
         }
     }
 }

@@ -97,6 +97,32 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void BurstBrowse_ReferenceOutlivesItsListing()
+    {
+        if (Type.GetType("Unity.Collections.NativeStream, Unity.Collections") == null)
+            Assert.Ignore("The project has no Burst job to compile.");
+
+        var reference = Regex.Match(View("Unity.Collections.NativeStream.ConstructJob - (IJob)"), @"b:[0-9a-f]{12}").Value;
+        // newer listings push it out, like a script reload does
+        for (var i = 0; i < 16; i++)
+        {
+            using var sample = new BurstBrowseFixture();
+            sample.Publish("Example.Execute():\nret");
+        }
+
+        Assert.That(BurstListing.IsOpen(reference), Is.False);
+        Assert.That(View(reference + "/Execute"), Does.Contain("NativeStream.cs"));
+        Assert.That(ViewBurstAsmTool.ViewBurstAsm("b:000000000000").outcome, Is.Not.EqualTo(ToolOutcome.Success));
+
+        static string View(string target)
+        {
+            var result = ViewBurstAsmTool.ViewBurstAsm(target);
+            Assert.That(result.outcome, Is.EqualTo(ToolOutcome.Success), result.diagnostic);
+            return result.return_value!;
+        }
+    }
+
+    [Test]
     public void BurstBrowse_RawContinuationCompletesLongLinesBeforeAdvancing()
     {
         using var sample = new BurstBrowseFixture();

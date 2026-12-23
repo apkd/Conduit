@@ -258,6 +258,9 @@ namespace Conduit
                 ReleaseSnippetCancellation(operation.RequestID);
 
             result.diagnostic = BridgeExceptionFormatter.NormalizeDiagnostic(result.diagnostic, result.exception?.message);
+            // the server recognizes some diagnostics by their ending
+            if (result.outcome is ToolOutcome.Success or ToolOutcome.CompileError && ReplyNotes.Take() is { Length: > 0 } notes)
+                result.diagnostic = string.IsNullOrEmpty(result.diagnostic) ? notes : $"{notes}\n\n{result.diagnostic}";
             bool diagnosticOnly = result.outcome is ToolOutcome.ImportError or ToolOutcome.NoTestsMatched;
             if (capture != null)
             {

@@ -19,7 +19,16 @@ namespace Conduit
             {
                 var query = new BurstQuery(args);
                 if (targetName.StartsWith("b:", StringComparison.Ordinal))
-                    return BridgeCommandResult.Success(BurstListing.Browse(targetName, query));
+                {
+                    if (BurstListing.IsOpen(targetName) || FindReference(targetName) is not var (known, output))
+                        return BridgeCommandResult.Success(BurstListing.Browse(targetName, query));
+
+                    var compiled = Compile(known, output, new(null));
+                    return !BurstListing.IsOpen(targetName) // failed, or too large to browse
+                        ? compiled
+                        : BridgeCommandResult.Success(
+                            $"Conduit compiled {known.DisplayName} again. Its line numbers can have changed.\n{BurstListing.Browse(targetName, query)}");
+                }
 
                 var cpu = query.Cpu;
                 if (!TryParseOutputTarget(cpu, out var outputTarget))
@@ -56,6 +65,16 @@ namespace Conduit
 
         static BurstTarget[] LoadTargets()
             => cachedTargets ??= DiscoverTargets();
+
+        // a script reload forgets all listings. an agent wants to see the same place in the new code then.
+        static (BurstTarget, BurstOutputTarget)? FindReference(string selector)
+        {
+            foreach (var target in LoadTargets())
+                foreach (var name in new[] { "x86", "wasm32", "armv8", "armv9", "cil", "llvmir" })
+                    if (TryParseOutputTarget(name, out var output) && selector.StartsWith(BurstListing.GetReference(target, output), StringComparison.Ordinal))
+                        return (target, output);
+            return null;
+        }
 
         static BurstTarget[] DiscoverTargets()
         {

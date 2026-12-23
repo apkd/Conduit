@@ -62,7 +62,8 @@ namespace Conduit
                 Install(target, replacement, canonicalName, displayName, existing, snapshot);
                 var result = existing == null
                     ? $"Detoured {canonicalName} with {displayName}."
-                    : $"Updated detour for {canonicalName} with {displayName}.";
+                    // the previous one can belong to another agent, who would not notice otherwise
+                    : $"Updated detour for {canonicalName} with {displayName}. It replaces {existing.DisplayName}.";
                 return result + GetInliningWarning(target);
             }
         }
@@ -145,7 +146,7 @@ namespace Conduit
                 NativePatch.Restore(detour.Patch);
                 active.Remove(key);
                 RebuildActiveMethodNames();
-                return $"Restored the original implementation of {canonicalName}.";
+                return $"Restored the original implementation of {canonicalName}. Removed {detour.DisplayName}.";
             }
         }
     }

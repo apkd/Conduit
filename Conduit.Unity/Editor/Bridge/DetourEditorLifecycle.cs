@@ -74,11 +74,7 @@ namespace Conduit
             if (DetourRuntime.ActiveCount == 0)
                 return;
 
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-                PersistSnapshots();
-            else
-                ClearPendingSnapshots();
-
+            PersistSnapshots();
             DetourRuntime.RestoreAll();
         }
 
@@ -99,22 +95,20 @@ namespace Conduit
             if (json.Length == 0)
                 return;
 
-            if (!EditorApplication.isPlayingOrWillChangePlaymode)
-                return;
-
-            try
-            {
-                var manifest = JsonUtility.FromJson<SnapshotManifest>(json);
-                foreach (var record in manifest.snapshots)
+            ClearPendingSnapshots();
+            var records = JsonUtility.FromJson<SnapshotManifest>(json).snapshots;
+            var lost = records.Where(static record => !DetourRuntime.IsLoaded(new(record.moduleVersionId))).ToArray();
+            if (lost.Length > 0)
+                ReplyNotes.Add($"A script reload removed these detours, because their code was recompiled: {string.Join(", ", lost.Select(static record => record.canonicalName))}.");
+            foreach (var record in records.Except(lost))
+                try
+                {
                     DetourRuntime.Reapply(record.ToSnapshot());
-                ClearPendingSnapshots();
-            }
-            catch (Exception exception)
-            {
-                ClearPendingSnapshots();
-                RestoreUnexpectedDetours();
-                Debug.LogError($"Conduit could not reapply detours after the script domain reload: {exception}");
-            }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogError($"Conduit could not reapply the detour of {record.canonicalName} after the script reload: {exception}");
+                }
         }
 
         static void RestoreForPlayModeExit()

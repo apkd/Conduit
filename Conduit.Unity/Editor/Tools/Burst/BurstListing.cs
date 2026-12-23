@@ -56,8 +56,8 @@ namespace Conduit
         {
             this.target = target;
             this.output = output;
-            identity = $"{target.Method?.DeclaringType?.Assembly.GetName().Name}|{target.JobTypeName}|{target.DeclaringTypeName}|{target.DisplayName}|{output.Name}";
-            reference = "b:" + Hash128.Compute(identity).ToString()[..12];
+            identity = GetIdentity(target, output);
+            reference = GetReference(target, output);
             file = $"Temp/Conduit/Burst/{ShortName(target.DisplayName)}-{output.Name}-{reference[2..]}{output.FileExtension}";
             raw = rawDump;
             lines = BurstOutputFormatter.SplitLines(listing);
@@ -110,6 +110,24 @@ namespace Conduit
         }
 
         bool IsAssembly => output.OutputKind == BurstOutputKind.Assembly;
+
+        static string GetIdentity(BurstTarget target, BurstOutputTarget output)
+            => $"{target.Method?.DeclaringType?.Assembly.GetName().Name}|{target.JobTypeName}|{target.DeclaringTypeName}|{target.DisplayName}|{output.Name}";
+
+        /// <summary>The same in every Editor domain, so a reference can outlive its listing.</summary>
+        internal static string GetReference(BurstTarget target, BurstOutputTarget output)
+            => "b:" + Hash128.Compute(GetIdentity(target, output)).ToString()[..12];
+
+        static int FindSelectorEnd(string selector)
+            => selector.IndexOfAny(new[] { '/', '@', '~' }) is >= 0 and var end ? end : selector.Length;
+
+        static BurstListing? Find(string selector)
+        {
+            var key = selector[..FindSelectorEnd(selector)];
+            return recent.Find(item => item.reference == key);
+        }
+
+        internal static bool IsOpen(string selector) => Find(selector) != null;
         string Ref(Function function) => $"{reference}/{function.Name}";
 
         static string ShortName(string display)
@@ -251,15 +269,14 @@ namespace Conduit
 
         internal static string Browse(string selector, BurstQuery query)
         {
-            int separator = selector.IndexOfAny(new[] { '/', '@', '~' });
-            var key = separator < 0 ? selector : selector[..separator];
-            var listing = recent.Find(item => item.reference == key)
-                ?? throw new ArgumentException($"Expired or unknown Burst reference '{key}'. Compile the target by name again.");
+            var end = FindSelectorEnd(selector);
+            var listing = Find(selector)
+                ?? throw new ArgumentException($"Unknown Burst reference '{selector[..end]}'. Compile the target by name.");
             if (!string.IsNullOrWhiteSpace(query.Cpu) && !string.Equals(query.Cpu.Trim(), listing.output.Name, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"This result is for {listing.output.Name}. Compile a target by name to change CPU.");
             recent.Remove(listing);
             recent.Add(listing);
-            return listing.Read(separator < 0 ? "" : selector[separator..], query);
+            return listing.Read(selector[end..], query);
         }
     }
 }
