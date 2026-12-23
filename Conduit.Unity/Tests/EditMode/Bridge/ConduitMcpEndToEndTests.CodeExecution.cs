@@ -51,6 +51,31 @@ public sealed partial class ConduitMcpEndToEndTests
     }
 
     [Test]
+    public async Task ExecuteCode_DrivesWhatAnIdleEditorLeavesWaiting()
+    {
+        const string snippet
+            = "var time = System.Diagnostics.Stopwatch.StartNew();\n"
+              + "for (var i = 0; i < 100; i++) await Task.Yield();\n"
+              + "for (var i = 0; i < 100; i++) await Task.Run(() => i);\n"
+              + "for (var i = 0; i < 5; i++) await Awaitable.NextFrameAsync();\n"
+              + "for (var i = 0; i < 5; i++) await Awaitable.EndOfFrameAsync();\n"
+              + "if (Application.isPlaying) await Awaitable.FixedUpdateAsync();\n"
+              + "await Awaitable.WaitForSecondsAsync(0.1f);\n"
+              + "var called = new TaskCompletionSource<bool>();\n"
+              + "EditorApplication.delayCall += () => called.SetResult(true);\n"
+              + "await called.Task;\n"
+              + "return time.Elapsed.TotalSeconds < 5 ? \"in time\" : $\"took {time.Elapsed}\";";
+        AssertSuccessful(await Execute(snippet), "in time");
+
+        var never = await Execute("await Awaitable.FixedUpdateAsync();");
+        Assert.That(never.IsError, Is.True);
+        Assert.That(never.Text, Does.Contain("Edit Mode"));
+
+        Task<McpToolCallResult> Execute(string code)
+            => client.CallToolAsync(BridgeCommandTypes.ExecuteCode, Args(("projectPath", projectPath), ("snippet", code)));
+    }
+
+    [Test]
     public async Task ExecuteCode_SupportsRecordsAndRequiredMembers()
     {
         const string snippet

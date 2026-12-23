@@ -40,7 +40,7 @@ namespace Conduit
 
         public string ServerName { get; private set; } = string.Empty;
 
-        public static async Task<McpStdioTestClient> StartAsync(TimeSpan startupTimeout)
+        public static async Task<McpStdioTestClient> StartAsync(TimeSpan startupTimeout, params string[] serverArguments)
         {
             var serverProjectPath = ResolveServerProjectPath();
             var repoRoot = Path.GetDirectoryName(Path.GetDirectoryName(serverProjectPath))
@@ -55,6 +55,8 @@ namespace Conduit
                     StartInfo = CreateStartInfo(serverProjectPath, repoRoot),
                     EnableRaisingEvents = true,
                 };
+                foreach (var argument in serverArguments)
+                    process.StartInfo.ArgumentList.Add(argument);
                 if (!process.Start())
                     throw new AssertionException($"Failed to start the MCP server process from '{process.StartInfo.FileName}'.");
 

@@ -13,8 +13,6 @@ namespace Conduit
     {
         static readonly Action? signalTick = FindSignalTick();
         static int signalled;
-        static int remainingUpdates;
-        static double deadline;
         static long lastUpdate = System.Diagnostics.Stopwatch.GetTimestamp();
         static TaskCompletionSource<bool>? nextUpdate;
 
@@ -39,13 +37,6 @@ namespace Conduit
                 signalTick?.Invoke();
         }
 
-        internal static void SnippetSuspended()
-        {
-            // accelerate short chains of awaits without driving ExecuteAlways scripts during long waits
-            remainingUpdates = 4;
-            deadline = EditorApplication.timeSinceStartup + 0.05;
-        }
-
         // share the permanent update pump instead of modifying Unity's delegate field for each repaint
         internal static Task NextUpdateAsync() =>
             (nextUpdate ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
@@ -56,17 +47,6 @@ namespace Conduit
             Volatile.Write(ref lastUpdate, System.Diagnostics.Stopwatch.GetTimestamp());
             nextUpdate?.SetResult(true);
             nextUpdate = null;
-            if (remainingUpdates == 0)
-                return;
-            if (ConduitToolRunner.GetActiveCommandType() != BridgeCommandTypes.ExecuteCode
-                || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.timeSinceStartup >= deadline)
-            {
-                remainingUpdates = 0;
-                return;
-            }
-
-            remainingUpdates--;
-            EditorApplication.QueuePlayerLoopUpdate();
         }
     }
 }

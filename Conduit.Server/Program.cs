@@ -170,6 +170,7 @@ static async Task RunStdioAsync(string? logFile, int? clientTimeout)
         .AddMcpServer()
         .WithRequestFilters(filters =>
         {
+            filters.AddCallToolFilter(ReplyLimitFilter.Apply);
             filters.AddCallToolFilter(ToolCallArgumentValidationFilter.Apply);
             filters.AddCallToolFilter(EditorIdleCloseToolFilter.Apply);
         })
@@ -227,6 +228,7 @@ static async Task<int> RunHttpAsync(
         .WithRequestFilters(filters =>
         {
             filters.AddCallToolFilter(HttpSessions.HandleCancellation);
+            filters.AddCallToolFilter(ReplyLimitFilter.Apply);
             filters.AddCallToolFilter(ToolCallArgumentValidationFilter.Apply);
             filters.AddCallToolFilter(EditorIdleCloseToolFilter.Apply);
         })

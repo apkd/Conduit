@@ -108,15 +108,9 @@ namespace Conduit
                     var cancellation = operation.Cancellation!;
                     operation.SnippetLogs = new();
                     operation.SnippetLogs.Start(operation.Kind);
-                    if (cancellation.IsRequested)
-                        result = BridgeCommandResult.RequestCancelled();
-                    else
-                    {
-                        var execution = executeSnippet(operation, cancellation.Token);
-                        if (!execution.IsCompleted)
-                            EditorWake.SnippetSuspended();
-                        result = await execution;
-                    }
+                    result = cancellation.IsRequested
+                        ? BridgeCommandResult.RequestCancelled()
+                        : await executeSnippet(operation, cancellation.Token);
                 }
                 else
                     result = operation.Kind switch

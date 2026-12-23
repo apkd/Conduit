@@ -6,7 +6,8 @@ readonly record struct OperationKey(string Project, string Tool, string? Input =
 sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, CancellationToken stopping)
 {
     static readonly TimeSpan retryWindow = TimeSpan.FromMinutes(2);
-    internal TimeSpan ReplyAfter { get; } = timeout - TimeSpan.FromSeconds(Math.Min(5, timeout.TotalSeconds / 2));
+    internal TimeSpan ReplyAfter { get; } = GetReplyTime(timeout);
+    internal static TimeSpan GetReplyTime(TimeSpan timeout) => timeout - TimeSpan.FromSeconds(Math.Min(5, timeout.TotalSeconds / 2));
     readonly Dictionary<OperationKey, Operation> operations = [];
     readonly Lock gate = new();
 

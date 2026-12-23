@@ -8,6 +8,9 @@ sealed class ProjectCommandQueue
 {
     const string shutdownDiagnostic = "The MCP server is shutting down.";
 
+    // Unity stops a snippet that ignores cancellation after two seconds, and may need a few attempts.
+    static readonly TimeSpan snippetStopTime = TimeSpan.FromSeconds(5);
+
     readonly Channel<QueuedProjectCommand> channel;
     readonly Func<QueuedProjectCommand, CancellationToken, Task<ToolExecutionResult>> executor;
     readonly CancellationToken shutdownToken;
@@ -70,6 +73,10 @@ sealed class ProjectCommandQueue
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             var commandKind = BridgeCommandKinds.Parse(command.Command.CommandType);
+            if (command.Started is { Task.IsCompleted: true }
+                && await Task.WhenAny(command.Completion.Task, Task.Delay(snippetStopTime, shutdownToken)) == command.Completion.Task)
+                return await command.Completion.Task;
+
             if (BridgeCommandKinds.SupportsCancellation(commandKind))
             {
                 var diagnostic = commandKind switch

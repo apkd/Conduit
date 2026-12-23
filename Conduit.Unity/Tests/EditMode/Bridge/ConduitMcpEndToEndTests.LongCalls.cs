@@ -1,0 +1,50 @@
+#nullable enable
+
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Conduit;
+using NUnit.Framework;
+using UnityEngine;
+
+public sealed partial class ConduitMcpEndToEndTests
+{
+    [Test]
+    public async Task ExecuteCode_LongSnippetIsCollectedLater()
+    {
+        using var impatient = await StartImpatientAsync("8");
+
+        var early = await RunAsync(impatient, "await Task.Delay(10000); Debug.Log(\"almost\"); return 6 * 7;");
+        Assert.That(early.IsError, Is.False, early.Text);
+        var collect = FindFollowUp(early.Text, "Collect");
+
+        McpToolCallResult reply;
+        do
+            reply = await RunAsync(impatient, collect);
+        while (reply.Text.Contains(collect));
+
+        Assert.That(reply.Text, Does.Contain("42").And.Contain("almost"));
+        Assert.That((await RunAsync(impatient, collect)).IsError, Is.True);
+    }
+
+    async Task<McpStdioTestClient> StartImpatientAsync(string clientSideTimeout)
+    {
+        var impatient = await McpStdioTestClient.StartAsync(StartupTimeout, "--client-side-timeout", clientSideTimeout);
+        // the first snippet loads the compiler. on a slow disk, that can take longer than this client waits.
+        while ((await RunAsync(impatient, "return 0;")).IsError) { }
+        return impatient;
+    }
+
+    Task<McpToolCallResult> RunAsync(McpStdioTestClient target, string snippet)
+        => target.CallToolAsync("execute_code", new Dictionary<string, object?> { ["projectPath"] = projectPath, ["snippet"] = snippet });
+
+    static string FindFollowUp(string reply, string call)
+    {
+        var match = Regex.Match(reply, call + "\\(\"[^\"]+\"\\);");
+        Assert.That(match.Success, Is.True, reply);
+        return match.Value;
+    }
+}
+#endif

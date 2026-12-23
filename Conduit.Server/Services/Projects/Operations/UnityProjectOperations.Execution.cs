@@ -17,10 +17,13 @@ public sealed partial class UnityProjectOperations
             return await clientWaits.RunAsync(
                 new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
                 Submit, Describe, ct, cancelWork: true);
-        if (import)
-            return await Submit(ct); // the queue bounds admission; import recovery bounds inactivity after dispatch
+        // the queue bounds the admission of an import, and import recovery bounds inactivity after dispatch
+        if (import || longSnippets != null && kind == BridgeCommandKind.ExecuteCode)
+            return await Submit(ct);
 
         var timeout = UnityToolTimeouts.ForCommand(kind);
+        if (clientWaits?.ReplyAfter < timeout)
+            timeout = clientWaits.ReplyAfter;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
         var result = await Submit(timeoutCts.Token);
@@ -142,6 +145,7 @@ public sealed partial class UnityProjectOperations
                             return ResolveCompilationFailure(target, failure);
                         }
                         command = prepared.Command!;
+                        queuedCommand.Command.DisplayName = command.DisplayName;
                         warning = prepared.Warning;
                         expectedSessionId = prepared.SessionInstanceId;
                     }

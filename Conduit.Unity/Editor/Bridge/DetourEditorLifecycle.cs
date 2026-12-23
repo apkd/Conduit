@@ -18,7 +18,13 @@ namespace Conduit
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             EditorApplication.quitting += RestoreUnexpectedDetours;
             AssemblyReloadEvents.beforeAssemblyReload += PreserveBeforeAssemblyReload;
-            EditorApplication.delayCall += ReapplyPendingSnapshots;
+            EditorPump.Update += ReapplyAfterReload;
+
+            static void ReapplyAfterReload()
+            {
+                EditorPump.Update -= ReapplyAfterReload;
+                ReapplyPendingSnapshots();
+            }
         }
 
         internal static string BuildCompletionSuffix(bool targetPlayMode)

@@ -6,7 +6,15 @@ namespace Conduit;
 public sealed partial class UnityProjectOperations
 {
     public Task<ToolExecutionResult> ExecuteCodeAsync(string projectPath, string snippet, CT ct)
-        => EnqueueAsync(projectPath, new() { CommandType = BridgeCommandTypes.ExecuteCode, Snippet = snippet }, ct);
+    {
+        var command = new BridgeCommand { CommandType = BridgeCommandTypes.ExecuteCode, Snippet = snippet };
+        if (longSnippets == null)
+            return EnqueueAsync(projectPath, command, ct);
+
+        var target = BridgeTarget.Normalize(projectPath);
+        return longSnippets.TryFollowUp(target, snippet, ct)
+               ?? longSnippets.RunAsync(target, () => command.DisplayName, token => EnqueueAsync(projectPath, command, token), ct);
+    }
 
     public Task<ToolExecutionResult> DetourAsync(
         string projectPath,

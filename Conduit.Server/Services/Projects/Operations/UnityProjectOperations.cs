@@ -36,6 +36,8 @@ public sealed partial class UnityProjectOperations(
     OperationTiming? StartTiming(string tool) => options.Timings is { } writer ? new(writer, tool) : null;
     readonly ClientOperationWaits? clientWaits = options.ClientSideTimeout is { } timeout
         ? new(timeout, timeProvider, applicationLifetime.ApplicationStopping) : null;
+    readonly LongSnippets? longSnippets = options.ClientSideTimeout is { } snippetTimeout
+        ? new(ClientOperationWaits.GetReplyTime(snippetTimeout), timeProvider) : null;
 
     readonly RefreshAssetDatabaseRecoveryCoordinator refreshAssetDatabaseRecoveryCoordinator
         = new(bridgeClient, projectRegistry, environmentInspector, sceneReloadPromptRecovery, loggerFactory.CreateLogger<RefreshAssetDatabaseRecoveryCoordinator>());

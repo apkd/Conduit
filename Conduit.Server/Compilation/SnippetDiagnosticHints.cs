@@ -13,13 +13,15 @@ sealed class SnippetDiagnosticHints(CSharpCompilation compilation, CancellationT
     {
         var original = diagnostic.ToString();
         if (diagnostic.Location.SourceTree is not { } tree
-            || diagnostic.Id is not ("CS1061" or "CS0117" or "CS0234" or "CS0246" or "CS0122"
+            || diagnostic.Id is not ("CS0103" or "CS1061" or "CS0117" or "CS0234" or "CS0246" or "CS0122"
                 or "CS1654" or "CS1501" or "CS1503" or "CS7036"))
             return original;
 
         var node = tree.GetRoot(ct).FindToken(diagnostic.Location.SourceSpan.Start).Parent!;
         IEnumerable<string> hints = diagnostic.Id switch
         {
+            "CS0103" => node is IdentifierNameSyntax { Identifier.ValueText: "Collect" or "Cancel", Parent: InvocationExpressionSyntax } call
+                ? [$"`{call.Identifier.ValueText}` works only as the entire snippet, without other code."] : [],
             "CS1654" => ReadOnlyVariable(node),
             "CS1501" or "CS1503" or "CS7036" => Signatures(node, diagnostic.Id),
             _ when node is MemberBindingExpressionSyntax binding => Names(binding.Name, diagnostic.Id),
