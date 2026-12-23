@@ -1,46 +1,28 @@
 #nullable enable
 
 using System;
-using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Preset = Conduit.GameViewPresets.Preset;
 
 namespace Conduit
 {
+    // Unity shares one preset file between all projects, and saved layouts refer to presets by index.
+    // Resizing the selected preset in memory leaves both alone, while an added preset could not be removed safely.
     [InitializeOnLoad]
-    sealed class ConduitGameViewResolution
+    static class ConduitGameViewResolution
     {
-        internal static readonly ConduitGameViewResolution Project =
-            new("Conduit.GameViewResolution.Backups." + Hash128.Compute(Application.dataPath));
-        readonly string backupsKey;
-        readonly string activeKey;
+        // session state survives the domain reloads on both sides of play mode
+        const string ChangeKey = "Conduit.GameViewResolution.Change";
 
         [Serializable]
-        sealed class Backup
+        sealed class Change
         {
             public GameViewSizeGroupType group;
             public int index;
             public Preset original;
-            public Preset marker;
+            public Preset lowered;
         }
-
-        [Serializable]
-        sealed class Catalog
-        {
-            public Backup[] entries = Array.Empty<Backup>();
-            ILookup<GameViewSizeGroupType, Backup>? groups;
-            internal ILookup<GameViewSizeGroupType, Backup> Groups => groups ??= entries.ToLookup(b => b.group);
-        }
-
-        // Saved layouts can reintroduce a marker long after a successful restore.
-        Catalog? catalog;
-        Catalog Backups => catalog ??= EditorPrefs.HasKey(backupsKey)
-            ? JsonUtility.FromJson<Catalog>(EditorPrefs.GetString(backupsKey))
-            : new Catalog();
-
-        double nextCheck;
-        bool recoveryWarningShown;
 
         static ConduitGameViewResolution()
         {
@@ -50,66 +32,44 @@ namespace Conduit
             EditorApplication.playModeStateChanged += state =>
             {
                 if (state == PlayModeStateChange.EnteredEditMode)
-                    Project.Restore();
+                    Restore();
             };
-            EditorApplication.quitting += Project.Restore;
-            if (EditorPrefs.HasKey(Project.backupsKey))
-                EditorPump.Update += Project.CheckForStaleSelections;
+            EditorApplication.quitting += Restore;
+
+            // Unity recreates its built-in presets on every script reload
+            if (IsPrepared)
+                AssemblyReloadEvents.afterAssemblyReload += () => Lower(Current);
         }
 
-        internal ConduitGameViewResolution(string backupsKey)
-        {
-            this.backupsKey = backupsKey;
-            activeKey = backupsKey + ".Active";
-        }
+        internal static bool IsPrepared => SessionState.GetString(ChangeKey, "") != "";
+        static Change Current => JsonUtility.FromJson<Change>(SessionState.GetString(ChangeKey, ""));
 
-        internal bool IsPrepared => SessionState.GetBool(activeKey, false);
-
-        internal void Prepare()
+        internal static void Prepare()
         {
             var settings = ConduitSettings.instance;
             if (settings.LowResolutionPlayMode)
                 Prepare(settings.PlayModeResolution);
         }
 
-        internal void Prepare(Vector2Int resolution)
+        internal static void Prepare(Vector2Int resolution)
         {
             if (IsPrepared)
                 return;
 
             try
             {
-                var view = ConduitGameView.FindOrOpen();
-                RecoverSelections();
+                int index = GameViewPresets.SelectedIndex(ConduitGameView.FindOrOpen());
                 var group = GameViewPresets.CurrentGroup;
-                var presets = new GameViewPresets(group);
-                int index = GameViewPresets.SelectedIndex(view);
-                var original = presets.Read(index);
-                if (original.HasFixedSize(resolution)
-                    || Array.Exists(Backups.entries, b => b.marker.Matches(original)))
+                var original = GameViewPresets.Read(group, index);
+                var lowered = original.Resize(resolution);
+
+                // the size of the Remote preset follows the connected device
+                if (original.Equals(lowered) || GameViewPresets.IsRemote(group, index))
                     return;
 
-                var existing = Array.Find(Backups.entries, b =>
-                    b.group == group && b.marker.size == resolution && b.original.Matches(original)
-                    && presets.Find(original, b.index) == index);
-                var backup = existing ?? new Backup
-                {
-                    group = group,
-                    index = index,
-                    original = original,
-                    marker = new Preset
-                    {
-                        isFixed = true,
-                        size = resolution,
-                        name = $"Conduit {resolution.x}x{resolution.y} #{Guid.NewGuid().ToString("N").Substring(0, 16)}",
-                    },
-                };
-
-                if (existing == null)
-                    SaveBackup(backup);
-                int target = presets.GetOrAddFixed(backup.marker);
-                SessionState.SetBool(activeKey, true);
-                GameViewPresets.Select(view, target);
+                var change = new Change { group = group, index = index, original = original, lowered = lowered };
+                SessionState.SetString(ChangeKey, JsonUtility.ToJson(change));
+                Lower(change);
             }
             catch (Exception exception)
             {
@@ -118,86 +78,37 @@ namespace Conduit
             }
         }
 
-        void SaveBackup(Backup backup)
+        static void Lower(Change change)
+            => GameViewPresets.Replace(change.group, change.index, change.original, change.lowered);
+
+        internal static void RestoreIfInEditMode()
         {
-            var updated = new Catalog { entries = Backups.entries.Append(backup).ToArray() };
-
-            // the marker must not be selected before its backup is safe
-            ConduitEditorPrefs.SetDurable(backupsKey, JsonUtility.ToJson(updated));
-            catalog = updated;
-            if (this == Project && updated.entries.Length == 1)
-                EditorPump.Update += CheckForStaleSelections;
-        }
-
-        void CheckForStaleSelections()
-        {
-            double now = EditorApplication.timeSinceStartup;
-            if (now < nextCheck)
-                return;
-
-            nextCheck = now + 2;
-            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying
-                || EditorApplication.isCompiling || EditorApplication.isUpdating)
-                return;
-            // The test runner can remain in Edit Mode briefly after preparing an override.
-            if (IsPrepared && ConduitToolRunner.HasOutstandingWork)
-                return;
-            Restore();
-        }
-
-        internal void RestoreIfInEditMode()
-        {
-            if (IsPrepared && !EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
+            if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
                 Restore();
         }
 
-        internal void Restore()
+        internal static void Restore()
         {
-            if (IsPrepared)
-                SessionState.EraseBool(activeKey);
+            if (!IsPrepared)
+                return;
 
+            var change = Current;
+            SessionState.EraseString(ChangeKey);
             try
             {
-                RecoverSelections();
-                recoveryWarningShown = false;
+                // the user can remove presets during play mode, which moves the later ones
+                if (GameViewPresets.Find(change.group, change.index, change.lowered) is not { } index)
+                    return;
+
+                // other code can save all presets during play mode, including a lowered custom one
+                bool saved = GameViewPresets.IsCustom(change.group, index) && GameViewPresets.MatchesFile();
+                GameViewPresets.Replace(change.group, index, change.lowered, change.original);
+                if (saved)
+                    GameViewPresets.Save();
             }
             catch (Exception exception)
             {
-                if (!recoveryWarningShown)
-                    ConduitDiagnostics.Warn($"Could not restore the Game View resolution: {exception.Message}");
-                recoveryWarningShown = true;
-            }
-        }
-
-        void RecoverSelections()
-        {
-            if (Backups.entries.Length == 0)
-                return;
-
-            var views = Resources.FindObjectsOfTypeAll(ConduitGameView.GameViewType);
-            var activeGroup = GameViewPresets.CurrentGroup;
-            foreach (var history in Backups.Groups)
-            {
-                int slot = (int)history.Key;
-                var presets = new GameViewPresets(history.Key);
-                int count = presets.Count;
-                foreach (EditorWindow view in views)
-                {
-                    var indices = GameViewPresets.SelectedIndices(view);
-                    if (slot >= indices.Length || indices[slot] < 0 || indices[slot] >= count)
-                        continue;
-                    var selected = presets.Read(indices[slot]);
-                    var backup = history.FirstOrDefault(b => b.marker.Matches(selected));
-                    if (backup == null)
-                        continue;
-                    int original = presets.Find(backup.original, backup.index);
-                    if (original < 0)
-                        continue;
-                    if (history.Key == activeGroup)
-                        GameViewPresets.Select(view, original);
-                    else
-                        indices[slot] = original;
-                }
+                ConduitDiagnostics.Warn($"Could not restore the Game View resolution: {exception.Message}");
             }
         }
     }

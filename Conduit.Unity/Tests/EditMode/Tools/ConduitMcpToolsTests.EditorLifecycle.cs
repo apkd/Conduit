@@ -230,33 +230,29 @@ public sealed partial class ConduitMcpToolsTests
         yield return null;
 
         var resolution = new Vector2Int(672, 896);
-        var backupsKey = "Conduit.Tests.GameViewResolution." + Guid.NewGuid().ToString("N");
-        var overrides = new ConduitGameViewResolution(backupsKey);
-        var presets = new GameViewPresets(GameViewPresets.CurrentGroup);
-        int originalSizeIndex = GameViewPresets.SelectedIndex(gameView);
-        int originalSizeCount = presets.Count;
+        int selectedPreset = GameViewPresets.SelectedIndex(gameView);
+        var previousPresets = GameViewPresets.Names(GameViewPresets.CurrentGroup);
 
         try
         {
-            GameViewPresets.Select(gameView, 0); // Free Aspect
             var previousRenderSize = renderSize.GetValue(gameView);
 
-            overrides.Prepare(resolution);
+            ConduitGameViewResolution.Prepare(resolution);
 
-            Assert.That(overrides.IsPrepared, Is.True);
+            Assert.That(ConduitGameViewResolution.IsPrepared, Is.True);
             Assert.That(renderSize.GetValue(gameView), Is.EqualTo((Vector2)resolution));
+            Assert.That(GameViewPresets.SelectedIndex(gameView), Is.EqualTo(selectedPreset));
 
-            overrides.Restore();
+            ConduitGameViewResolution.Restore();
 
-            Assert.That(overrides.IsPrepared, Is.False);
-            Assert.That(GameViewPresets.SelectedIndex(gameView), Is.Zero);
+            Assert.That(ConduitGameViewResolution.IsPrepared, Is.False);
+            Assert.That(GameViewPresets.SelectedIndex(gameView), Is.EqualTo(selectedPreset));
             Assert.That(renderSize.GetValue(gameView), Is.EqualTo(previousRenderSize));
+            Assert.That(GameViewPresets.Names(GameViewPresets.CurrentGroup), Is.EqualTo(previousPresets));
         }
         finally
         {
-            overrides.Restore();
-            GameViewPresets.Select(gameView, originalSizeIndex);
-            EditorPrefs.DeleteKey(backupsKey);
+            ConduitGameViewResolution.Restore();
 
             foreach (var candidate in Resources.FindObjectsOfTypeAll(gameViewType))
                 if (candidate is EditorWindow window
@@ -264,11 +260,97 @@ public sealed partial class ConduitMcpToolsTests
                     window.Close();
 
             previouslyFocusedWindow?.Focus();
-            if (presets.Count == originalSizeCount + 1)
-                presets.RemoveCustom(originalSizeCount);
         }
 
         yield return null;
+    }
+
+    [Test]
+    public void GameViewPresetCleanup_RemovesLeftoversAndFollowsTheSelectedPreset()
+    {
+        RequireInteractiveEditorWindows();
+        if (File.Exists(GameViewPresets.FilePath) && !GameViewPresets.MatchesFile())
+            Assert.Ignore("Another Editor changed the Game View presets. Saving them here would undo that change.");
+
+        if (GameViewPresets.Views.FirstOrDefault() is not { } gameView)
+        {
+            Assert.Ignore("This test needs an open Game View.");
+            return;
+        }
+
+        const string ownPreset = "Cleanup test 640x360";
+        var group = GameViewPresets.CurrentGroup;
+        int selectedPreset = GameViewPresets.SelectedIndex(gameView);
+        var previousPresets = GameViewPresets.Names(group);
+
+        try
+        {
+            Add("Conduit 448x224 #0123456789abcdef", 448, 224);
+            Add(ownPreset, 640, 360);
+            Add("Conduit 672x896 #fedcba9876543210", 672, 896);
+            GameViewPresets.Save();
+            GameViewPresets.SelectedIndices(gameView)[(int)group] = previousPresets.Length + 1;
+
+            GameViewPresetCleanup.Run();
+
+            Assert.That(GameViewPresets.Names(group), Is.EqualTo(previousPresets.Append(ownPreset)));
+            Assert.That(GameViewPresets.Names(group)[GameViewPresets.SelectedIndex(gameView)], Is.EqualTo(ownPreset));
+            Assert.That(GameViewPresets.MatchesFile(), Is.True);
+        }
+        finally
+        {
+            for (int index = GameViewPresets.Names(group).Length - 1; index >= previousPresets.Length; --index)
+                GameViewPresets.Remove(group, index);
+
+            GameViewPresets.Save();
+            GameViewPresets.SelectedIndices(gameView)[(int)group] = selectedPreset;
+            GameViewPresets.RefreshViews();
+        }
+
+        void Add(string name, int width, int height) => AddGameViewPreset(group, name, width, height);
+    }
+
+    [Test]
+    public void LowResolutionGameView_RestoresPresetsThatMoved()
+    {
+        RequireInteractiveEditorWindows();
+
+        var gameView = ConduitGameView.FindOrOpen();
+        var group = GameViewPresets.CurrentGroup;
+        int selectedPreset = GameViewPresets.SelectedIndex(gameView);
+        int removed = GameViewPresets.Names(group).Length;
+        int lowered = removed + 1;
+
+        try
+        {
+            AddGameViewPreset(group, "Removed during Play Mode", 800, 600);
+            AddGameViewPreset(group, "Lowered during Play Mode", 1280, 720);
+            var original = GameViewPresets.Read(group, lowered);
+            GameViewPresets.SelectedIndices(gameView)[(int)group] = lowered;
+
+            ConduitGameViewResolution.Prepare(new Vector2Int(640, 360));
+            Assert.That(GameViewPresets.Read(group, lowered), Is.Not.EqualTo(original));
+            GameViewPresets.Remove(group, removed);
+            ConduitGameViewResolution.Restore();
+
+            Assert.That(GameViewPresets.Read(group, removed), Is.EqualTo(original));
+        }
+        finally
+        {
+            ConduitGameViewResolution.Restore();
+            for (int index = GameViewPresets.Names(group).Length - 1; index >= removed; --index)
+                GameViewPresets.Remove(group, index);
+
+            GameViewPresets.SelectedIndices(gameView)[(int)group] = selectedPreset;
+            GameViewPresets.RefreshViews();
+        }
+    }
+
+    static void AddGameViewPreset(GameViewSizeGroupType group, string name, int width, int height)
+    {
+        var presets = GameViewPresets.Group(group);
+        var preset = new GameViewPresets.Preset { m_BaseText = name }.Resize(new Vector2Int(width, height));
+        presets.GetType().GetMethod("AddCustomSize")!.Invoke(presets, new[] { preset.ToSize() });
     }
 
     [Test]
