@@ -12,4 +12,7 @@ sealed class ProjectSettingsArrayFixture : ScriptableObject
 
     [SerializeField]
     internal UnityEngine.Object?[] references = Array.Empty<UnityEngine.Object?>();
+
+    [SerializeField]
+    internal Bounds[] areas = Array.Empty<Bounds>();
 }

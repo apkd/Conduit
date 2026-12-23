@@ -169,14 +169,14 @@ namespace Conduit
         {
             var target = LoadSettingsAsset(path)
                          ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
-            Modify(target, AssetDatabase.SaveAssets, propertyPath, value, remove: false);
+            Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, value, remove: false);
         }
 
         static void RemoveFile(string path, string propertyPath)
         {
             var target = LoadSettingsAsset(path)
                          ?? throw new InvalidOperationException($"Unity could not load '{path}'.");
-            Modify(target, AssetDatabase.SaveAssets, propertyPath, null, remove: true);
+            Modify(target, SelectiveAssetSave.SaveProjectSettings, propertyPath, null, remove: true);
         }
 
         static void Modify(

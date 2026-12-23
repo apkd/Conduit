@@ -264,7 +264,7 @@ namespace Conduit
         {
             OperationPersistence.SaveActiveOperation(operation, BridgeCommandKind.ProjectSettings);
             apply();
-            AssetDatabase.SaveAssets();
+            SelectiveAssetSave.SaveProjectSettings();
         }
 
         static void RequireOperation(

@@ -75,7 +75,7 @@ namespace Conduit
                 }
         }
 
-        internal static void SavePrefabStage(PrefabStage prefabStage)
+        static void SavePrefabStage(PrefabStage prefabStage)
         {
             if (prefabStage.prefabContentsRoot == null || string.IsNullOrWhiteSpace(prefabStage.assetPath))
                 throw new InvalidOperationException("Current prefab stage does not expose a saveable prefab root.");

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using UnityEngine.Pool;
 
@@ -10,6 +11,43 @@ namespace Conduit.Runtime
 {
     static partial class RuntimeObjectJsonUtility
     {
+        // JsonUtility skips fields that it does not know, which would look like an edit without an effect
+        static void RequireKnownFields(RuntimeJsonObject current, RuntimeJsonObject patch, string path)
+        {
+            foreach (var member in patch.Members)
+            {
+                var fieldPath = path.Length == 0 ? member.Name : path + "." + member.Name;
+                var existing = current.Members.FirstOrDefault(candidate => candidate.Name == member.Name);
+                if (existing.Name == null)
+                    throw new ToolInputException(
+                        $"Unknown field '{fieldPath}'. Nothing was changed. Available: {string.Join(", ", current.Members.Select(candidate => candidate.Name))}."
+                    );
+                RequireSameShape(existing.Source, member.Source, fieldPath);
+            }
+        }
+
+        static void RequireSameShape(string current, string patch, string path)
+        {
+            if (current == "null" || patch == "null")
+                return;
+
+            switch (current[0], patch[0])
+            {
+                case ('{', '{'):
+                    RequireKnownFields(RuntimeJsonObject.Parse(current), RuntimeJsonObject.Parse(patch), path);
+                    return;
+                case ('[', '['):
+                    // added elements have the same fields as the existing ones. an empty array says nothing about them.
+                    var existing = RuntimeJsonObject.ParseArray(current);
+                    var elements = RuntimeJsonObject.ParseArray(patch);
+                    for (var index = 0; index < elements.Count && existing.Count > 0; index++)
+                        RequireSameShape(existing[Math.Min(index, existing.Count - 1)], elements[index], $"{path}[{index}]");
+                    return;
+                case ('{' or '[', _) or (_, '{' or '['):
+                    throw new ToolInputException($"Field '{path}' has the wrong shape. Nothing was changed. Its current value is {current}");
+            }
+        }
+
         static string MergeObjects(string currentJson, string patchJson)
         {
             var current = RuntimeJsonObject.Parse(currentJson);

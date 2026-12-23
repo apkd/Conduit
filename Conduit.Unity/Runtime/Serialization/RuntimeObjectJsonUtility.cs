@@ -47,6 +47,7 @@ namespace Conduit.Runtime
                     break;
                 case MonoBehaviour:
                 case ScriptableObject:
+                    RequireKnownFields(RuntimeJsonObject.Parse(before), body, string.Empty);
                     AddRequestedPaths(body, string.Empty, requestedPaths);
                     JsonUtility.FromJsonOverwrite(body.Source, target);
                     break;

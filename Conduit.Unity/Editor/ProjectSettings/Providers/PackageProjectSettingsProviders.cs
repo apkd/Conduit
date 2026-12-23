@@ -180,7 +180,6 @@ namespace Conduit
                             ? null
                             : ProjectSettingValueCodec.ParseObjectReference(value, property.PropertyType);
                         property.SetValue(null, parsed);
-                        AssetDatabase.SaveAssets();
                     }
             );
         }
@@ -273,7 +272,7 @@ namespace Conduit
                 return;
             }
 
-            AssetDatabase.SaveAssets();
+            SelectiveAssetSave.Save(target);
         }
     }
 }

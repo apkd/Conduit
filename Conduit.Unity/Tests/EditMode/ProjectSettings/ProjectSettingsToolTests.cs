@@ -280,6 +280,31 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void WritesPersistTheSettingWithoutSavingOtherAssets()
+    {
+        string tag = "Conduit_" + Guid.NewGuid().ToString("N");
+        string assetPath = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Unsaved_{Guid.NewGuid():N}.asset");
+        var asset = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            UnityEditor.AssetDatabase.CreateAsset(asset, assetPath);
+            UnityEditor.EditorUtility.SetDirty(asset);
+
+            Execute("add_element", "tag_manager.tags", tag);
+
+            Assert.That(System.IO.File.ReadAllText("ProjectSettings/TagManager.asset"), Does.Contain(tag));
+            Assert.That(UnityEditor.EditorUtility.IsDirty(asset), Is.True);
+        }
+        finally
+        {
+            UnityEditorInternal.InternalEditorUtility.RemoveTag(tag);
+            SelectiveAssetSave.SaveProjectSettings();
+            ConduitTestAssets.CleanupTemporaryRoot();
+            ProjectSettingsRegistry.Invalidate();
+        }
+    }
+
+    [Test]
     public void AddedSortingLayerCanBeAssignedToARenderer()
     {
         string name = "Conduit_" + Guid.NewGuid().ToString("N");

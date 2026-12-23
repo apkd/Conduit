@@ -34,6 +34,15 @@ namespace Conduit.Runtime
             return value;
         }
 
+        /// <summary>Splits an array into the JSON of its elements.</summary>
+        internal static IReadOnlyList<string> ParseArray(string source)
+        {
+            var parser = new Parser(source);
+            var elements = parser.ParseArray();
+            parser.ExpectEnd();
+            return elements;
+        }
+
         struct Parser
         {
             readonly string source;
@@ -72,6 +81,27 @@ namespace Conduit.Runtime
             }
 
             internal string ReadString() => ReadString(materialize: true)!;
+
+            internal IReadOnlyList<string> ParseArray()
+            {
+                Expect('[');
+                var elements = new List<string>(8);
+                SkipWhitespace();
+                if (TryConsume(']'))
+                    return elements;
+
+                while (true)
+                {
+                    SkipWhitespace();
+                    var start = index;
+                    SkipValue();
+                    elements.Add(source.Substring(start, index - start));
+                    SkipWhitespace();
+                    if (TryConsume(']'))
+                        return elements;
+                    Expect(',');
+                }
+            }
 
             string? ReadString(bool materialize)
             {

@@ -2,9 +2,11 @@
 
 using System;
 using UnityEditor;
+using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using PrefabStageUtility = UnityEditor.SceneManagement.PrefabStageUtility;
 
 namespace Conduit
@@ -26,11 +28,11 @@ namespace Conduit
             if (target == null)
                 throw new ToolInputException("Resolved object was null.");
 
+            var stage = target.AsGameObject() is { } owner ? PrefabStageUtility.GetPrefabStage(owner) : null;
+            ThrowIfPackageIsImmutable(stage != null ? stage.assetPath : AssetDatabase.GetAssetPath(target));
+
             if (target is Material material)
                 return MaterialJsonOverwrite.Apply(material, json);
-
-            if (TryOverwriteOpenPrefabStageObject(target, json))
-                return target;
 
             if (target is GameObject or Component && PrefabUtility.IsPartOfPrefabAsset(target))
                 return OverwritePrefabAssetObject(target, json);
@@ -41,62 +43,51 @@ namespace Conduit
                 return target;
             }
 
-            OverwritePersistentObject(target, json);
+            OverwritePersistentObject(target, json, beforeJson);
             return target;
         }
 
-        static bool TryOverwriteOpenPrefabStageObject(Object target, string json)
+        // unity lets these files change, but the Package Manager can replace them at any time
+        static void ThrowIfPackageIsImmutable(string assetPath)
         {
-            var gameObject = target.AsGameObject();
-            if (gameObject == null)
-                return false;
-
-            var prefabStage = PrefabStageUtility.GetPrefabStage(gameObject);
-            if (prefabStage == null)
-                return false;
-
-            Undo.RecordObject(target, UndoName);
-            SceneObjectJson.Overwrite(target, json);
-            ApplyGameObjectNameOverwrite(target, json);
-            MarkPrefabOverrideIfNeeded(target);
-            EditorSceneManager.MarkSceneDirty(prefabStage.scene);
-            ConduitSceneCommandUtility.SavePrefabStage(prefabStage);
-            AssetDatabase.SaveAssets();
-            return true;
+            if (assetPath.Length > 0
+                && PackageInfo.FindForAssetPath(assetPath) is { source: not (PackageSource.Embedded or PackageSource.Local) } package)
+                throw new ToolInputException(
+                    $"'{assetPath}' belongs to the immutable package {package.name}@{package.version} ({package.source}). "
+                    + $"Copy the asset into Assets, or move the package into Packages/{package.name}, then edit that copy."
+                );
         }
 
         static Object OverwritePrefabAssetObject(Object target, string json)
         {
             if (AssetDatabase.GetAssetPath(target) is not { Length: > 0 } assetPath)
                 throw new ToolInputException("Could not resolve prefab asset path for overwrite target.");
+            // Unity loads an open prefab again when its asset changes
+            if (ConduitSceneCommandUtility.GetDirtyPrefabStage()?.assetPath == assetPath)
+                throw new ToolInputException(
+                    $"Prefab Mode has unsaved changes to '{assetPath}'. Use `{BridgeCommandTypes.SaveScenes}` or `{BridgeCommandTypes.DiscardScenes}` first, "
+                    + "or edit the object that is open in Prefab Mode.");
 
             var id = GlobalObjectId.GetGlobalObjectIdSlow(target);
-            var stage = PrefabStageUtility.GetCurrentPrefabStage();
-            bool inStage = stage != null && stage.assetPath == assetPath;
-            var root = inStage ? stage!.prefabContentsRoot : PrefabUtility.LoadPrefabContents(assetPath);
+            var root = PrefabUtility.LoadPrefabContents(assetPath);
             try
             {
                 var editable = FindPrefabTarget(root, target);
                 Undo.RecordObject(editable, UndoName);
                 EditorJsonUtility.FromJsonOverwrite(json, editable);
                 ApplyGameObjectNameOverwrite(editable, json);
+                JsonOverwritePayload.ThrowIfIgnored(json, EditorJsonUtility.ToJson(editable));
                 MarkPrefabOverrideIfNeeded(editable);
-                if (inStage)
-                    EditorSceneManager.MarkSceneDirty(stage!.scene);
                 PrefabUtility.SaveAsPrefabAsset(root, assetPath, out var saved);
                 if (!saved)
                     throw new ToolInputException($"Failed to save prefab '{assetPath}'.");
-                AssetDatabase.SaveAssets();
                 return GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id)
                        ?? throw new ToolInputException($"Could not reload prefab object '{id}'.");
             }
-            finally
-            {
-                if (!inStage)
-                    PrefabUtility.UnloadPrefabContents(root);
-            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
+        // also covers objects in Prefab Mode, which has a scene of its own
         static string OverwriteSceneObject(Object target, string json, string beforeJson)
         {
             var gameObject = target.AsGameObject()
@@ -106,25 +97,46 @@ namespace Conduit
             if (!scene.IsValid() || !scene.isLoaded)
                 throw new ToolInputException("Resolved scene object does not belong to a loaded scene.");
 
+            Undo.IncrementCurrentGroup();
+            var group = Undo.GetCurrentGroup();
             Undo.RecordObject(target, UndoName);
-            SceneObjectJson.Overwrite(target, json);
-            ApplyGameObjectNameOverwrite(target, json);
+            string afterJson;
+            try
+            {
+                SceneObjectJson.Overwrite(target, json);
+                ApplyGameObjectNameOverwrite(target, json);
+                afterJson = SceneObjectJson.ToJson(target);
+                JsonOverwritePayload.ThrowIfIgnored(json, afterJson);
+            }
+            catch
+            {
+                Undo.RevertAllDownToGroup(group); // the first fields may already have changed
+                throw;
+            }
             MarkPrefabOverrideIfNeeded(target);
-            var afterJson = SceneObjectJson.ToJson(target);
             if (beforeJson != afterJson)
                 EditorSceneManager.MarkSceneDirty(scene);
 
             return afterJson;
         }
 
-        static void OverwritePersistentObject(Object target, string json)
+        static void OverwritePersistentObject(Object target, string json, string beforeJson)
         {
             SerializedJsonValueDecoder.ValidateEditablePersistentAsset(target);
 
             Undo.RecordObject(target, UndoName);
             EditorJsonUtility.FromJsonOverwrite(json, target);
+            try
+            {
+                JsonOverwritePayload.ThrowIfIgnored(json, EditorJsonUtility.ToJson(target));
+            }
+            catch
+            {
+                EditorJsonUtility.FromJsonOverwrite(beforeJson, target);
+                throw;
+            }
             EditorUtility.SetDirty(target);
-            AssetDatabase.SaveAssets();
+            SelectiveAssetSave.Save(target);
         }
 
         static void ApplyGameObjectNameOverwrite(Object target, string json)

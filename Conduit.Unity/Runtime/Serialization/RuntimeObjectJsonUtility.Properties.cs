@@ -130,7 +130,10 @@ namespace Conduit.Runtime
                 && member.IsObject
                 && TrySerializeValue(currentValue, type, out var currentJson)
                 && IsJsonObject(currentJson))
+            {
+                RequireKnownFields(RuntimeJsonObject.Parse(currentJson), RuntimeJsonObject.Parse(source), member.Name);
                 source = MergeObjects(currentJson, source);
+            }
 
             return JsonUtility.FromJson(source, type);
         }

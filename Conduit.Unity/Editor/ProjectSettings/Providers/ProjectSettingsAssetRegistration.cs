@@ -64,7 +64,7 @@ namespace Conduit
                     registry,
                     $"{prefix}.{name}",
                     asset,
-                    AssetDatabase.SaveAssets,
+                    () => SelectiveAssetSave.Save(asset),
                     mapPath
                 );
             }

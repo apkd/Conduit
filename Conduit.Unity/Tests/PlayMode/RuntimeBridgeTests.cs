@@ -306,6 +306,42 @@ public sealed class RuntimeBridgeTests
     }
 
     [Test]
+    public void RuntimeScriptPatchRejectsFieldsThatUnityWouldIgnore()
+    {
+        var settings = ScriptableObject.CreateInstance<PatchTarget>();
+        try
+        {
+            foreach (var payload in new[]
+                     {
+                         "{\"countr\":5}", "{\"nested\":{\"heigth\":5}}", "{\"nested\":5}",
+                         "{\"count\":{\"value\":5}}", "{\"count\":5,\"items\":[{\"height\":1}, {\"heigth\":5}]}",
+                     })
+                Assert.Throws<ToolInputException>(() => RuntimeObjectJsonUtility.FromJsonOverwrite(settings, payload), payload);
+
+            var result = RuntimeObjectJsonUtility.FromJsonOverwrite(settings, "{\"count\":5,\"nested\":{\"height\":6}}");
+            Assert.That(result, Is.EqualTo("Applied changes:\n- count\n- nested.height"));
+            Assert.That((settings.count, settings.nested.height), Is.EqualTo((5, 6f)));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(settings);
+        }
+    }
+
+    sealed class PatchTarget : ScriptableObject
+    {
+        public int count;
+        public Nested nested = new();
+        public Nested[] items = { new() };
+
+        [Serializable]
+        internal sealed class Nested
+        {
+            public float height;
+        }
+    }
+
+    [Test]
     public async Task RuntimeShowIncludesComponentsAndWritableProperties()
     {
         var gameObject = new GameObject("Conduit Runtime Show State");

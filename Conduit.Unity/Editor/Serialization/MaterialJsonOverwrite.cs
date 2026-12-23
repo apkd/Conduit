@@ -67,7 +67,7 @@ namespace Conduit
                 target.SetOverrideTag(pair.Key, pair.Value);
 
             EditorUtility.SetDirty(target);
-            AssetDatabase.SaveAssets();
+            SelectiveAssetSave.Save(target);
             var assetPath = AssetDatabase.GetAssetPath(target);
             if (string.IsNullOrWhiteSpace(assetPath))
                 return target;

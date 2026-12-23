@@ -60,6 +60,33 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void FromJsonOverwrite_LeavesOtherUnsavedAssetsInMemory()
+    {
+        var targetPath = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Target_{Guid.NewGuid():N}.asset");
+        var otherPath = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Unsaved_{Guid.NewGuid():N}.asset");
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        var other = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            AssetDatabase.CreateAsset(target, targetPath);
+            AssetDatabase.CreateAsset(other, otherPath);
+            AssetDatabase.SaveAssetIfDirty(target);
+            AssetDatabase.SaveAssetIfDirty(other);
+            EditorUtility.SetDirty(other);
+
+            ConduitObjectJsonUtility.FromJsonOverwrite(targetPath, "{\"MonoBehaviour\":{\"layers\":[\"Saved\"]}}");
+
+            Assert.That(File.ReadAllText(targetPath), Does.Contain("Saved"));
+            Assert.That(EditorUtility.IsDirty(other), Is.True);
+        }
+        finally
+        {
+            AssetDatabase.DeleteAsset(otherPath);
+            DeleteTemporaryAsset(targetPath);
+        }
+    }
+
+    [Test]
     public void ScriptableObjectReplaysItsExportedAssetReference()
     {
         var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"RoundTrip_{Guid.NewGuid():N}.asset");
@@ -80,6 +107,46 @@ public sealed partial class ConduitMcpToolsTests
             Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"Camera\":{}}"));
         }
         finally { DeleteTemporaryAsset(path); }
+    }
+
+    [Test]
+    public void FromJsonOverwrite_RejectsUnknownFieldsOfElementsAddedToAnEmptyArray()
+    {
+        var path = ConduitTestAssets.GetTemporaryPath("UnitTests", $"Elements_{Guid.NewGuid():N}.asset");
+        var target = ScriptableObject.CreateInstance<ProjectSettingsArrayFixture>();
+        try
+        {
+            AssetDatabase.CreateAsset(target, path);
+
+            Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(
+                path, "{\"layers\":[\"Changed\"],\"areas\":[{\"m_Centre\":{\"x\":1}}]}"));
+            Assert.That(target.areas, Is.Empty);
+            Assert.That(target.layers, Has.None.EqualTo("Changed"));
+
+            ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"areas\":[{\"m_Center\":{\"x\":1,\"y\":0,\"z\":0}}]}");
+            Assert.That(target.areas.Single().center, Is.EqualTo(Vector3.right));
+        }
+        finally { DeleteTemporaryAsset(path); }
+    }
+
+    [Test]
+    public void FromJsonOverwrite_RefusesAssetsInImmutablePackages()
+    {
+        var path = AssetDatabase.FindAssets("t:Material", new[] { "Packages" })
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .FirstOrDefault(p => p.EndsWith(".mat") && UnityEditor.PackageManager.PackageInfo.FindForAssetPath(p) is
+                { source: UnityEditor.PackageManager.PackageSource.BuiltIn or UnityEditor.PackageManager.PackageSource.Registry });
+        if (path == null)
+            Assert.Ignore("No installed package contains a material.");
+
+        var before = File.ReadAllBytes(path);
+        var renderQueue = LoadMaterial(path!).renderQueue;
+        var error = Assert.Throws<ToolInputException>(() =>
+            ConduitObjectJsonUtility.FromJsonOverwrite(path!, "{\"Material\":{\"m_CustomRenderQueue\":1234}}"));
+
+        Assert.That(error!.Message, Does.Contain("immutable package"));
+        Assert.That(LoadMaterial(path!).renderQueue, Is.EqualTo(renderQueue));
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
     }
 
     [Test]
@@ -603,9 +670,8 @@ public sealed partial class ConduitMcpToolsTests
 
         var query = ConduitObjectId.FormatObjectId(camera);
         var originalName = camera!.gameObject.name;
-        var result = ConduitObjectJsonUtility.FromJsonOverwrite(query, $"{{\"Camera\":{{\"m_Name\":\"{name}\"}}}}");
+        Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(query, $"{{\"Camera\":{{\"m_Name\":\"{name}\"}}}}"));
         Assert.That(camera.gameObject.name, Is.EqualTo(originalName));
-        Assert.That(result, Does.Not.Contain("GameObject.m_Name"));
     }
 
     [Test]
@@ -620,8 +686,40 @@ public sealed partial class ConduitMcpToolsTests
             "{\"Transform\":{\"m_Name\":\"WrongWrapper\"}}"));
 
         Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Message, Is.EqualTo("JSON wrapper 'Transform' does not match target type 'GameObject'."));
+        Assert.That(exception!.Message, Does.Contain("'Transform'").And.Contain("'GameObject'"));
         Assert.That(gameObject.name, Is.EqualTo(originalName));
+    }
+
+    [TestCase("{\"m_Mass\":3}")]
+    [TestCase("{\"Rigidbody\":{\"m_Mass\":3}}")]
+    [TestCase("{\"Component\":{\"m_Mass\":3}}")]
+    public void FromJsonOverwrite_AppliesPayloadsWithAnyUsableWrapper(string json)
+    {
+        var owner = new GameObject("Payload owner", typeof(Rigidbody));
+        try
+        {
+            var body = owner.GetComponent<Rigidbody>();
+            Assert.That(ConduitObjectJsonUtility.FromJsonOverwrite(ConduitObjectId.FormatObjectId(body), json), Does.StartWith("Applied changes:"));
+            Assert.That(body.mass, Is.EqualTo(3));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(owner); }
+    }
+
+    [TestCase("{\"Rigidbody\":{\"m_Mass\":3,\"m_Weight\":4}}", "m_Weight")]
+    [TestCase("{\"Rigidbody\":{\"m_Mass\":3,\"m_IncludeLayers\":{\"bits\":4}}}", "m_IncludeLayers.bits")]
+    [TestCase("{\"Rigidbody\":{\"m_Mass\":3,\"m_IncludeLayers\":[4]}}", "m_IncludeLayers")]
+    [TestCase("{\"Rigidbody\":{\"m_Mass\":3", "Invalid JSON")]
+    public void FromJsonOverwrite_RejectsWhatUnityWouldIgnore(string json, string expected)
+    {
+        var owner = new GameObject("Payload owner", typeof(Rigidbody));
+        try
+        {
+            var body = owner.GetComponent<Rigidbody>();
+            var exception = Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(ConduitObjectId.FormatObjectId(body), json));
+            Assert.That(exception!.Message, Does.Contain(expected));
+            Assert.That(body.mass, Is.EqualTo(1));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(owner); }
     }
 
     [Test]
@@ -639,5 +737,25 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(info.type, Is.EqualTo("FormatException"));
             Assert.That(info.message, Does.Contain("Input string"));
         }
+    }
+
+    [Test]
+    public void FromJsonOverwrite_FailureLeavesASceneObjectUnchanged()
+    {
+        var owner = new GameObject("Payload owner", typeof(SkinnedMeshRenderer));
+        try
+        {
+            // the empty list hides until after the write that it cannot hold a reference
+            var renderer = owner.GetComponent<SkinnedMeshRenderer>();
+            var query = ConduitObjectId.FormatObjectId(renderer);
+            var before = ConduitObjectJsonUtility.ToJson(query);
+            var dirty = owner.scene.isDirty;
+            var id = ConduitObjectId.GetObjectId(owner);
+            Assert.Throws<ToolInputException>(() => ConduitObjectJsonUtility.FromJsonOverwrite(query,
+                $"{{\"SkinnedMeshRenderer\":{{\"m_Enabled\":false,\"m_BlendShapeWeights\":[{{\"instanceID\":{id}}}]}}}}"));
+            Assert.That(ConduitObjectJsonUtility.ToJson(query), Is.EqualTo(before));
+            Assert.That(owner.scene.isDirty, Is.EqualTo(dirty));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(owner); }
     }
 }
