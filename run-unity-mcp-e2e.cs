@@ -383,19 +383,12 @@ static string ResolveRepoRoot(string? overridePath)
 
 static string ResolveProjectPath(string repoRoot, string? overridePath)
 {
-    if (!string.IsNullOrWhiteSpace(overridePath))
-    {
-        var normalized = NormalizePath(overridePath);
-        EnsureDirectoryExists(normalized, "Unity project");
-        return normalized;
-    }
+    var path = string.IsNullOrWhiteSpace(overridePath)
+        ? Path.Combine(repoRoot, "playground", "basic")
+        : NormalizePath(overridePath);
 
-    var sibling = Path.GetFullPath(Path.Combine(repoRoot, "..", "conduit-test"));
-    if (IsUnityProject(sibling))
-        return sibling;
-
-    throw new DirectoryNotFoundException(
-        $"Default Unity project was not found next to '{repoRoot}'. Pass --project <path>.");
+    EnsureDirectoryExists(path, "Unity project (set it with --project)");
+    return path;
 }
 
 static string ResolveResultsPath(string? overridePath)
@@ -469,11 +462,6 @@ static IEnumerable<string> EnumerateUnityEditorPathCandidates(string editorVersi
 
 static string NormalizePath(string path) =>
     Path.GetFullPath(path);
-
-static bool IsUnityProject(string path) =>
-    Directory.Exists(path)
-    && File.Exists(Path.Combine(path, "ProjectSettings", "ProjectVersion.txt"))
-    && File.Exists(Path.Combine(path, "Packages", "manifest.json"));
 
 static string? FindExecutableOnPath(string executableName)
 {
@@ -654,7 +642,7 @@ static void PrintUsage()
     builder.AppendLine();
     builder.AppendLine("Options:");
     builder.AppendLine("  --repo <path>       Repository root. Defaults to walking up from the current directory.");
-    builder.AppendLine("  --project <path>    Unity project path. Defaults to ../conduit-test.");
+    builder.AppendLine("  --project <path>    Unity project path. Defaults to playground/basic in the repository.");
     builder.AppendLine("  --unity <path>      Unity editor path. Defaults to the version from ProjectVersion.txt.");
     builder.AppendLine("  --unity-wrapper <x> Optional Unity launcher wrapper. Use none, auto, or a wrapper path.");
     builder.AppendLine("                      Defaults to auto on NixOS and none elsewhere.");

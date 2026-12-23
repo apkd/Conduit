@@ -128,6 +128,12 @@ namespace Conduit
             }
         }
 
+        internal static void DisconnectClients()
+        {
+            foreach (var session in clientSessions.Values)
+                ClearConnection(session);
+        }
+
         internal static void RefreshClientHandshakes()
         {
             Interlocked.Increment(ref handshakeGeneration);

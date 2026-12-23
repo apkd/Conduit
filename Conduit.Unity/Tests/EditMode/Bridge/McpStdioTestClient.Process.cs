@@ -132,6 +132,10 @@ namespace Conduit
                     yield return Path.Combine(repoRoot, "Conduit.Server", "Conduit.csproj");
             }
 
+            // a symlinked package resolves inside the project, which can itself live in the checkout.
+            for (var directory = Directory.GetParent(ConduitProjectIdentity.GetProjectPath()); directory != null; directory = directory.Parent)
+                yield return Path.Combine(directory.FullName, "Conduit.Server", "Conduit.csproj");
+
             foreach (var repoRoot in fallbackRepoRoots)
                 yield return Path.Combine(repoRoot, "Conduit.Server", "Conduit.csproj");
         }

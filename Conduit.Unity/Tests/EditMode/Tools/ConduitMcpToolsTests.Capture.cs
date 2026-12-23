@@ -312,14 +312,23 @@ public sealed partial class ConduitMcpToolsTests
     {
         RequireInteractiveEditorWindows();
 
-        var result = await InvokeScreenshotWithoutDesktopFocusChangeAsync(MaterialAsset);
+        // the shared material fixture disables its shader's only pass, which leaves its preview blank.
+        var assetPath = CreateTemporaryMaterialAsset(MaterialShaderAsset);
         try
         {
-            AssertCapturedImagesHaveVisualVariation(result);
+            var result = await InvokeScreenshotWithoutDesktopFocusChangeAsync(assetPath);
+            try
+            {
+                AssertCapturedImagesHaveVisualVariation(result);
+            }
+            finally
+            {
+                DeleteCapturedImages(result);
+            }
         }
         finally
         {
-            DeleteCapturedImages(result);
+            DeleteTemporaryAsset(assetPath);
         }
     }
 
