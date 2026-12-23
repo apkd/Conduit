@@ -17,64 +17,14 @@ namespace Conduit.Runtime
                 clientsDirectory,
                 "request.json"
             );
+            Func<string, Stream>? openInput = readFifoSynchronously ? path => new RuntimeWineFifoStream(path) : null;
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
                     foreach (var clientDirectory in Directory.EnumerateDirectories(clientsDirectory))
-                    {
-                        var publicationPath = Path.Combine(clientDirectory, "request.json");
-                        var acceptedPath = Path.Combine(clientDirectory, "accepted.json");
-                        if (!File.Exists(publicationPath))
-                            continue;
-
-                        try
-                        {
-                            File.Move(publicationPath, acceptedPath);
-                        }
-                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                        {
-                            continue;
-                        }
-
-                        Stream? input = null;
-                        FileStream? output = null;
-                        try
-                        {
-                            var inputPath = Path.Combine(clientDirectory, "to-unity.fifo");
-                            input = readFifoSynchronously
-                                ? new RuntimeWineFifoStream(inputPath)
-                                : BridgeFifoStreams.OpenRead(inputPath);
-                            output = new(
-                                Path.Combine(clientDirectory, "from-unity.fifo"),
-                                FileMode.Open,
-                                FileAccess.Write,
-                                FileShare.ReadWrite,
-                                4096,
-                                FileOptions.Asynchronous
-                            );
-                            File.WriteAllText(
-                                Path.Combine(clientDirectory, "connected"),
-                                string.Empty
-                            );
-                            _ = RunClientAsync(
-                                new RuntimeDuplexConnection(
-                                    input,
-                                    output,
-                                    static () => true,
-                                    readSynchronously: readFifoSynchronously
-                                ),
-                                ct
-                            );
-                            input = null;
-                            output = null;
-                        }
-                        finally
-                        {
-                            input?.Dispose();
-                            output?.Dispose();
-                        }
-                    }
+                        if (BridgeFifoStreams.TryAccept(clientDirectory, openInput) is var (input, output))
+                            _ = ServeAsync(clientDirectory, new RuntimeDuplexConnection(input, output, static () => true, readFifoSynchronously));
 
                     await publicationWatcher.WaitAsync(ct);
                 }
@@ -87,6 +37,12 @@ namespace Conduit.Runtime
                     Debug.LogWarning($"Conduit player FIFO accept failed: {exception.Message}");
                     await DelayAfterFailureAsync(ct);
                 }
+            }
+
+            async Task ServeAsync(string clientDirectory, RuntimeDuplexConnection connection)
+            {
+                await RunClientAsync(connection, ct);
+                BridgeFifoStreams.Remove(clientDirectory);
             }
         }
     }

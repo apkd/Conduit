@@ -8,6 +8,7 @@ public sealed class UnityPlayerDiscovery
 {
     const int DescriptorCachePruneThreshold = 64;
     static readonly TimeSpan leaseLifetime = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan abandonedAfter = TimeSpan.FromHours(1);
     static readonly Lazy<string[]> defaultDiscoveryRoots = new(ConduitIpcPaths.GetDiscoveryRoots);
     internal static readonly TimeSpan ResolutionRetryDelay = TimeSpan.FromMilliseconds(25);
     readonly TimeProvider timeProvider;
@@ -28,10 +29,16 @@ public sealed class UnityPlayerDiscovery
         this.getDiscoveryRoots = getDiscoveryRoots;
     }
 
+    /// <summary>Lists the players that renewed their lease recently, and deletes what dead players left behind.</summary>
     internal BridgeEndpointDescriptor[] Discover()
     {
         var now = timeProvider.GetUtcNow();
-        List<BridgeEndpointDescriptor>? endpoints = null;
+        return Scan(now).Where(player => now - player.LastSeen <= leaseLifetime).Select(player => player.Endpoint).ToArray();
+    }
+
+    List<(BridgeEndpointDescriptor Endpoint, DateTimeOffset LastSeen)> Scan(DateTimeOffset now)
+    {
+        List<(BridgeEndpointDescriptor, DateTimeOffset)> players = [];
         foreach (var root in getDiscoveryRoots())
         {
             var endpointRoot = Path.Combine(root, "endpoints");
@@ -47,15 +54,22 @@ public sealed class UnityPlayerDiscovery
 
                     var descriptor = ReadDescriptor(endpointDirectory, out var lastSeen);
                     if (descriptor is null
-                        || descriptor.ProtocolVersion != BridgeProtocol.Version
                         || descriptor.EndpointKind != BridgeEndpointKinds.Player
                         || descriptor.Platform.EndsWith("Editor", StringComparison.OrdinalIgnoreCase)
-                        || descriptor.ProcessId <= 0
-                        || now - lastSeen > leaseLifetime)
+                        || descriptor.ProcessId <= 0)
                         continue;
 
+                    if (now - lastSeen > abandonedAfter && !IsRunning(descriptor, lastSeen))
+                    {
+                        try { Directory.Delete(endpointDirectory, recursive: true); }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // still in use
+                        continue;
+                    }
+
+                    if (descriptor.ProtocolVersion != BridgeProtocol.Version)
+                        continue;
                     descriptor.EndpointDirectoryPath = endpointDirectory;
-                    (endpoints ??= []).Add(descriptor);
+                    players.Add((descriptor, lastSeen));
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -69,7 +83,17 @@ public sealed class UnityPlayerDiscovery
                 if (!File.Exists(path))
                     descriptorCache.TryRemove(path, out _);
 
-        return endpoints is null ? [] : [.. endpoints];
+        return players;
+
+        // a suspended player stops renewing its lease. a process that started later merely reuses the ID.
+        static bool IsRunning(BridgeEndpointDescriptor player, DateTimeOffset lastSeen)
+        {
+            if (!player.CanMonitorProcess)
+                return false;
+
+            using var process = ProcessInspection.TryGetProcess(player.ProcessId);
+            return process != null && process.StartTime.ToUniversalTime() <= lastSeen;
+        }
     }
 
     internal BridgeEndpointDescriptor[] FindForProject(string projectPath)
@@ -87,24 +111,21 @@ public sealed class UnityPlayerDiscovery
         return matches is null ? [] : [.. matches];
     }
 
+    /// <summary>Whether the player's endpoint still exists. A player that is paused in a debugger does not respond, but can continue.</summary>
+    internal bool IsKnown(PlayerSelector selector) =>
+        Scan(timeProvider.GetUtcNow()).Any(player => player.Endpoint.ProcessId == selector.ProcessId);
+
     internal PlayerEndpointResolution Resolve(PlayerSelector selector)
     {
-        BridgeEndpointDescriptor? match = null;
-        var matchCount = 0;
-        foreach (var endpoint in Discover())
+        var now = timeProvider.GetUtcNow();
+        var players = Scan(now).Where(player => player.Endpoint.ProcessId == selector.ProcessId).ToArray();
+        var live = players.Where(player => now - player.LastSeen <= leaseLifetime).ToArray();
+        return live switch
         {
-            if (endpoint.ProcessId != selector.ProcessId)
-                continue;
-
-            match ??= endpoint;
-            matchCount++;
-        }
-
-        return matchCount switch
-        {
-            0 => PlayerEndpointResolution.NotFound(selector),
-            1 => PlayerEndpointResolution.Found(match!),
-            _ => PlayerEndpointResolution.Ambiguous(selector, matchCount),
+            [var player]                    => PlayerEndpointResolution.Found(player.Endpoint),
+            [] when players.Length > 0      => PlayerEndpointResolution.Gone(selector, players.Max(player => player.LastSeen)),
+            []                              => PlayerEndpointResolution.NotFound(selector),
+            _                               => PlayerEndpointResolution.Ambiguous(selector, live.Length),
         };
     }
 
@@ -113,7 +134,7 @@ public sealed class UnityPlayerDiscovery
         CancellationToken ct)
     {
         var resolution = Resolve(selector);
-        if (resolution.Endpoint is not null || resolution.IsAmbiguous)
+        if (resolution.Endpoint is not null)
             return resolution;
 
         await Task.Delay(ResolutionRetryDelay, timeProvider, ct);

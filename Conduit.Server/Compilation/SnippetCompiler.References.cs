@@ -9,7 +9,14 @@ public sealed partial class SnippetCompiler
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var flight = referenceFlights.GetOrAdd(target, static _ => new());
+        if (!referenceFlights.TryGetValue(target, out var flight))
+        {
+            // every player run adds a process ID, so forget the players that are gone.
+            foreach (var key in referenceFlights.Keys)
+                if (PlayerSelector.TryParse(key, out var player) && !bridgeClient.IsPlayerLive(player))
+                    referenceFlights.TryRemove(key, out _);
+            flight = referenceFlights.GetOrAdd(target, static _ => new());
+        }
         Task<CompilationReferencePaths> task;
         lock (flight)
         {
@@ -200,6 +207,7 @@ public sealed partial class SnippetCompiler
                 "player-references"
             );
             Directory.CreateDirectory(directory);
+            DeleteUnusedFiles(directory);
             var paths = new Dictionary<string, string>(references.Count, StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < references.Count; index++)
             {
@@ -217,7 +225,9 @@ public sealed partial class SnippetCompiler
                     );
 
                 var path = Path.Combine(directory, artifact.Sha256 + ".dll");
-                if (!FileMatches(path, bytes))
+                if (FileMatches(path, bytes))
+                    File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+                else
                     File.WriteAllBytes(path, bytes);
 
                 downloadedReferences[reference.Id] = path;
@@ -225,6 +235,18 @@ public sealed partial class SnippetCompiler
             }
 
             return ReferenceFetchBatchResult.Succeeded(paths);
+
+            // a server that still needs a deleted file downloads it again.
+            static void DeleteUnusedFiles(string directory)
+            {
+                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.dll"))
+                    try
+                    {
+                        if (file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-7))
+                            file.Delete();
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
 
             static bool FileMatches(string path, byte[] expected)
             {

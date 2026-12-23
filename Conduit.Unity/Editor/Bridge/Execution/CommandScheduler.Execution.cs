@@ -124,8 +124,6 @@ namespace Conduit
                         BridgeCommandKind.Record => await RecordTool.ExecuteAsync(operation),
                         BridgeCommandKind.Reflect => ReflectionTool.Reflect(operation.Args),
                         BridgeCommandKind.ViewIl => ViewIlTool.Execute(operation.Target ?? string.Empty),
-                        BridgeCommandKind.CompilationReferences => CompilationReferencesTool.GetManifest(),
-                        BridgeCommandKind.AssemblyBlob => CompilationReferencesTool.GetAssemblyBlobs(operation.Args),
                         _ => BridgeCommandResult.UnsupportedEditorTool(operation.CommandType),
                     };
             }
@@ -138,7 +136,7 @@ namespace Conduit
                 result = BridgeCommandResult.FromException(exception);
             }
 
-            if (reloading)
+            if (reloading || !schedule.IsRunning(operation))
                 return;
             FinishOperation(operation, result);
             await PublishResultAsync(operation, result);
@@ -222,7 +220,10 @@ namespace Conduit
                 if (operation.Kind == BridgeCommandKind.DiscardScenes && operation != activeOperation)
                     WithdrawQueuedDiscard(operation);
                 else
+                {
                     operation.ClientID = 0;
+                    operation.DetachedAt = clock();
+                }
             }
             UpdateSnapshot();
         }

@@ -16,6 +16,7 @@ namespace Conduit
         {
             this.pendingResultExpiry = pendingResultExpiry;
             ActiveCommandType = schedule.ActiveCommandType;
+            RunningCommands = schedule.DescribeRunning();
             var operations = schedule.Operations;
             if (operations.Count == 0)
                 return;
@@ -35,6 +36,7 @@ namespace Conduit
         }
 
         internal string? ActiveCommandType { get; }
+        internal string RunningCommands { get; }
         internal bool HasOutstandingWork => firstClient >= 0 || HasReconnectableWorkForAnyClient();
 
         internal bool HasOutstandingClientWork(int clientId)

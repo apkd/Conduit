@@ -133,8 +133,8 @@ namespace Conduit
             this.commandKind = commandKind;
             ClearCompilerMessages();
             InstallHooks();
+            ResetSettlementState();
             refreshReturned = true;
-            idleUpdateCount = IdleSettleUpdates;
             TryFinish(countIdleUpdate: false);
         }
 

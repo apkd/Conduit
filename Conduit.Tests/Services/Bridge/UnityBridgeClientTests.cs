@@ -44,7 +44,6 @@ public sealed partial class UnityBridgeClientTests
         static readonly byte[] Newline = [(byte)'\n'];
         readonly CancellationTokenSource cts = new();
         readonly string projectPath;
-        readonly int editorProcessId;
         readonly int handshakeProtocolVersion;
         readonly string endpointKind;
         readonly bool coalesceCommandResponses;
@@ -79,7 +78,7 @@ public sealed partial class UnityBridgeClientTests
             string endpointKind)
         {
             this.projectPath = projectPath;
-            this.editorProcessId = editorProcessId;
+            EditorProcessId = editorProcessId;
             this.handshakeProtocolVersion = handshakeProtocolVersion;
             this.endpointKind = endpointKind;
             this.coalesceCommandResponses = coalesceCommandResponses;
@@ -106,6 +105,7 @@ public sealed partial class UnityBridgeClientTests
         public Func<JsonNode, IEnumerable<BridgeMessage>>? ProgressAfterAck { get; set; }
         public Action<JsonObject>? RefreshHello { get; set; }
         public string EditorLogPath { get; set; } = "";
+        public int EditorProcessId { get; set; }
         public bool WithholdFirstResult { get; set; }
         public TaskCompletionSource? HoldBeforeFirstAck { get; set; }
 
@@ -210,7 +210,7 @@ public sealed partial class UnityBridgeClientTests
             var handshakeReceived = false;
             try
             {
-                using var reader = BridgeTransport.FifoLineReader.Open(Path.Combine(clientDirectory, "to-unity.fifo"));
+                using var reader = FifoLineReader.Open(Path.Combine(clientDirectory, "to-unity.fifo"));
                 await using var output = OpenResponseWriter(Path.Combine(clientDirectory, "from-unity.fifo"));
                 await File.WriteAllTextAsync(
                     Path.Combine(clientDirectory, "connected"),
@@ -231,7 +231,7 @@ public sealed partial class UnityBridgeClientTests
                         ["project_path"] = projectPath,
                         ["display_name"] = Path.GetFileName(projectPath),
                         ["unity_version"] = "6000.3.10f1",
-                        ["editor_process_id"] = editorProcessId,
+                        ["editor_process_id"] = EditorProcessId,
                         ["editor_log_path"] = EditorLogPath,
                         ["endpoint_kind"] = endpointKind,
                         ["session_instance_id"] = changeSessionOnReconnect
@@ -387,7 +387,7 @@ public sealed partial class UnityBridgeClientTests
             static FileStream OpenResponseWriter(string path)
             {
                 // keep a reader open during setup so an abandoned client cannot block open(2)
-                using var keeper = BridgeTransport.FifoLineReader.Open(path);
+                using var keeper = FifoLineReader.Open(path);
                 return new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 4096, FileOptions.Asynchronous);
             }
         }

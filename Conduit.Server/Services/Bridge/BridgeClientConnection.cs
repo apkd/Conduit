@@ -12,14 +12,17 @@ namespace Conduit;
 
 sealed class BridgeClientConnection : IAsyncDisposable
 {
+    static readonly TimeSpan idleLimit = TimeSpan.FromSeconds(BridgeContract.IdleCloseSeconds - 5);
     readonly BridgeTransport transport;
     readonly BridgeProjectHandshake handshake;
     readonly ILogger<UnityBridgeClient> logger;
     readonly string? endpointDirectory;
+    readonly TimeProvider clock;
     readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new(StringComparer.Ordinal);
     readonly SemaphoreSlim writeGate = new(1, 1);
     readonly CancellationTokenSource receiveCts = new();
     readonly Task receiveTask;
+    long lastSent;
     int disconnected;
     int disposed;
 
@@ -27,16 +30,27 @@ sealed class BridgeClientConnection : IAsyncDisposable
         BridgeTransport transport,
         BridgeProjectHandshake handshake,
         ILogger<UnityBridgeClient> logger,
-        string? endpointDirectory = null)
+        string? endpointDirectory = null,
+        TimeProvider? clock = null)
     {
         this.transport = transport;
         this.handshake = handshake;
         this.logger = logger;
         this.endpointDirectory = endpointDirectory;
+        this.clock = clock ?? TimeProvider.System;
+        lastSent = this.clock.GetTimestamp();
         receiveTask = ReceiveAsync();
     }
 
     internal bool IsConnected => Volatile.Read(ref disconnected) == 0;
+
+    /// <summary>
+    /// False shortly before an Editor closes an idle connection.
+    /// A request that crosses with the close is lost, and nobody can tell whether it ran.
+    /// </summary>
+    internal bool CanTakeRequest => IsConnected
+        && (handshake.IsPlayer || !pendingRequests.IsEmpty || clock.GetElapsedTime(Volatile.Read(ref lastSent)) < idleLimit);
+
     internal BridgeProjectHandshake Handshake => handshake;
 
     string DescribeRequest(string requestId, string commandType, string phase)
@@ -124,6 +138,7 @@ sealed class BridgeClientConnection : IAsyncDisposable
                 throw new IOException("The Unity bridge connection is closed.");
 
             await transport.WritePayloadAsync(BridgeProtocol.Serialize(message), ct);
+            Volatile.Write(ref lastSent, clock.GetTimestamp());
             return true;
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException)
@@ -311,8 +326,8 @@ sealed class BridgeClientConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) { }
 
-        receiveCts.Dispose();
-        writeGate.Dispose();
+        // a writer may still be leaving with its transport error, so the gate and the token source stay usable.
+        // neither holds a native resource.
     }
 
     internal sealed class PendingRequest(

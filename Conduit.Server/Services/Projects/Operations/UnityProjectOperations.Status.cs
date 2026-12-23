@@ -14,6 +14,12 @@ public sealed partial class UnityProjectOperations
             return await StatusPlayerAsync(playerSelector, ct);
         if (processController.DescribeRestart(normalizedProjectPath, includeTail: false) is { } restart)
             return restart;
+        if (!bridgeClient.TryGetLiveHandshake(normalizedProjectPath, out _)
+            && environmentInspector.ReadReloadDuration(normalizedProjectPath) is { } reload)
+            return environmentInspector.FormatPingFailure(
+                environmentInspector.Inspect(normalizedProjectPath),
+                ToolExecutionResult.NotConnected(normalizedProjectPath, $"{DescribeReload(reload)} Other tools wait until it finishes.")
+            );
 
         var usage = new StatusUsageState();
         string AppendPlayers(string report) =>

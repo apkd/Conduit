@@ -13,10 +13,13 @@ namespace Conduit
             BridgeCommandResult result;
             try
             {
-                if (command.command_type == BridgeCommandTypes.Restart)
-                    result = isClientConnected(clientId) ? RestartTool.RequestExit() : BridgeCommandResult.RequestCancelled();
-                else
-                    result = BridgeCommandResult.Success(StatusTool.Status(Array.IndexOf(command.args, BridgeContract.UnsavedAssetsArgument) >= 0));
+                result = command.command_type switch
+                {
+                    BridgeCommandTypes.Restart => isClientConnected(clientId) ? RestartTool.RequestExit() : BridgeCommandResult.RequestCancelled(),
+                    BridgeCommandTypes.CompilationReferences => CompilationReferencesTool.GetManifest(),
+                    BridgeCommandTypes.AssemblyBlob => CompilationReferencesTool.GetAssemblyBlobs(command.args),
+                    _ => BridgeCommandResult.Success(StatusTool.Status(Array.IndexOf(command.args, BridgeContract.UnsavedAssetsArgument) >= 0)),
+                };
             }
             catch (Exception exception)
             {

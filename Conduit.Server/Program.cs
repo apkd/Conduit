@@ -11,6 +11,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Conduit;
+using ModelContextProtocol.Protocol;
 using ZLogger;
 
 const string AgentInstructionsText =
@@ -175,7 +176,13 @@ static async Task RunStdioAsync(string? logFile, int? clientTimeout)
         .WithStdioServerTransport()
         .WithTools<UnityTools>(CreateToolSerializerOptions());
 
-    await builder.Build().RunAsync();
+    var host = builder.Build();
+    // a closed input means that the client is gone. nobody waits for its calls anymore, so cancel them and exit.
+    _ = host.Services.GetRequiredService<ITransport>().MessageReader.Completion.ContinueWith(
+        _ => host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication(),
+        TaskScheduler.Default
+    );
+    await host.RunAsync();
 }
 
 static async Task<int> RunHttpAsync(

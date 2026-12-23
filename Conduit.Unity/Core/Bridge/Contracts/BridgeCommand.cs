@@ -17,6 +17,7 @@ namespace Conduit
         public bool track_usage;
         public bool include_background_logs;
         public bool include_timings;
+        public bool attach_only;
         internal BridgeTimings? Timings { get; set; }
         public string[] args = Array.Empty<string>();
         public BridgeArtifact[] artifacts = Array.Empty<BridgeArtifact>();
@@ -31,6 +32,8 @@ namespace Conduit
         public bool? TrackUsage { get => track_usage ? true : null; set => track_usage = value == true; }
         public bool? IncludeBackgroundLogs { get => include_background_logs ? true : null; set => include_background_logs = value == true; }
         public bool? IncludeTimings { get => include_timings ? true : null; set => include_timings = value == true; }
+        /// <summary>Repeats an acknowledged command to get its result. Unity must not run it again if it no longer knows the request.</summary>
+        public bool? AttachOnly { get => attach_only ? true : null; set => attach_only = value == true; }
         public string[] Args { get => args; set => args = value; }
         public BridgeArtifact[] Artifacts { get => artifacts; set => artifacts = value; }
     }

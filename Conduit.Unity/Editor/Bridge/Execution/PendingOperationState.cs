@@ -24,6 +24,9 @@ namespace Conduit
         internal bool IsAcknowledged;
         internal SnippetCancellation? Cancellation;
         internal ToolLogCapture? SnippetLogs;
+        // Editor time at which the client disappeared, or the snippet was asked to stop. zero if neither happened.
+        internal double DetachedAt;
+        internal double CancelledAt;
         // build-target and define changes reload the domain; retain the original value for the final confirmation.
         internal string? ProjectSettingPrevious;
         // session state preserves this timestamp across play-mode and compilation domain reloads.

@@ -18,7 +18,7 @@ static class UnityProjectEnvironmentProbe
             editorVersion != null || File.Exists(projectVersionPath),
             editorVersion,
             UnityProjectPackageProbe.InspectLockfile(Path.Combine(platformProjectPath, "Temp", "UnityLockfile")),
-            runningUnityProcesses.Length,
+            runningUnityProcesses.Count(process => !UnityEditorProcessProbe.IsAuxiliary(process)),
             UnityEditorProcessProbe.FindMatchingProjectProcess(runningUnityProcesses, normalizedProjectPath)
         ) { HasIdleCloseMarker = BridgeIdleCloseMarker.Exists(platformProjectPath) };
     }

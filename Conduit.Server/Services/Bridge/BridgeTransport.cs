@@ -9,11 +9,7 @@ sealed partial class BridgeTransport(
     Func<bool> isConnected,
     Func<ValueTask> disposeAsync) : IAsyncDisposable
 {
-    const int ErrorAgain = 11;
-    const int ErrorInterrupted = 4;
-    const int InitialLineBufferLength = 8192;
     const int PayloadWriteBufferLength = 64 * 1024;
-    const int MaximumRetainedLineBufferLength = 1024 * 1024;
     static readonly UTF8Encoding utf8NoBom = new(false);
     static readonly byte[] newline = [(byte)'\n'];
     int disposed;
@@ -70,7 +66,11 @@ sealed partial class BridgeTransport(
         var reader = new StreamReader(input, utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         return new(
             reader.ReadLineAsync,
-            (payload, ct) => WriteStreamPayloadAsync(output, payload, ct),
+            async (payload, ct) =>
+            {
+                await WritePayloadAsync(output.WriteAsync, payload, ct);
+                await output.FlushAsync(ct);
+            },
             isConnected,
             () => DisposeStreamAsync(reader, disposeAsync)
         );
@@ -82,7 +82,8 @@ sealed partial class BridgeTransport(
         await disposeAsync();
     }
 
-    static async Task WriteStreamPayloadAsync(Stream stream, string payload, CancellationToken ct)
+    static async Task WritePayloadAsync(
+        Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> writeAsync, string payload, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         // keep ordinary commands in one write while bounding large-message scratch space.
@@ -95,7 +96,7 @@ sealed partial class BridgeTransport(
             if (small)
             {
                 var written = utf8NoBom.GetBytes(payload.AsSpan(), buffer.AsSpan());
-                await stream.WriteAsync(buffer.AsMemory(0, written), ct);
+                await writeAsync(buffer.AsMemory(0, written), ct);
             }
             else
             {
@@ -115,7 +116,7 @@ sealed partial class BridgeTransport(
                         out completed
                     );
                     offset += charsUsed;
-                    await stream.WriteAsync(buffer.AsMemory(0, bytesUsed), ct);
+                    await writeAsync(buffer.AsMemory(0, bytesUsed), ct);
                 }
                 while (!completed);
             }
@@ -125,7 +126,6 @@ sealed partial class BridgeTransport(
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        await stream.WriteAsync(newline, ct); // distinct write preserves Wine/Proton FIFO framing
-        await stream.FlushAsync(ct);
+        await writeAsync(newline, ct); // distinct write preserves Wine/Proton FIFO framing
     }
 }

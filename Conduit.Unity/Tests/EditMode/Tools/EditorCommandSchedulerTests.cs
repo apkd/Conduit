@@ -230,6 +230,16 @@ public sealed class EditorCommandSchedulerTests
     }
 
     [Test]
+    public void RepeatedCommandDoesNotStartAgainIfItsResultIsGone()
+    {
+        var editor = new Editor();
+        editor.Receive(BridgeMessage.CreateCommand("forgotten", new() { command_type = BridgeCommandTypes.ExecuteCode, attach_only = true }));
+        editor.Runner.Pump();
+        Assert.That(editor.Results["forgotten"].Result.diagnostic, Is.EqualTo(BridgeContract.UnknownRequestDiagnostic));
+        Assert.That(editor.Starts, Is.Empty);
+    }
+
+    [Test]
     public async Task ReconnectToQueuedImportReceivesItsResultAndLegacyRetryDoesNotRunItAgain()
     {
         var editor = new Editor();
@@ -273,7 +283,7 @@ public sealed class EditorCommandSchedulerTests
     }
 
     [Test]
-    public void RestoredReimportReportsItsPersistedPathsInsteadOfRunningTheQueryAgain()
+    public async Task RestoredReimportReportsItsPersistedPathsInsteadOfRunningTheQueryAgain()
     {
         var editor = new Editor();
         var previous = OperationPersistence.RestoreActiveOperation();
@@ -288,6 +298,8 @@ public sealed class EditorCommandSchedulerTests
             editor.Runner.EnqueueConnected();
             editor.Receive(BridgeMessage.CreateResumeCommand("restored"), 2);
             editor.Runner.Pump();
+            for (var update = 0; update < 1000 && !editor.Results.ContainsKey("restored"); update++)
+                await Task.Yield();
 
             var (client, result) = editor.Results["restored"];
             Assert.That(client, Is.EqualTo(2));
@@ -420,6 +432,86 @@ public sealed class EditorCommandSchedulerTests
         }
     }
 
+    [Test]
+    public async Task CommandsOfAClientThatStaysAwayAreDropped()
+    {
+        var editor = new Editor();
+        editor.Command("running");
+        editor.Command("gone", BridgeCommandTypes.Show);
+        editor.Command("reattached", BridgeCommandTypes.ReimportAssets);
+        editor.Runner.Pump();
+        try
+        {
+            editor.Disconnect(1);
+            editor.Runner.Pump();
+            Assert.That(editor.Tokens["running"].IsCancellationRequested, Is.False);
+
+            editor.Receive(BridgeMessage.CreateResumeCommand("reattached"), 2);
+            editor.Now += 3600;
+            editor.Runner.Pump();
+            Assert.That(await Task.Run(() => editor.Tokens["running"].WaitHandle.WaitOne(TimeSpan.FromSeconds(5))), Is.True);
+            Assert.That(editor.Runner.HasOutstandingClientWork(2), Is.True);
+
+            editor.Receive(BridgeMessage.CreateResumeCommand("gone"), 3);
+            editor.Runner.Pump();
+            Assert.That(editor.Results["gone"].Result.diagnostic, Is.EqualTo(BridgeContract.UnknownRequestDiagnostic));
+        }
+        finally { editor.FinishAll(); }
+    }
+
+    [Test]
+    public void SnippetThatIgnoresCancellationStopsBlockingExclusiveCommands()
+    {
+        var editor = new Editor();
+        editor.Command("stubborn");
+        editor.Command("exclusive", BridgeCommandTypes.Show);
+        editor.Runner.Pump();
+        try
+        {
+            editor.Receive(BridgeMessage.CreateCancelCommand("stubborn"));
+            editor.Now++;
+            editor.Runner.Pump();
+            Assert.That(editor.Results.ContainsKey("exclusive"), Is.False);
+
+            editor.Now += 3600;
+            editor.Runner.Pump();
+            var detached = editor.Results["stubborn"].Result;
+            Assert.That(detached.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+            Assert.That(editor.Results.ContainsKey("exclusive"), Is.True);
+
+            // its late completion has no request left to answer
+            editor.Finish("stubborn");
+            editor.Runner.Pump();
+            Assert.That(editor.Results["stubborn"].Result, Is.SameAs(detached));
+        }
+        finally { editor.FinishAll(); }
+    }
+
+    [Test]
+    public void ReloadTellsQueuedCommandsThatTheyNeverStarted()
+    {
+        var originalState = OperationPersistence.TakePendingResults();
+        var editor = new Editor(new TaskCompletionSource<bool>().Task);
+        try
+        {
+            editor.Command("snippet");
+            editor.Runner.Pump();
+            editor.Command("import", BridgeCommandTypes.RefreshAssetDatabase); // arrives in the update that reloads
+            editor.Command("tests", BridgeCommandTypes.RunTestsEditMode);
+            editor.Runner.PrepareForAssemblyReload();
+
+            var reloaded = new Editor();
+            reloaded.Runner.RestorePendingResults();
+            reloaded.Receive(BridgeMessage.CreateResumeCommand("snippet"));
+            reloaded.Receive(BridgeMessage.CreateResumeCommand("import"));
+            reloaded.Command("tests", BridgeCommandTypes.RunTestsEditMode);
+            reloaded.Runner.Pump();
+            foreach (var id in new[] { "snippet", "import", "tests" })
+                Assert.That(reloaded.Results[id].Result.diagnostic, Is.EqualTo(BridgeContract.NotStartedDiagnostic));
+        }
+        finally { OperationPersistence.SavePendingResults(originalState); }
+    }
+
     sealed class Editor
     {
         internal readonly List<string> Starts = new();
@@ -429,6 +521,7 @@ public sealed class EditorCommandSchedulerTests
         readonly HashSet<int> disconnected = new();
         internal readonly CommandScheduler Runner;
         internal bool Deliver = true;
+        internal double Now = 1;
 
         internal Editor(Task<bool>? acknowledgement = null) => Runner = new(
             (client, _, _) => acknowledgement ?? Task.FromResult(!disconnected.Contains(client)),
@@ -443,7 +536,7 @@ public sealed class EditorCommandSchedulerTests
                 Starts.Add(id);
                 Tokens.Add(id, ct);
                 return (pending[id] = new()).Task;
-            }, id => !disconnected.Contains(id));
+            }, id => !disconnected.Contains(id), () => Now);
 
         internal void Receive(BridgeMessage message, int client = 1)
         {

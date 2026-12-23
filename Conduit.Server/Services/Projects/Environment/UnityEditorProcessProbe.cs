@@ -70,8 +70,7 @@ static partial class UnityEditorProcessProbe
         int? candidate = null;
         foreach (var process in QueryUnityProcesses())
         {
-            if (process.CommandLine is not { } args || EditorProjectPathArgumentRegex().IsMatch(args)
-                || AuxiliaryUnityProcessArgumentRegex().IsMatch(args)
+            if (process.CommandLine is not { } args || EditorProjectPathArgumentRegex().IsMatch(args) || IsAuxiliary(process)
                 || !ProcessInspection.MatchesReportedId(process.ProcessId, handshake.EditorProcessId))
                 continue;
             if (candidate.HasValue)
@@ -96,14 +95,17 @@ static partial class UnityEditorProcessProbe
 
     internal static bool MatchesProject(UnityProjectProcessInfo process, string normalizedProjectPath)
     {
-        // import workers use the editor executable and repeat their parent's project path
-        if (AuxiliaryUnityProcessArgumentRegex().IsMatch(process.CommandLine ?? ""))
+        if (IsAuxiliary(process))
             return false;
 
         var path = UnityProjectMetadata.TryExtractProjectPathFromCommandLine(
             process.CommandLine, EditorProjectPathArgumentRegex(), () => ProcessInspection.TryGetWorkingDirectory(process.ProcessId));
         return path != null && ProjectPathComparer.Instance.Equals(path, normalizedProjectPath);
     }
+
+    /// <summary>Recognizes import workers, which use the Editor executable and repeat their parent's project path.</summary>
+    internal static bool IsAuxiliary(UnityProjectProcessInfo process) =>
+        AuxiliaryUnityProcessArgumentRegex().IsMatch(process.CommandLine ?? "");
 
     internal static UnityProjectProcessInfo[] QueryUnityProcesses()
     {

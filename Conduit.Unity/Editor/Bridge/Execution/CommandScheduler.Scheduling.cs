@@ -62,11 +62,7 @@ namespace Conduit
             if (message.message_type == BridgeMessageTypes.ResumeCommand)
             {
                 if (!TryReattach(clientId, requestId))
-                    _ = sendResult(
-                        clientId, requestId,
-                        BridgeCommandResult.Error("The original request is no longer available to resume. Its effects may already have occurred; the command was not re-executed."),
-                        null
-                    );
+                    RejectUnknownRequest();
                 return;
             }
 
@@ -75,10 +71,11 @@ namespace Conduit
 
             var commandType = message.command.command_type;
             var incomingCommandKind = BridgeCommandKinds.Parse(commandType);
-            if (incomingCommandKind is BridgeCommandKind.Status or BridgeCommandKind.Restart)
+            if (incomingCommandKind is BridgeCommandKind.Status or BridgeCommandKind.Restart
+                or BridgeCommandKind.CompilationReferences or BridgeCommandKind.AssemblyBlob)
             {
-                // neither a status probe nor a confirmed restart can wait behind a suspended command
-                _ = AcknowledgeAndExecuteImmediateAsync(clientId, requestId, message.command);
+                // a status probe, a confirmed restart and compiler metadata cannot wait behind a suspended command
+                _ = AcknowledgeAndExecuteImmediateAsync(clientId, requestId, message);
                 return;
             }
 
@@ -86,12 +83,20 @@ namespace Conduit
 
             if (TryReattach(clientId, requestId, commandType))
                 return;
+            if (message.command.attach_only)
+            {
+                RejectUnknownRequest();
+                return;
+            }
 
             if (!BridgeCommandKinds.CanRunAlongsideSnippets(incomingCommandKind))
                 pendingResults.ReleaseExclusive();
             var pendingOperation = CreateOperation(clientId, message, incomingCommandKind);
             _ = AcknowledgeQueuedCommandAsync(pendingOperation);
             UpdateSnapshot();
+
+            void RejectUnknownRequest()
+                => _ = sendResult(clientId, requestId, BridgeCommandResult.Error(BridgeContract.UnknownRequestDiagnostic), null);
         }
 
         void HandleCommandCancellation(int clientId, string requestId)
@@ -174,6 +179,7 @@ namespace Conduit
                 return true;
             }
             operation.ClientID = clientId;
+            operation.DetachedAt = 0;
             _ = AcknowledgeQueuedCommandAsync(operation);
             UpdateSnapshot();
             return true;
@@ -221,13 +227,19 @@ namespace Conduit
             return operation;
         }
 
-        async Task AcknowledgeAndExecuteImmediateAsync(int clientId, string requestId, BridgeCommand command)
+        async Task AcknowledgeAndExecuteImmediateAsync(int clientId, string requestId, BridgeMessage message)
         {
+            var command = message.command!;
             var started = command.track_usage ? ConduitToolUsage.BeginCall(command.command_type) : 0L;
             if (!await sendStarted(clientId, requestId, command.command_type).ConfigureAwait(false))
                 return;
 
-            EnqueueMainThreadAction(() => _ = ExecuteImmediateAsync(clientId, requestId, command, started));
+            EnqueueMainThreadAction(() =>
+            {
+                // another command can block this thread before it gets here
+                if (message.TryAnswer())
+                    _ = ExecuteImmediateAsync(clientId, requestId, command, started);
+            });
         }
 
         async Task AcknowledgeQueuedCommandAsync(PendingOperationState operation)

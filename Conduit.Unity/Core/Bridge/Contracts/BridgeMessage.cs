@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Threading;
 
 namespace Conduit
 {
@@ -13,6 +14,10 @@ namespace Conduit
         public BridgeProjectHandshake? project;
         public BridgeCommand? command;
         public BridgeCommandResult? result;
+        int answered;
+
+        /// <summary>Decides which thread answers a request that two of them may handle.</summary>
+        internal bool TryAnswer() => Interlocked.Exchange(ref answered, 1) == 0;
 
         public int ProtocolVersion { get => protocol_version; set => protocol_version = value; }
         public string MessageType { get => message_type; set => message_type = value; }

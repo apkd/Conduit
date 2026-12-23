@@ -106,6 +106,9 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
                     timing: timing);
                 if (execution.Result != null)
                 {
+                    // Unity starts nothing before it acknowledges it, so a request that it never saw had no effect.
+                    if (resume && !acknowledged.Task.IsCompleted && execution.Result.Diagnostic == BridgeContract.UnknownRequestDiagnostic)
+                        execution.Result.Diagnostic = BridgeContract.NotStartedDiagnostic;
                     if (resume && execution.Result.Outcome == ToolOutcome.Exception)
                         execution.Result.Diagnostic = $"{execution.Result.Diagnostic}\n'{command.CommandType}' was not repeated after reconnecting.".TrimStart();
                     return execution;

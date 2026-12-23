@@ -42,6 +42,9 @@ namespace Conduit
         internal static bool HasOutstandingClientWork(int clientId)
             => scheduler.HasOutstandingClientWork(clientId);
 
+        /// <summary>Names the commands that Unity is executing. Safe to read from any thread.</summary>
+        internal static string RunningCommands => scheduler.RunningCommands;
+
         internal static bool HasReconnectableWorkForAnyClient()
             => scheduler.HasReconnectableWorkForAnyClient();
 

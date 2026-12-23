@@ -32,6 +32,8 @@ public sealed partial class UnityProjectOperations
             BridgeCommandKind.DiscardScenes => $"Unity did not confirm the discard within {timeout}. It may still run. Check 'status' before retrying.",
             BridgeCommandKind.Record when command.Args is ["action=start" or "action=stop", ..] =>
                 $"Unity did not confirm the recording command within {timeout}. Check recording status before retrying.",
+            _ when environmentInspector.ReadReloadDuration(normalizedProjectPath) is { } reload =>
+                $"{DescribeReload(reload)} '{command.CommandType}' waited {timeout} for it. Try again, or check the Editor.",
             _ => $"Unity did not start or finish '{command.CommandType}' within {timeout}.",
         };
         return ToolExecutionResult.Timeout(timeout, diagnostic);
@@ -61,6 +63,9 @@ public sealed partial class UnityProjectOperations
      */
     async Task<ToolExecutionResult?> TryPrepareProjectAsync(string normalizedProjectPath, ProjectSession session, string commandType, CT ct)
     {
+        if (!bridgeClient.TryGetLiveHandshake(normalizedProjectPath, out _))
+            await WaitForReloadAsync(normalizedProjectPath, ct);
+
         if (TrySkipOfflinePreflight(session, normalizedProjectPath, out var cachedHandshake))
         {
             if (cachedHandshake is not null)
@@ -81,12 +86,23 @@ public sealed partial class UnityProjectOperations
         if (preflight.IsBlocked)
             return ToolExecutionResult.NotConnected(
                 normalizedProjectPath,
-                FormatBlockedDiagnosticForCommand(commandType, preflight.Diagnostic)
+                environmentInspector.ReadReloadDuration(normalizedProjectPath) is { } reload
+                    ? DescribeReload(reload)
+                    : FormatBlockedDiagnosticForCommand(commandType, preflight.Diagnostic)
             );
 
         await UpdateProjectRegistryAsync(normalizedProjectPath, preflight.ProbeExecution?.Handshake, ct);
         return null;
     }
+
+    // a reload closes the bridge. an error would only invite the caller to restart a healthy Editor.
+    async Task WaitForReloadAsync(string projectPath, CT ct)
+    {
+        while (environmentInspector.ReadReloadDuration(projectPath) < UnityToolTimeouts.ScriptReload)
+            await Task.Delay(UnityToolTimeouts.ReconnectPollInterval, ct);
+    }
+
+    static string DescribeReload(TimeSpan duration) => $"Unity has been reloading scripts for {duration.TotalSeconds:0} seconds.";
 
     async Task<ToolExecutionResult> ExecuteQueuedCommandAsync(QueuedProjectCommand queuedCommand, CT ct)
     {
@@ -98,10 +114,13 @@ public sealed partial class UnityProjectOperations
         try
         {
             var player = PlayerSelector.TryParse(target, out var selector);
-            // Only a session mismatch before dispatch can request a fresh compilation.
-            for (var attempt = 0; attempt < 2; attempt++)
+            // each attempt compiles again, because Unity reloaded before it received the command.
+            const int maximumAttempts = 4;
+            for (var attempt = 1; attempt <= maximumAttempts; attempt++)
             {
                 var command = queuedCommand.Command;
+                // Unity remembers the outcome of an ID, so a command that it did not start needs a new one.
+                var attemptId = attempt == 1 ? requestId : $"{requestId}-{attempt}";
                 string? expectedSessionId = null;
                 string? warning = null;
                 using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, queuedCommand.RequestCancellation))
@@ -117,7 +136,11 @@ public sealed partial class UnityProjectOperations
                     {
                         var prepared = await CompileCommandAsync(target, command, token, timing);
                         if (prepared.Failure is { } failure)
+                        {
+                            if (!player && attempt < maximumAttempts && failure.Outcome == ToolOutcome.NotConnected)
+                                continue;
                             return ResolveCompilationFailure(target, failure);
+                        }
                         command = prepared.Command!;
                         warning = prepared.Warning;
                         expectedSessionId = prepared.SessionInstanceId;
@@ -141,12 +164,12 @@ public sealed partial class UnityProjectOperations
                 command.TrackUsage = !poll || command.Target == null;
                 command.IncludeBackgroundLogs = !poll;
                 var result = player
-                    ? await ExecutePlayerCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct)
-                    : await ExecuteEditorCommandAsync(queuedCommand, requestId, command, expectedSessionId, ct);
+                    ? await ExecutePlayerCommandAsync(queuedCommand, attemptId, command, expectedSessionId, ct)
+                    : await ExecuteEditorCommandAsync(queuedCommand, attemptId, command, expectedSessionId, ct);
                 if (result is null)
                     continue;
-                if (!string.IsNullOrWhiteSpace(warning) && result.Outcome == ToolOutcome.Success)
-                    result.Diagnostic = warning;
+                if (!string.IsNullOrWhiteSpace(warning) && result.Outcome is ToolOutcome.Success or ToolOutcome.Exception)
+                    result.Diagnostic = $"{warning}\n{result.Diagnostic}".TrimEnd();
                 return result;
             }
             return ToolExecutionResult.NotConnected(target, "Unity reloaded repeatedly before the command could be sent.");
@@ -177,17 +200,24 @@ public sealed partial class UnityProjectOperations
             );
             session.MarkReachable(recovery.Reachable);
             bridgeClient.TryGetLiveHandshake(path, out var current);
-            return ListCompileErrors(recovery.Result, current?.EditorLogPath);
+            return WasNotStarted(recovery.Result) ? null : ListCompileErrors(recovery.Result, current?.EditorLogPath);
         }
 
         // an exit can only be told apart from a reload if the process was visible while the Editor was connected.
         bridgeClient.TryGetLiveHandshake(path, out var live);
         var monitoredProcessId = live?.EditorProcessId;
         var editor = environmentInspector.TryReadProcessRuntime(monitoredProcessId);
+        command.AttachOnly = false;
         var execution = await SendAsync(resumeOnly: false);
         if (execution.FailureKind == BridgeRuntimeFailureKind.SessionChanged)
             return null;
+        if (execution is { Handshake: null, CommandSent: false } && environmentInspector.ReadReloadDuration(path) != null)
+            return null; // the reload began after the project was prepared
         editor ??= environmentInspector.TryReadProcessRuntime(monitoredProcessId);
+        var originalProcessId = monitoredProcessId;
+        var acknowledged = WasAcknowledged(execution);
+        // the other commands have the same effect if they run twice
+        var runsOnce = BridgeCommandKinds.IsTest(kind) || kind == BridgeCommandKind.ProjectSettings && command.Args is not ["get", ..];
 
         // a lost response must not authorize discarding newer edits or mutating a different recording.
         var canReplay = kind switch
@@ -202,10 +232,12 @@ public sealed partial class UnityProjectOperations
             // and slowly, so keep reattaching to the original ID while the same Editor process lives.
             while (true)
             {
-                await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
-                // protocol 10 mode commands reattach by repeating the original command and ID.
-                var replay = await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode);
-                execution = SelectReplayResult(execution, replay);
+                await sceneReloadPromptRecovery.TryDismissAsync(path, originalProcessId, ct);
+                // commands other than snippets reattach by repeating the original command and ID
+                command.AttachOnly = acknowledged && runsOnce;
+                var replay = await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode, originalProcessId);
+                acknowledged |= replay.CommandSent && WasAcknowledged(replay);
+                execution = replay.FailureKind == BridgeRuntimeFailureKind.ProcessExited ? replay : SelectReplayResult(execution, replay);
                 if (editor is null || !ShouldReplayRequest(execution) || !IsReconnecting(replay) || EditorExited())
                     break;
                 await Task.Delay(UnityToolTimeouts.ReconnectPollInterval, ct);
@@ -213,7 +245,7 @@ public sealed partial class UnityProjectOperations
         }
         if (execution.FailureKind == BridgeRuntimeFailureKind.ProcessExited || ShouldReplayRequest(execution) && EditorExited())
         {
-            var diagnostic = $"Unity editor process {monitoredProcessId} exited while '{command.CommandType}' was running.";
+            var diagnostic = $"Unity editor process {originalProcessId} exited while '{command.CommandType}' was running.";
             if (EditorLogProgress.ReadRecentCrash(execution.Handshake!.EditorLogPath) is { } crash)
                 diagnostic += $"\n{crash}";
             execution = BridgeClientResult.Failure(execution.Handshake, BridgeRuntimeFailureKind.ProcessExited, diagnostic, execution.CommandSent);
@@ -225,7 +257,18 @@ public sealed partial class UnityProjectOperations
             execution.Handshake?.EditorLogPath);
         if (kind == BridgeCommandKind.RunTestsPlayer)
             await ShutdownTestPlayersAsync(path, result);
-        return result;
+        // edits made since the request must not be discarded by a repeated one
+        return kind != BridgeCommandKind.DiscardScenes
+               && (WasNotStarted(result) || !acknowledged && result.Diagnostic == BridgeContract.UnknownRequestDiagnostic)
+            ? null
+            : result;
+
+        static bool WasNotStarted(ToolExecutionResult result) =>
+            result.Diagnostic?.StartsWith(BridgeContract.NotStartedDiagnostic, StringComparison.Ordinal) == true;
+
+        static bool WasAcknowledged(BridgeClientResult result) =>
+            result.FailureKind is not (BridgeRuntimeFailureKind.SendFailed or BridgeRuntimeFailureKind.StartAckDisconnected)
+            && result.Result?.Diagnostic != BridgeContract.UnknownRequestDiagnostic;
 
         // Unity remembers only that the last compilation failed. its log still lists the errors.
         ToolExecutionResult ListCompileErrors(ToolExecutionResult result, string? logPath)
@@ -241,7 +284,7 @@ public sealed partial class UnityProjectOperations
 
         bool EditorExited() => editor is { } original && environmentInspector.TryReadProcessRuntime(original.ProcessId) != original;
 
-        async Task<BridgeClientResult> SendAsync(bool resumeOnly)
+        async Task<BridgeClientResult> SendAsync(bool resumeOnly, int? expectedProcessId = null)
         {
             var response = await bridgeClient.ExecuteCommandAsync(
                 path, requestId, command, timeout, monitoredProcessId, ct,
@@ -249,6 +292,7 @@ public sealed partial class UnityProjectOperations
                     ? queuedCommand.RequestCancellation : default,
                 waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind),
                 admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId,
+                expectedProcessId: expectedProcessId,
                 timing: queuedCommand.Timing
             );
             if (response.Handshake is { } handshake)

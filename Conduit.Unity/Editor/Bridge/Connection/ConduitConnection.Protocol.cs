@@ -35,6 +35,11 @@ namespace Conduit
             using var registration = cancellationToken.Register(() => handshake.TrySetCanceled());
             pendingHandshakes.Enqueue(handshake);
             EditorWake.Signal();
+            // a blocked main thread must not make the Editor look dead, so introduce it with its last known state
+            if (lastHandshake != null)
+                await Task.WhenAny(handshake.Task, Task.Delay(blockedThreadDelay, cancellationToken)).ConfigureAwait(false);
+            if (lastHandshake is { } known)
+                handshake.TrySetResult(known);
             var project = await handshake.Task.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             WritePayload(
@@ -71,6 +76,7 @@ namespace Conduit
                     inboundMessages.Enqueue(new(session.ID, message));
                     Interlocked.Increment(ref inboundMessageCount);
                     EditorWake.Signal();
+                    _ = EnsurePickedUpAsync(session.ID, message, cancellationToken);
                     continue;
                 }
 
@@ -109,6 +115,31 @@ namespace Conduit
                 ClearConnection(session);
                 return false;
             }
+        }
+
+        // the main thread can stay blocked for minutes by a snippet, an import or a dialog. it cannot say so itself.
+        static async Task EnsurePickedUpAsync(int clientId, BridgeMessage message, CancellationToken cancellationToken)
+        {
+            await Task.Delay(blockedThreadDelay, cancellationToken).ConfigureAwait(false);
+            // the update that blocks can have begun shortly after the message arrived
+            if (blockedThreadDelay.TotalSeconds - EditorWake.SecondsSinceUpdate is > 0 and var remaining)
+                await Task.Delay(TimeSpan.FromSeconds(remaining), cancellationToken).ConfigureAwait(false);
+            if (EditorWake.SecondsSinceUpdate < blockedThreadDelay.TotalSeconds)
+                return;
+
+            EditorPump.Rescue();
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            if (EditorWake.SecondsSinceUpdate < blockedThreadDelay.TotalSeconds
+                || message.command?.command_type != BridgeCommandTypes.Status || !message.TryAnswer())
+                return;
+
+            var commands = ConduitToolRunner.RunningCommands;
+            var cause = commands.Length > 0 ? $" It is running {commands}." : " It may be importing, compiling or showing a dialog.";
+            await TrySendResultAsync(clientId, message.request_id!, new()
+            {
+                outcome = ToolOutcome.Timeout,
+                diagnostic = $"Unity's main thread has been busy for {EditorWake.SecondsSinceUpdate:0} seconds.{cause}",
+            }, BridgeCommandTypes.Status).ConfigureAwait(false);
         }
 
         static string BuildMessageContext(

@@ -106,7 +106,9 @@ public sealed partial class UnityBridgeClient
             if (startOutcome.Failure is { } startFailure)
                 return await PreferProcessExitAsync(startFailure, processExitTask);
 
-            admitted?.TrySetResult();
+            // "unknown request" is an answer, but no acknowledgement
+            if (startOutcome.FinalResult?.Result?.Diagnostic != BridgeContract.UnknownRequestDiagnostic)
+                admitted?.TrySetResult();
             if (startOutcome.FinalResult is { } earlyResult)
                 return earlyResult;
 

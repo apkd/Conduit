@@ -22,6 +22,19 @@ public sealed class UnityProjectEnvironmentInspector
         return Inspect(projectPath).WasClosedAfterIdle ? BridgeIdleCloseMarker.Diagnostic : null;
     }
 
+    /// <summary>Tells how long the running Editor has been reloading its scripts. The bridge is down meanwhile.</summary>
+    internal TimeSpan? ReadReloadDuration(string projectPath)
+    {
+        if (PlayerSelector.TryParse(projectPath, out _)
+            || BridgeReloadMarker.ReadStart(ProjectPathNormalizer.ToPlatformPath(projectPath)) is not { } start)
+            return null;
+
+        // a crashed Editor leaves its marker behind for the next one
+        return TryReadProcessRuntime(Inspect(projectPath).MatchedProcess?.ProcessId) is { } editor && editor.StartedAtUtc <= start
+            ? DateTimeOffset.UtcNow - start
+            : null;
+    }
+
     internal string FormatPingFailure(UnityProjectEnvironmentSnapshot snapshot, ToolExecutionResult? bridgeResult)
     {
         var processRuntime = UnityEditorProcessProbe.TryReadProcessRuntime(snapshot.MatchedProcess?.ProcessId);

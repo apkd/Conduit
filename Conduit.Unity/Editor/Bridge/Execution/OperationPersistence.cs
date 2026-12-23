@@ -105,6 +105,8 @@ namespace Conduit
                    _ when BridgeCommandKinds.IsEditorMode(commandKind) || BridgeCommandKinds.IsAssetImport(commandKind) => false,
                    // the monitor reports a vanished Play Mode job; replaying it would start a second run
                    BridgeCommandKind.RunTestsPlayMode when !string.IsNullOrEmpty(operation.TestRunGuid) => false,
+                   // the run has finished, and its result waits for Unity to settle
+                   _ when BridgeCommandKinds.IsTest(commandKind) && RestorePendingTestCompletion()?.RequestID == operation.RequestID => false,
                    _ when BridgeCommandKinds.IsTest(commandKind)        => !isAnyTestRunActive && !EditorApplication.isPlayingOrWillChangePlaymode,
                    _ when commandKind == BridgeCommandKind.ProjectSettings => false,
                    _                                                    => true,

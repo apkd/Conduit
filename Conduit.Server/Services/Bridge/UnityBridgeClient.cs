@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Conduit;
 
-public sealed partial class UnityBridgeClient
+public sealed partial class UnityBridgeClient : IAsyncDisposable
 {
     static readonly TimeSpan connectAttemptTimeout = TimeSpan.FromMilliseconds(750);
     static readonly TimeSpan initialConnectWindow = TimeSpan.FromSeconds(15);
@@ -20,6 +20,12 @@ public sealed partial class UnityBridgeClient
     {
         this.playerDiscovery = playerDiscovery;
         this.logger = logger;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var entry in connectionCache.Values)
+            await entry.DisposeConnectionAsync();
     }
 
     internal Task<BridgeClientResult> ProbeAsync(string projectPath, int? processIdHint, CancellationToken ct)
@@ -84,6 +90,7 @@ public sealed partial class UnityBridgeClient
         TaskCompletionSource? admitted = null,
         bool resumeOnly = false,
         string? expectedSessionId = null,
+        int? expectedProcessId = null,
         Action<string>? onCompilationErrors = null,
         OperationTiming? timing = null
     )
@@ -136,6 +143,11 @@ public sealed partial class UnityBridgeClient
                 handshake, BridgeRuntimeFailureKind.SessionChanged,
                 "Unity reloaded after compilation, before the command could be sent.", commandSent: false);
 
+        // a command that is repeated after a lost connection belongs to the Editor that received it first
+        if (expectedProcessId is { } expected && expected != handshake.EditorProcessId)
+            return BridgeClientResult.Failure(
+                handshake, BridgeRuntimeFailureKind.ProcessExited, $"Unity editor process {expected} was replaced.", commandSent: false);
+
         if (timing != null)
         {
             command.IncludeTimings = true;
@@ -185,4 +197,6 @@ public sealed partial class UnityBridgeClient
 
         return cacheEntry.TryGetActive(out _, out handshake);
     }
+
+    internal bool IsPlayerLive(PlayerSelector player) => playerDiscovery.Resolve(player).Endpoint is not null;
 }

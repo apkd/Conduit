@@ -12,6 +12,8 @@ namespace Conduit
         const int Capacity = 32;
         const int MaxBytes = 4 * 1024 * 1024;
         static readonly long lifetime = TimeSpan.FromMinutes(2).Ticks;
+        // the outcome of a test run or an import is worth more, but must not count as unfinished work forever
+        static readonly long exclusiveLifetime = TimeSpan.FromMinutes(10).Ticks;
         public List<PersistedPendingResultState> results = new();
         public PersistedPendingResultState? exclusive;
 
@@ -19,26 +21,27 @@ namespace Conduit
         {
             get
             {
-                if (exclusive?.RequestID is { Length: > 0 })
-                    return long.MaxValue;
-                for (int i = results.Count - 1; i >= 0; i--)
-                    if (!results[i].Delivered)
-                        return results[i].ExpiresUtcTicks;
-                return 0;
+                var expiry = exclusive?.RequestID is { Length: > 0 } ? exclusive.ExpiresUtcTicks : 0;
+                foreach (var entry in results)
+                    if (!entry.Delivered)
+                        expiry = Math.Max(expiry, entry.ExpiresUtcTicks);
+                return expiry;
             }
         }
 
         internal PersistedPendingResultState? Find(string requestId)
-            => exclusive?.RequestID == requestId ? exclusive :
-                results.Find(entry => entry.RequestID == requestId && entry.ExpiresUtcTicks > DateTime.UtcNow.Ticks);
+            => exclusive?.RequestID == requestId && !HasExpired(exclusive) ? exclusive
+                : results.Find(entry => entry.RequestID == requestId && !HasExpired(entry));
+
+        static bool HasExpired(PersistedPendingResultState entry) => entry.ExpiresUtcTicks <= DateTime.UtcNow.Ticks;
 
         internal void ReleaseExclusive()
         {
-            // protocol 10 clients can repeat these commands by ID after a lost response;
-            // a retained test outcome keeps that repeat from starting a second run.
+            // clients repeat these commands by ID after a lost response, and must get the first outcome
             if (exclusive is { CommandType: BridgeCommandTypes.PlayMode or BridgeCommandTypes.EditMode or BridgeCommandTypes.DiscardScenes
-                or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets
-                or BridgeCommandTypes.RunTestsEditMode or BridgeCommandTypes.RunTestsPlayMode or BridgeCommandTypes.RunTestsPlayer } entry)
+                or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets or BridgeCommandTypes.ProjectSettings
+                or BridgeCommandTypes.RunTestsEditMode or BridgeCommandTypes.RunTestsPlayMode or BridgeCommandTypes.RunTestsPlayer } entry
+                && !HasExpired(entry))
                 AddRecent(entry);
             exclusive = null;
         }
@@ -51,6 +54,7 @@ namespace Conduit
             else if (!BridgeCommandKinds.CanRunAlongsideSnippets(kind))
             {
                 ReleaseExclusive();
+                entry.ExpiresUtcTicks = DateTime.UtcNow.Ticks + exclusiveLifetime;
                 exclusive = entry;
             }
         }

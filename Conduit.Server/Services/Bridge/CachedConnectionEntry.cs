@@ -11,7 +11,7 @@ sealed class CachedConnectionEntry
     {
         connection = Connection;
         handshake = connection?.Handshake;
-        return connection is { IsConnected: true };
+        return connection is { CanTakeRequest: true };
     }
 
     internal async Task DisposeConnectionAsync(BridgeClientConnection? expectedConnection = null)

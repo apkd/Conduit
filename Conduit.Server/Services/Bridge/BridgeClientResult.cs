@@ -77,6 +77,6 @@ public enum BridgeRuntimeFailureKind
     ResultDisconnected,
     ResultTimedOut,
     ProcessExited,
-    AmbiguousTarget,
+    TargetUnavailable,
     SessionChanged,
 }

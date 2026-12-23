@@ -90,56 +90,8 @@ namespace Conduit
                 try
                 {
                     foreach (var clientDirectory in Directory.EnumerateDirectories(clientsDirectory))
-                    {
-                        var requestPath = Path.Combine(clientDirectory, "request.json");
-                        if (!File.Exists(requestPath))
-                            continue;
-
-                        try
-                        {
-                            File.Move(
-                                requestPath,
-                                Path.Combine(clientDirectory, "accepted.json")
-                            );
-                        }
-                        catch (Exception exception) when (
-                            exception is IOException or UnauthorizedAccessException)
-                        {
-                            continue;
-                        }
-
-                        FileStream? input = null;
-                        FileStream? output = null;
-                        try
-                        {
-                            input = BridgeFifoStreams.OpenRead(
-                                Path.Combine(clientDirectory, "to-unity.fifo")
-                            );
-                            output = new(
-                                Path.Combine(clientDirectory, "from-unity.fifo"),
-                                FileMode.Open,
-                                FileAccess.Write,
-                                FileShare.ReadWrite,
-                                4096,
-                                FileOptions.Asynchronous
-                            );
-                            File.WriteAllText(
-                                Path.Combine(clientDirectory, "connected"),
-                                string.Empty
-                            );
-                            _ = RunClientLoopAsync(
-                                new(input, output, static () => true),
-                                cancellationToken
-                            );
-                            input = null;
-                            output = null;
-                        }
-                        finally
-                        {
-                            input?.Dispose();
-                            output?.Dispose();
-                        }
-                    }
+                        if (BridgeFifoStreams.TryAccept(clientDirectory) is var (input, output))
+                            _ = ServeAsync(clientDirectory, new(input, output, static () => true));
 
                     await publicationWatcher.WaitAsync(cancellationToken);
                 }
@@ -155,6 +107,12 @@ namespace Conduit
                     );
                     await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
                 }
+            }
+
+            async Task ServeAsync(string clientDirectory, EditorBridgeConnection connection)
+            {
+                await RunClientLoopAsync(connection, cancellationToken);
+                BridgeFifoStreams.Remove(clientDirectory);
             }
         }
 

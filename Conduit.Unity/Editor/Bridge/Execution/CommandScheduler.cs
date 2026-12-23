@@ -4,11 +4,15 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using UnityEditor;
 
 namespace Conduit
 {
     sealed partial class CommandScheduler
     {
+        const double ReattachSeconds = 30;
+        const double IgnoredCancellationSeconds = 5;
+
         // connection callbacks may arrive outside editor update; mutable scheduler state stays pump-owned
         readonly ConcurrentQueue<SchedulerEvent> pendingEvents = new();
         readonly ConcurrentQueue<Action> pendingMainThreadActions = new();
@@ -18,6 +22,7 @@ namespace Conduit
         readonly Func<int, string, BridgeCommandResult, string?, Task<bool>> sendResult;
         readonly Func<PendingOperationState, CancellationToken, Task<BridgeCommandResult>> executeSnippet;
         readonly Func<int, bool> isClientConnected;
+        readonly Func<double> clock;
         readonly ToolLogCapture logCapture = new();
         readonly EditorModeTransition editorModeTransition;
         readonly AssetImportMonitor assetImportMonitor;
@@ -28,6 +33,7 @@ namespace Conduit
         EditorResultCache pendingResults = new();
         int pumpRequested;
         bool reloading;
+        double nextAbandonedCheck;
 
         internal CommandScheduler()
             : this(ConduitConnection.TrySendCommandStartedAsync, ConduitConnection.TrySendResultAsync,
@@ -37,18 +43,21 @@ namespace Conduit
             Func<int, string, string?, Task<bool>> sendStarted,
             Func<int, string, BridgeCommandResult, string?, Task<bool>> sendResult,
             Func<PendingOperationState, CancellationToken, Task<BridgeCommandResult>> executeSnippet,
-            Func<int, bool> isClientConnected)
+            Func<int, bool> isClientConnected,
+            Func<double>? clock = null)
         {
             this.sendStarted = sendStarted;
             this.sendResult = sendResult;
             this.executeSnippet = executeSnippet;
             this.isClientConnected = isClientConnected;
+            this.clock = clock ?? new Func<double>(static () => EditorApplication.timeSinceStartup);
             editorModeTransition = new(CompleteCurrentAsync);
             assetImportMonitor = new(CompleteCurrentAsync, ConduitConnection.ReportCompilationErrors);
             testRunMonitor = new(logCapture, CompleteCurrentAsync, CheckpointTestCompletion);
         }
 
         internal string? ActiveCommandType => Volatile.Read(ref snapshot).ActiveCommandType;
+        internal string RunningCommands => Volatile.Read(ref snapshot).RunningCommands;
 
         internal bool HasOutstandingWork
             => !pendingEvents.IsEmpty || !pendingMainThreadActions.IsEmpty || Volatile.Read(ref snapshot).HasOutstandingWork;
@@ -120,18 +129,68 @@ namespace Conduit
 
         internal void Pump()
         {
-            if (reloading || Volatile.Read(ref pumpRequested) == 0)
+            if (reloading)
+                return;
+            while (pendingEvents.TryDequeue(out var schedulerEvent))
+                ProcessEvent(schedulerEvent);
+            // the events come first, because a client can have come back while Unity was blocked
+            if (schedule.Operations.Count > 0)
+                EndAbandonedOperations();
+            if (Volatile.Read(ref pumpRequested) == 0)
                 return;
             if (Interlocked.Exchange(ref pumpRequested, 0) == 0)
                 return;
-
-            while (pendingEvents.TryDequeue(out var schedulerEvent))
-                ProcessEvent(schedulerEvent);
 
             while (pendingMainThreadActions.TryDequeue(out var action))
                 action();
 
             PumpQueuedCommands();
+        }
+
+        // a script reload also drops connections, but only for a moment. a client that stays away is gone.
+        void EndAbandonedOperations()
+        {
+            var now = clock();
+            if (now < nextAbandonedCheck)
+                return;
+
+            nextAbandonedCheck = now + 1;
+            for (var index = schedule.Operations.Count - 1; index >= 0; index--)
+            {
+                var operation = schedule.Operations[index];
+                var abandoned = operation.DetachedAt > 0 && now - operation.DetachedAt >= ReattachSeconds;
+                if (!schedule.IsRunning(operation))
+                {
+                    if (!abandoned)
+                        continue;
+                    ConduitDiagnostics.Info($"Dropped a queued '{operation.CommandType}' because its client did not come back.");
+                    FinishOperation(operation, BridgeCommandResult.RequestCancelled());
+                }
+                else if (operation.Cancellation is { } cancellation)
+                {
+                    if (abandoned)
+                        cancellation.Request();
+                    if (!cancellation.IsRequested)
+                        continue;
+                    if (operation.CancelledAt == 0)
+                        operation.CancelledAt = now;
+                    if (now - operation.CancelledAt >= IgnoredCancellationSeconds)
+                        DetachSnippet(operation);
+                }
+            }
+        }
+
+        // a snippet that ignores its token must not hold back Play Mode, imports and tests
+        void DetachSnippet(PendingOperationState operation)
+        {
+            ConduitDiagnostics.Warn($"Snippet {operation.DisplayName} was cancelled but is still running. Pass `ct` to its awaits, or reload scripts to stop it.");
+            var result = new BridgeCommandResult
+            {
+                outcome = ToolOutcome.Cancelled,
+                diagnostic = "The request was cancelled, but the snippet ignores its `ct` token and is still running.",
+            };
+            FinishOperation(operation, result);
+            _ = PublishResultAsync(operation, result);
         }
 
         Task CompleteCurrentAsync(BridgeCommandResult result)
@@ -146,6 +205,9 @@ namespace Conduit
 
         internal void PrepareForAssemblyReload()
         {
+            // commands that arrived during this update are as unstarted as those in the queue
+            while (pendingEvents.TryDequeue(out var schedulerEvent))
+                ProcessEvent(schedulerEvent);
             reloading = true;
             for (var index = schedule.Operations.Count - 1; index >= 0; index--)
             {
@@ -160,6 +222,18 @@ namespace Conduit
                         timings.reload = System.Diagnostics.Stopwatch.GetTimestamp();
                         OperationPersistence.SaveActiveOperation(operation, operation.Kind);
                     }
+                    continue;
+                }
+
+                if (!schedule.IsRunning(operation))
+                {
+                    var notStarted = BridgeCommandResult.Error(BridgeContract.NotStartedDiagnostic);
+                    FinishOperation(operation, notStarted);
+                    // the server repeats any other command as a whole. after an acknowledgement it only asks for the outcome of these.
+                    if (operation.Kind is BridgeCommandKind.ExecuteCode or BridgeCommandKind.DiscardScenes or BridgeCommandKind.ProjectSettings
+                        || BridgeCommandKinds.IsAssetImport(operation.Kind)
+                        || BridgeCommandKinds.IsTest(operation.Kind))
+                        RememberResult(operation, notStarted);
                     continue;
                 }
 

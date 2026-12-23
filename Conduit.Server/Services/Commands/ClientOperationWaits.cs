@@ -16,7 +16,6 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
     {
         caller.ThrowIfCancellationRequested();
         long began = clock.GetTimestamp();
-        bool import = BridgeCommandKinds.IsAssetImport(BridgeCommandKinds.Parse(key.Tool));
         Operation op;
         lock (gate)
         {
@@ -28,13 +27,14 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 op = new(StartAsync(lifetime.Token), lifetime, describe);
                 operations.Add(key, op);
             }
-            if (op.Expires == null)
+            if (op.PromisedReplies > 0)
+                op.PromisedReplies--;
+            else
                 retry = null;
             op.Expires = null;
             op.Waiters++;
         }
 
-        bool partial = false;
         try
         {
             while (true)
@@ -45,11 +45,13 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 try { result = await work.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, clock, caller); }
                 catch (TimeoutException)
                 {
-                    if (!work.IsCompleted)
-                    {
-                        partial = true;
+                    bool running;
+                    lock (gate)
+                        // the description takes a while. without the promise, another waiter could remove the operation meanwhile.
+                        if (running = !work.IsCompleted)
+                            op.PromisedReplies++;
+                    if (running)
                         return ToolExecutionResult.Success("", $"{op.Describe()}\nCall unity.{key.Tool} again with the same arguments to continue waiting.");
-                    }
                     result = await work;
                 }
                 if (retry?.Invoke(result) != true)
@@ -60,30 +62,25 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
                 retry = null;
             }
         }
-        catch (OperationCanceledException) when (caller.IsCancellationRequested)
-        {
-            if (cancelWork && !import)
-                await op.Lifetime.CancelAsync();
-            throw;
-        }
         finally
         {
             Task? cancellation = null;
             lock (gate)
             {
-                if (!partial && op.Work.IsCompleted && operations.GetValueOrDefault(key) == op)
-                    operations.Remove(key);
-                if (--op.Waiters == 0)
+                bool last = --op.Waiters == 0;
+                if (op.PromisedReplies > 0)
                 {
-                    if (partial && operations.GetValueOrDefault(key) == op)
-                        Retain(key, op, import);
-                    else
-                    {
-                        if (cancelWork && import && caller.IsCancellationRequested && !op.Work.IsCompleted)
-                            cancellation = op.Lifetime.CancelAsync();
-                        Remove(key, op, cancellation);
-                    }
+                    if (last)
+                        ExpireWhenSettled(key, op);
                 }
+                else if (last)
+                {
+                    if (cancelWork && caller.IsCancellationRequested && !op.Work.IsCompleted)
+                        cancellation = op.Lifetime.CancelAsync();
+                    Remove(key, op, cancellation);
+                }
+                else if (op.Work.IsCompleted && operations.GetValueOrDefault(key) == op)
+                    operations.Remove(key); // the remaining waiters already have their result
             }
             if (cancellation != null)
                 await cancellation;
@@ -92,28 +89,17 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
         async Task<ToolExecutionResult> StartAsync(CancellationToken token) => await start(token);
     }
 
-    void Retain(OperationKey key, Operation op, bool import)
-    {
-        if (!import || op.Work.IsCompleted)
-            ScheduleExpiry(key, op);
-        else if (!op.WatchingCompletion)
+    /// <summary>Gives promised replies a collection window that starts when the work settles, even if nobody is polling.</summary>
+    void ExpireWhenSettled(OperationKey key, Operation op) =>
+        _ = op.Work.ContinueWith(_ =>
         {
-            // start the collection window when the import settles, even if nobody is polling.
-            op.WatchingCompletion = true;
-            _ = op.Work.ContinueWith(_ =>
-            {
-                lock (gate)
-                    if (op.Waiters == 0 && op.Expires == null && operations.GetValueOrDefault(key) == op)
-                        ScheduleExpiry(key, op);
-            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        }
-    }
-
-    void ScheduleExpiry(OperationKey key, Operation op)
-    {
-        op.Expires = clock.GetUtcNow() + retryWindow;
-        _ = ExpireAsync(key, op, op.Expires.Value);
-    }
+            lock (gate)
+                if (op is { Waiters: 0, Expires: null, Work.IsCompleted: true } && operations.GetValueOrDefault(key) == op)
+                {
+                    op.Expires = clock.GetUtcNow() + retryWindow;
+                    _ = ExpireAsync(key, op, op.Expires.Value);
+                }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     async Task ExpireAsync(OperationKey key, Operation op, DateTimeOffset expires)
     {
@@ -142,7 +128,8 @@ sealed class ClientOperationWaits(TimeSpan timeout, TimeProvider clock, Cancella
         internal readonly CancellationTokenSource Lifetime = lifetime;
         internal readonly Func<string> Describe = describe;
         internal int Waiters;
-        internal bool WatchingCompletion;
+        /// <summary>Callers that were told to repeat their call and have not done so yet.</summary>
+        internal int PromisedReplies;
         internal DateTimeOffset? Expires;
     }
 }

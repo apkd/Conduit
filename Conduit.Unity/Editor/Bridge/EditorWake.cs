@@ -15,7 +15,12 @@ namespace Conduit
         static int signalled;
         static int remainingUpdates;
         static double deadline;
+        static long lastUpdate = System.Diagnostics.Stopwatch.GetTimestamp();
         static TaskCompletionSource<bool>? nextUpdate;
+
+        /// <summary>How long Unity's main thread has been running something else. Safe to read from any thread.</summary>
+        internal static double SecondsSinceUpdate
+            => (System.Diagnostics.Stopwatch.GetTimestamp() - Volatile.Read(ref lastUpdate)) / (double)System.Diagnostics.Stopwatch.Frequency;
 
         static Action? FindSignalTick()
         {
@@ -48,6 +53,7 @@ namespace Conduit
         internal static void OnEditorUpdate()
         {
             Volatile.Write(ref signalled, 0);
+            Volatile.Write(ref lastUpdate, System.Diagnostics.Stopwatch.GetTimestamp());
             nextUpdate?.SetResult(true);
             nextUpdate = null;
             if (remainingUpdates == 0)

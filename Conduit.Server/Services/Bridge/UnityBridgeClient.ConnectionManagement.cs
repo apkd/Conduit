@@ -68,7 +68,7 @@ public sealed partial class UnityBridgeClient
                     return connectResult;
 
                 lastFailure = connectResult.Result;
-                if (lastFailure.FailureKind is BridgeRuntimeFailureKind.AmbiguousTarget
+                if (lastFailure.FailureKind is BridgeRuntimeFailureKind.TargetUnavailable
                     or BridgeRuntimeFailureKind.ProtocolMismatch)
                     break;
                 var remaining = deadline - DateTimeOffset.UtcNow;
@@ -105,9 +105,7 @@ public sealed partial class UnityBridgeClient
                 if (resolution.Endpoint is null)
                     return (null, BridgeClientResult.Failure(
                         handshake: null,
-                        resolution.IsAmbiguous
-                            ? BridgeRuntimeFailureKind.AmbiguousTarget
-                            : BridgeRuntimeFailureKind.ConnectTimedOut,
+                        BridgeRuntimeFailureKind.TargetUnavailable,
                         resolution.Diagnostic!,
                         commandSent: false
                     ));

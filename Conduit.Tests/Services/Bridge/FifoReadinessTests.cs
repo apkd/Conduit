@@ -226,6 +226,55 @@ public sealed class FifoReadinessTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StalledWriteEndsWithoutAReader(bool dispose, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var timeout = Deadline(ct);
+        using var readiness = new LinuxFifoReadiness();
+        using var pipe = new TestPipe();
+        using var writer = pipe.TakeWriter(readiness);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var stalled = writer.WriteAsync(new byte[4 * 1024 * 1024], cancellation.Token).AsTask();
+        await UntilAsync(() => readiness.PendingCount == 1, timeout.Token);
+        await Assert.That(stalled.IsCompleted).IsFalse();
+
+        if (dispose)
+        {
+            writer.Dispose();
+            await ExpectAsync<ObjectDisposedException>(stalled);
+        }
+        else
+        {
+            cancellation.Cancel();
+            await ExpectAsync<OperationCanceledException>(stalled);
+        }
+        await Assert.That(readiness.PendingCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LargeWriteResumesAsTheReaderDrainsAndFailsOnceItCloses(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var timeout = Deadline(ct);
+        using var readiness = new LinuxFifoReadiness();
+        using var pipe = new TestPipe();
+        using var writer = pipe.TakeWriter(readiness);
+        var expected = new string('x', 2 * 1024 * 1024) + "🙂";
+        using (var reader = pipe.TakeReader(readiness))
+        {
+            var written = writer.WriteAsync(Encoding.UTF8.GetBytes(expected + "\n"), timeout.Token).AsTask();
+            await Assert.That(await reader.ReadLineAsync(timeout.Token)).IsEqualTo(expected);
+            await written;
+        }
+
+        await ExpectAsync<IOException>(writer.WriteAsync(new byte[1], timeout.Token).AsTask());
+    }
+
+    [Test]
     public async Task NamedFifoReaderReceivesDataAndPeerClose(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
@@ -243,7 +292,7 @@ public sealed class FifoReadinessTests
             keeper = open(path, 2 | 0x800 | 0x80000); // O_RDWR | O_NONBLOCK | O_CLOEXEC
             if (keeper < 0)
                 throw NativeError();
-            using var reader = BridgeTransport.FifoLineReader.Open(path, readiness);
+            using var reader = FifoLineReader.Open(path, readiness);
             var pending = reader.ReadLineAsync(timeout.Token).AsTask();
             var bytes = Encoding.UTF8.GetBytes("fifo\n");
             if (Write(keeper, bytes) != bytes.Length)
@@ -296,12 +345,19 @@ public sealed class FifoReadinessTests
             writer = descriptors[1];
         }
 
-        internal BridgeTransport.FifoLineReader TakeReader(LinuxFifoReadiness readiness)
+        internal FifoLineReader TakeReader(LinuxFifoReadiness readiness)
         {
             if (reader < 0)
                 throw new InvalidOperationException("Reader ownership was already transferred.");
-            var result = new BridgeTransport.FifoLineReader(reader, readiness);
+            var result = new FifoLineReader(reader, readiness);
             reader = -1;
+            return result;
+        }
+
+        internal FifoWriter TakeWriter(LinuxFifoReadiness readiness)
+        {
+            var result = new FifoWriter(writer, readiness);
+            writer = -1;
             return result;
         }
 

@@ -94,32 +94,15 @@ static partial class LinuxProcessQuery
         return false;
     }
 
+    // helpers such as Unity.Licensing.Client share the name up to the first dot
     static bool MatchesProcessName(string processName, string? comm, string? executablePath)
     {
-        if (MatchesComm(processName, comm))
-            return true;
+        return Matches(comm?.Trim()) || Matches(Path.GetFileName(executablePath));
 
-        return MatchesProcessName(processName, Path.GetFileName(executablePath))
-               || MatchesProcessName(processName, Path.GetFileNameWithoutExtension(executablePath));
+        bool Matches(string? candidate) =>
+            string.Equals(candidate, processName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(candidate, processName + ".exe", StringComparison.OrdinalIgnoreCase);
     }
-
-    static bool MatchesComm(string processName, string? comm)
-    {
-        var candidate = comm.AsSpan().Trim();
-        if (candidate.Equals(processName.AsSpan(), StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var extensionOffset = candidate.LastIndexOf('.');
-        return extensionOffset > 0
-               && candidate[..extensionOffset].Equals(
-                   processName.AsSpan(),
-                   StringComparison.OrdinalIgnoreCase
-               );
-    }
-
-    static bool MatchesProcessName(string processName, string? candidate)
-        => !string.IsNullOrWhiteSpace(candidate)
-           && string.Equals(candidate, processName, StringComparison.OrdinalIgnoreCase);
 
     static string? TryReadExecutablePath(string directoryPath)
     {

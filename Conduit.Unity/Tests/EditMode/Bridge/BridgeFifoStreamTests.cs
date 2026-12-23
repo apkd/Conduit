@@ -134,6 +134,46 @@ public sealed class BridgeFifoStreamTests
         Assert.That(await read, Is.EqualTo(expected));
     }
 
+    [Test]
+    public async Task ClientThatIsGoneDisconnectsInsteadOfBlocking([Values] bool alive)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "conduit-fifo-client-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            Assert.That(BridgeFifoStreams.TryAccept(directory), Is.Null, "The client has not published its request yet.");
+            var requests = Path.Combine(directory, "to-unity.fifo");
+            var replies = Path.Combine(directory, "from-unity.fifo");
+            Assert.That(Fifo.mkfifo(requests, 0x180) + Fifo.mkfifo(replies, 0x180), Is.Zero);
+            File.WriteAllText(Path.Combine(directory, "request.json"), "{}");
+            var requestKeeper = alive ? Fifo.open(requests, 2 | 0x800) : -1;
+            var replyKeeper = alive ? Fifo.open(replies, 2 | 0x800) : -1;
+            var accept = Task.Run(() => BridgeFifoStreams.TryAccept(directory));
+            Assert.That(await Task.WhenAny(accept, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(accept));
+
+            var (input, output) = (await accept)!.Value;
+            using (input)
+            using (output)
+            {
+                using var reader = new StreamReader(input);
+                var read = reader.ReadLineAsync();
+                if (alive)
+                {
+                    await Task.Delay(100);
+                    Assert.That(read.IsCompleted, Is.False);
+                    Fifo.close(requestKeeper);
+                    Fifo.close(replyKeeper);
+                }
+                await AssertLineAsync(read, null);
+            }
+            Assert.That(BridgeFifoStreams.TryAccept(directory), Is.Null, "A client is accepted once.");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     sealed class Fifo : IDisposable
     {
         readonly string path = Path.Combine(Path.GetTempPath(), "conduit-fifo-test-" + Guid.NewGuid().ToString("N"));
@@ -178,12 +218,12 @@ public sealed class BridgeFifoStreamTests
         }
 
         [DllImport("libc", SetLastError = true)]
-        static extern int mkfifo(string path, uint mode);
+        internal static extern int mkfifo(string path, uint mode);
 
         [DllImport("libc", SetLastError = true)]
-        static extern int open(string path, int flags);
+        internal static extern int open(string path, int flags);
 
         [DllImport("libc")]
-        static extern int close(int descriptor);
+        internal static extern int close(int descriptor);
     }
 }

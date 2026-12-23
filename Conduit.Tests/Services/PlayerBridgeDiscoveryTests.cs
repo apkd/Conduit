@@ -99,7 +99,6 @@ public sealed class PlayerBridgeDiscoveryTests
             var resolution = discovery.Resolve(new(3910489));
 
             await Assert.That(resolution.Endpoint).IsNull();
-            await Assert.That(resolution.IsAmbiguous).IsTrue();
             await Assert.That(resolution.Diagnostic).Contains("2 live player sessions");
         }
         finally
@@ -183,6 +182,43 @@ public sealed class PlayerBridgeDiscoveryTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task AbandonedEndpointsAreDeletedUnlessTheirPlayerIsOnlySuspended()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            var started = new DateTimeOffset(self.StartTime);
+            Write("suspended", self.Id, started.AddSeconds(1), monitored: true);
+            Write("reused", self.Id, started.AddHours(-1), monitored: true);
+            Write("wine", self.Id, started.AddSeconds(1), monitored: false);
+            Write("exited", int.MaxValue, started, monitored: true);
+            var clock = new FakeTimeProvider(started.AddMinutes(1));
+            var discovery = new UnityPlayerDiscovery(clock, () => [root]);
+
+            await Assert.That(discovery.Discover()).IsEmpty();
+            await Assert.That(discovery.Resolve(new(int.MaxValue)).Diagnostic).Contains("no longer running");
+            await Assert.That(Endpoints()).Contains("exited");
+            clock.Advance(TimeSpan.FromHours(2));
+            await Assert.That(discovery.Discover()).IsEmpty();
+            await Assert.That(Endpoints()).IsEquivalentTo(["suspended"]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        string[] Endpoints() => new DirectoryInfo(Path.Combine(root, "endpoints")).GetDirectories().Select(x => x.Name).ToArray();
+
+        void Write(string name, int processId, DateTimeOffset lastSeen, bool monitored)
+        {
+            var endpoint = Endpoint(processId, name, lastSeen);
+            endpoint.CanMonitorProcess = monitored;
+            WriteEndpoint(root, name, endpoint);
         }
     }
 

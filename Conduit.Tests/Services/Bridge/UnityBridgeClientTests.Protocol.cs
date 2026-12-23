@@ -289,4 +289,31 @@ public sealed partial class UnityBridgeClientTests
         await Assert.That(outcome.Failure).IsNull();
         await Assert.That(outcome.FinalResult).IsNull();
     }
+
+    [Test]
+    public async Task IdleEditorConnectionIsReplacedBeforeUnityClosesIt(CancellationToken ct)
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var transport = new BridgeTransport(
+            static async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return null;
+            },
+            static (_, _) => Task.CompletedTask, static () => true, static () => ValueTask.CompletedTask);
+        await using var connection = new BridgeClientConnection(
+            transport, new(), NullLogger<UnityBridgeClient>.Instance, clock: clock);
+        var almostIdle = TimeSpan.FromSeconds(BridgeContract.IdleCloseSeconds) * 0.6;
+
+        clock.Advance(almostIdle);
+        await connection.SendCommandAsync("first", new() { CommandType = BridgeCommandTypes.Status }, ct);
+        clock.Advance(almostIdle);
+        await Assert.That(connection.CanTakeRequest).IsTrue();
+
+        var pending = connection.RegisterRequest("long", BridgeCommandTypes.RunTestsEditMode);
+        clock.Advance(almostIdle);
+        await Assert.That(connection.CanTakeRequest).IsTrue(); // Unity keeps a connection with work open
+        connection.RemoveRequest("long", pending);
+        await Assert.That(connection.CanTakeRequest).IsFalse();
+    }
 }

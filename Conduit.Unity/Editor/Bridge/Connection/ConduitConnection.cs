@@ -24,8 +24,10 @@ namespace Conduit
         static readonly ConcurrentDictionary<int, ClientSession> clientSessions = new();
         static readonly UTF8Encoding utf8NoBom = new(false);
         static readonly TimeSpan sendTimeout = TimeSpan.FromSeconds(5);
-        static readonly TimeSpan idleReceiveTimeout = TimeSpan.FromSeconds(30);
+        static readonly TimeSpan idleReceiveTimeout = TimeSpan.FromSeconds(BridgeContract.IdleCloseSeconds);
         static readonly TimeSpan recentAttachmentCooldown = TimeSpan.FromHours(1);
+        static readonly TimeSpan blockedThreadDelay = TimeSpan.FromSeconds(2.5);
+        static volatile BridgeProjectHandshake? lastHandshake;
         static readonly object gate = new();
         static CancellationTokenSource? serverLoopCts;
         static string? fifoEndpointDirectory;
@@ -147,7 +149,7 @@ namespace Conduit
             // a connection registered during publication can request another pass
             refreshClientHandshakesRequested = false;
             int currentGeneration = Volatile.Read(ref handshakeGeneration);
-            var hello = BridgeMessage.CreateHello(CreateHandshake(ConduitProjectIdentity.GetProjectPath()));
+            var hello = BridgeMessage.CreateHello(RefreshHandshake());
             foreach (var session in clientSessions.Values)
             {
                 if (session.HandshakeGeneration == currentGeneration)
@@ -162,6 +164,11 @@ namespace Conduit
         static void OnEditorUpdate()
         {
             EditorWake.OnEditorUpdate();
+            if (lastHandshake == null)
+            {
+                RefreshHandshake();
+                TryUpdateReloadMarker(BridgeReloadMarker.Clear);
+            }
 #if UNITY_6000_3_OR_NEWER && MODULE_IMGUI && MODULE_UIELEMENTS
             var refreshToolbar = false;
             var attachmentDeadline = Volatile.Read(ref attachedUntilUtcTicks);
@@ -195,7 +202,7 @@ namespace Conduit
             {
                 try
                 {
-                    handshake.TrySetResult(CreateHandshake(ConduitProjectIdentity.GetProjectPath()));
+                    handshake.TrySetResult(RefreshHandshake());
                 }
                 catch (Exception exception)
                 {
@@ -226,6 +233,7 @@ namespace Conduit
 
         static void OnBeforeAssemblyReload()
         {
+            TryUpdateReloadMarker(BridgeReloadMarker.Write);
             try
             {
                 ReceiveInboundMessages();
@@ -242,6 +250,18 @@ namespace Conduit
         }
 
         static void OnEditorQuitting() => Stop("Editor quitting");
+
+        static void TryUpdateReloadMarker(Action<string> update)
+        {
+            try
+            {
+                update(ConduitAssetPathUtility.GetProjectRootPath());
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                ConduitDiagnostics.Warn($"Could not update the script reload marker: {exception.Message}");
+            }
+        }
 
         static void UpdateConnectionStatus(ConduitConnectionStatus status)
         {
@@ -266,6 +286,9 @@ namespace Conduit
                || nowUtcTicks < Volatile.Read(ref attachedUntilUtcTicks)
                 ? ConduitConnectionStatus.Connected
                 : ConduitConnectionStatus.Disconnected;
+
+        static BridgeProjectHandshake RefreshHandshake()
+            => lastHandshake = CreateHandshake(ConduitProjectIdentity.GetProjectPath());
 
         internal static BridgeProjectHandshake CreateHandshake(string projectPath)
         {

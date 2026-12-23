@@ -35,10 +35,12 @@ namespace Conduit
             {
                 if (owner != clientId)
                     return false;
-                source.Request();
+                Request();
                 return true;
             }
         }
+
+        internal void Request() => source.Request();
 
         public void Dispose() => source.Dispose();
     }

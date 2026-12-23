@@ -6,12 +6,13 @@ namespace Conduit;
 sealed class LinuxFifoReadiness : IDisposable
 {
     const short Readable = 0x001;
+    const short Writable = 0x004;
     const short Invalid = 0x020;
     const int Interrupted = 4;
     const int Again = 11;
     static readonly Lazy<LinuxFifoReadiness> shared = new(() => new());
     readonly object gate = new();
-    readonly Dictionary<TaskCompletionSource, int> waiters = new();
+    readonly Dictionary<TaskCompletionSource, PollDescriptor> waiters = new();
     readonly int wakeDescriptor;
     readonly Thread thread;
     bool stopping;
@@ -53,9 +54,9 @@ sealed class LinuxFifoReadiness : IDisposable
         }
     }
 
-    // the owner serializes read/close and cancels its wait before disposing the FIFO.
+    // the owner serializes system calls and cancels its wait before disposing the FIFO.
     // registration identities prevent old snapshots from completing waits on recycled descriptors.
-    internal Task WaitAsync(int descriptor, CancellationToken ct)
+    internal Task WaitAsync(int descriptor, CancellationToken ct, bool writes = false)
     {
         ct.ThrowIfCancellationRequested();
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -64,7 +65,7 @@ sealed class LinuxFifoReadiness : IDisposable
             if (failure is { } exception)
                 throw new IOException("The FIFO readiness thread stopped.", exception);
             ObjectDisposedException.ThrowIf(stopping, this);
-            waiters.Add(ready, descriptor);
+            waiters.Add(ready, new(descriptor, writes ? Writable : Readable));
             try
             {
                 Wake();
@@ -99,7 +100,7 @@ sealed class LinuxFifoReadiness : IDisposable
         {
             while (true)
             {
-                KeyValuePair<TaskCompletionSource, int>[] snapshot;
+                KeyValuePair<TaskCompletionSource, PollDescriptor>[] snapshot;
                 lock (gate)
                 {
                     if (stopping)
@@ -108,9 +109,9 @@ sealed class LinuxFifoReadiness : IDisposable
                 }
 
                 var descriptors = new PollDescriptor[snapshot.Length + 1];
-                descriptors[0] = new(wakeDescriptor);
+                descriptors[0] = new(wakeDescriptor, Readable);
                 for (var index = 0; index < snapshot.Length; index++)
-                    descriptors[index + 1] = new(snapshot[index].Value);
+                    descriptors[index + 1] = snapshot[index].Value;
 
                 Interlocked.Increment(ref pollCalls);
                 if (poll(descriptors, (nuint)descriptors.Length, -1) < 0)
@@ -136,7 +137,7 @@ sealed class LinuxFifoReadiness : IDisposable
                         if ((events & Invalid) != 0)
                             snapshot[index].Key.TrySetException(new IOException("The FIFO descriptor was closed."));
                         else
-                            // drain buffered bytes before observing EOF or the underlying read error.
+                            // drain buffered bytes before observing EOF or the underlying error.
                             snapshot[index].Key.TrySetResult();
                     }
                 }
@@ -205,10 +206,10 @@ sealed class LinuxFifoReadiness : IDisposable
         => new($"Could not {operation} (errno {Marshal.GetLastPInvokeError()}).");
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PollDescriptor(int descriptor)
+    struct PollDescriptor(int descriptor, short events)
     {
         internal int Descriptor = descriptor;
-        internal short Events = Readable;
+        internal short Events = events;
         internal short ReturnedEvents = 0;
     }
 

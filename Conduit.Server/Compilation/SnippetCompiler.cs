@@ -6,7 +6,9 @@ namespace Conduit;
 /// <summary>Compiles execute-code snippets against assemblies loaded by a Unity target.</summary>
 public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
 {
-    static readonly TimeSpan referenceCommandTimeout = TimeSpan.FromSeconds(30);
+    // every caller has its own deadline, so the shared request only needs to outlive them
+    static readonly TimeSpan referenceCommandTimeout = UnityToolTimeouts.ForCommand(BridgeCommandKind.ExecuteCode);
+    const int MaximumCachedSnippets = 500;
     static readonly string[] playerUsingDirectives =
     [
         "using System;",
@@ -101,6 +103,11 @@ public sealed partial class SnippetCompiler(UnityBridgeClient bridgeClient)
             script ??= new(source);
             if (requestedFileName is null)
             {
+                // the caches only save time. an Editor script is read back from its file, a player script is not.
+                if (cache.BySource.Count >= MaximumCachedSnippets)
+                    cache.BySource.Clear();
+                if (snippetRoot is not null && cache.ScriptsByName.Count >= MaximumCachedSnippets)
+                    cache.ScriptsByName.Clear();
                 cache.ScriptsByName[sourceFileName] = script;
                 if (snippetRoot is not null)
                 {

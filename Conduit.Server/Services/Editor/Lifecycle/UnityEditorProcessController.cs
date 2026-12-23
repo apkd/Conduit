@@ -88,8 +88,8 @@ public sealed partial class UnityEditorProcessController(
             }
             var initialEditor = TrackEditor(snapshot, restartLock.LaunchId);
             var offline = !snapshot.HasEditorClaim && await bridgeClient.IsEditorOfflineAsync(snapshot.ProjectPath, ct);
-            var (checkedSession, status, dirtySceneResult) = offline
-                ? (null, null, null)
+            var (checkedSession, status, dirtySceneResult, busy) = offline
+                ? (null, null, null, null)
                 : await CheckRestartStateAsync(projectPath, initialEditor?.ProcessId, ct);
             var responsive = checkedSession != null;
             if (responsive)
@@ -159,7 +159,7 @@ public sealed partial class UnityEditorProcessController(
                     return ResponsivePrompt(actual, status);
                 // an unanswered request means a busy main thread more often than a hang
                 if (!responsive && blocker == null && confirmed is not { StalledLog: not null } && confirmed != new RestartTarget(actual, Unresponsive: true))
-                    return UnresponsivePrompt(projectPath, actual, environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath);
+                    return UnresponsivePrompt(projectPath, actual, environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath, busy);
                 if (confirmed is { StalledLog: { } stalledLog } approval
                     && (approval.Editor != actual || stalledLog != environmentInspector.GetEditorLogSnapshot(log.Path)))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed or resumed startup. It was not stopped.");

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
@@ -49,6 +50,39 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RepeatedCommandDoesNotReachAReplacementEditor(bool replaced, CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var project = UnityRestartAndPreflightPolicyTests.CreateRestartProject();
+        try
+        {
+            await using var services = CreateServices(project);
+            await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue);
+            int writes = 0;
+            bridge.ReplyAfterAck = request =>
+            {
+                if (request["command"]?["command_type"]?.GetValue<string>() != BridgeCommandTypes.FromJsonOverwrite)
+                    return BridgeCommandResult.Success("""{"unity_version":"test"}""");
+                if (++writes > 1)
+                    return BridgeCommandResult.Success("Applied");
+                if (replaced)
+                    bridge.EditorProcessId--;
+                return null;
+            };
+
+            var result = await services.GetRequiredService<UnityProjectOperations>()
+                .FromJsonOverwriteAsync(project, "Assets/Settings.asset", """{"speed":1}""", ct);
+            await Assert.That(result.Outcome).IsEqualTo(replaced ? ToolOutcome.NotConnected : ToolOutcome.Success);
+            await Assert.That(writes).IsEqualTo(replaced ? 1 : 2);
+        }
+        finally { Directory.Delete(project, recursive: true); }
+    }
+
+    [Test]
     [Arguments(BridgeCommandTypes.RefreshAssetDatabase, "refreshed, but the ")]
     [Arguments(BridgeCommandTypes.PlayMode, "blocked because the ")]
     public async Task CompileFailuresListTheErrorsFromTheEditorLog(string commandType, string reason, CancellationToken ct)
@@ -76,6 +110,55 @@ public sealed partial class UnityBridgeClientTests
             await Assert.That(result.Outcome).IsEqualTo(ToolOutcome.CompileError);
             await Assert.That(result.Diagnostic!).StartsWith(reason);
             await Assert.That(result.Diagnostic!).EndsWith(error);
+        }
+        finally { Directory.Delete(project, recursive: true); }
+    }
+
+    [Test]
+    public async Task ClosedInputCancelsRunningCallsAndEndsTheServer(CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var project = UnityRestartAndPreflightPolicyTests.CreateRestartProject();
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource();
+        try
+        {
+            await using var bridge = await FakeFifoBridge.StartAsync(project, int.MaxValue);
+            bridge.ReplyAfterAck = request =>
+            {
+                if (request["command"]?["command_type"]?.GetValue<string>() != BridgeCommandTypes.RunTestsEditMode)
+                    return BridgeCommandResult.Success("""{"unity_version":"test"}""");
+
+                running.TrySetResult();
+                exited.Task.Wait(ct);
+                return null;
+            };
+            using var server = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "conduit"))
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            })!;
+            var output = Task.WhenAll(server.StandardOutput.ReadToEndAsync(ct), server.StandardError.ReadToEndAsync(ct));
+            try
+            {
+                await server.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""");
+                await server.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+                await server.StandardInput.WriteLineAsync($$$"""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"arguments":{"projectPath":"{{{project}}}"},"name":"run_tests_editmode"}}""");
+                await Task.WhenAny(running.Task, output).WaitAsync(ct);
+                await Assert.That(running.Task.IsCompleted).IsTrue();
+                server.StandardInput.Close();
+                await server.WaitForExitAsync(ct);
+                await Assert.That(server.ExitCode).IsEqualTo(0);
+            }
+            finally
+            {
+                server.Kill();
+                exited.TrySetResult();
+                await output;
+            }
         }
         finally { Directory.Delete(project, recursive: true); }
     }
