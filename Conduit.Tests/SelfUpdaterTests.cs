@@ -7,6 +7,49 @@ namespace Conduit;
 public sealed class SelfUpdaterTests
 {
     [Test]
+    public async Task StalledDownloadTimesOutAfterPartialResponse()
+    {
+        var pipe = new System.IO.Pipelines.Pipe();
+        await using var source = pipe.Reader.AsStream();
+        using var destination = new MemoryStream();
+        await pipe.Writer.WriteAsync(new byte[] { 1 });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        await Assert.That(() => SelfUpdater.CopyDownloadAsync(source, destination, TimeSpan.FromMilliseconds(100), deadline.Token))
+            .Throws<TimeoutException>();
+        await Assert.That(destination.Length).IsEqualTo(1L);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ReplacingARunningExecutableKeepsAUsableFile(bool downloaded)
+    {
+        var directory = Directory.CreateTempSubdirectory("conduit-update-");
+        try
+        {
+            var executable = Path.Combine(directory.FullName, "conduit.exe");
+            var backup = executable + ".old-working";
+            var staged = Path.Combine(directory.FullName, "staged");
+            await File.WriteAllTextAsync(executable, "previous");
+            await File.WriteAllTextAsync(backup, "made by the user");
+            if (downloaded)
+            {
+                await File.WriteAllTextAsync(staged, "new");
+                SelfUpdater.ReplaceRunningExecutable(executable, staged);
+                await Assert.That(directory.GetFiles().Length).IsEqualTo(3);
+            }
+            else
+                await Assert.That(() => SelfUpdater.ReplaceRunningExecutable(executable, staged)).Throws<FileNotFoundException>();
+
+            SelfUpdater.DeleteReplacedExecutables(executable);
+            await Assert.That(directory.GetFiles().Select(file => file.FullName)).IsEquivalentTo([executable, backup]);
+            await Assert.That(await File.ReadAllTextAsync(executable)).IsEqualTo(downloaded ? "new" : "previous");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task FindAssetReturnsMatchingBrowserDownloadUrl()
     {
         using var release = JsonDocument.Parse(

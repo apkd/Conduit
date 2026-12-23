@@ -132,6 +132,9 @@ rootCommand.SetAction(async parseResult =>
 
         try
         {
+            if (OperatingSystem.IsWindows() && Environment.ProcessPath is { } executablePath)
+                SelfUpdater.DeleteReplacedExecutables(executablePath);
+
             if (http)
                 return await RunHttpAsync(url, port, tokenFile, tokenSha256File, protectProcess, logFile, clientTimeout);
 

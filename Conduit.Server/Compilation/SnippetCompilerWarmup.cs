@@ -21,6 +21,8 @@ sealed class SnippetCompilerWarmup(ILogger<SnippetCompilerWarmup> logger) : Back
     {
         try
         {
+            BundledAssemblies.LoadAll();
+
             // CoreLib stays loaded for the process lifetime, even in a single-file publish.
             if (!typeof(object).Assembly.TryGetRawMetadata(out var metadata, out var length))
                 return;

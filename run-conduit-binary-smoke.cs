@@ -73,14 +73,24 @@ finally
 
 static string ServerLogPath(string projectPath) => Path.Combine(projectPath, "logs", "conduit.log");
 
+/// <summary>Replaces the file of a running server, like an update does. Later calls need code that was not used before.</summary>
+static async Task ReplaceExecutableAsync(string executable)
+{
+    await Task.Delay(TimeSpan.FromSeconds(3)); // the server loads its assemblies in the background
+    File.Move(executable, executable + ".old");
+    await File.WriteAllTextAsync(executable, "another version");
+}
+
 static async Task<string> RunStdioStatusAsync(
     string conduitExecutable,
     string projectPath
 )
 {
+    var runningExecutable = Path.Combine(projectPath, "conduit.exe");
+    File.Copy(conduitExecutable, runningExecutable);
     using var process = new Process
     {
-        StartInfo = new(conduitExecutable)
+        StartInfo = new(runningExecutable)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -118,6 +128,7 @@ static async Task<string> RunStdioStatusAsync(
             new JsonObject(),
             TimeSpan.FromSeconds(10)
         );
+        await ReplaceExecutableAsync(runningExecutable);
         var status = await RequestStdioAsync(process, ++requestId, "tools/call", new JsonObject
         {
             ["name"] = "status",

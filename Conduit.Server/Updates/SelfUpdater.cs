@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -10,6 +11,8 @@ namespace Conduit;
 static class SelfUpdater
 {
     const string Repository = "apkd/Conduit";
+    const string ReplacedSuffix = ".old-";
+    static readonly TimeSpan DownloadIdleTimeout = TimeSpan.FromSeconds(30);
 
     static readonly Uri LatestReleaseUri = new($"https://api.github.com/repos/{Repository}/releases/latest");
 
@@ -29,7 +32,8 @@ static class SelfUpdater
         var stagedPath = GetStagedPath(executablePath);
         try
         {
-            await DownloadAssetAsync(httpClient, asset.DownloadUrl, stagedPath, ct);
+            await using (var file = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await DownloadAsync(httpClient, asset.DownloadUrl, file, ct);
             await ApplyUnixModeAsync(executablePath, stagedPath, ct);
 
             if (FilesAreEqual(executablePath, stagedPath))
@@ -38,16 +42,16 @@ static class SelfUpdater
                 return new($"Conduit is already current ({releaseName}).");
             }
 
+            var runningServers = CountRunningServers(executablePath);
             if (OperatingSystem.IsWindows())
-            {
-                StartWindowsReplacement(Environment.ProcessId, stagedPath, executablePath);
-                return new(
-                    $"Downloaded {asset.Name} from {releaseName}. The executable will be replaced after this process exits."
-                );
-            }
+                ReplaceRunningExecutable(executablePath, stagedPath);
+            else
+                File.Move(stagedPath, executablePath, overwrite: true);
 
-            File.Move(stagedPath, executablePath, overwrite: true);
-            return new($"Updated Conduit to {releaseName}.");
+            var message = $"Updated Conduit to {releaseName}.";
+            if (runningServers > 0)
+                message += $" Running Conduit servers ({runningServers}) use the previous version until their clients restart them.";
+            return new(message);
         }
         catch
         {
@@ -96,20 +100,43 @@ static class SelfUpdater
 
     static async Task<JsonDocument> ReadLatestReleaseAsync(HttpClient httpClient, CancellationToken ct)
     {
-        using var response = await httpClient.GetAsync(LatestReleaseUri, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        using var buffer = new MemoryStream();
+        await DownloadAsync(httpClient, LatestReleaseUri, buffer, ct);
+        return JsonDocument.Parse(buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
 
-    static async Task DownloadAssetAsync(HttpClient httpClient, Uri downloadUrl, string path, CancellationToken ct)
+    static async Task DownloadAsync(HttpClient httpClient, Uri downloadUrl, Stream destination, CancellationToken ct)
     {
         using var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
 
         await using var source = await response.Content.ReadAsStreamAsync(ct);
-        await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await source.CopyToAsync(destination, ct);
+        await CopyDownloadAsync(source, destination, DownloadIdleTimeout, ct);
+    }
+
+    internal static async Task CopyDownloadAsync(Stream source, Stream destination, TimeSpan idleTimeout, CancellationToken ct)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            int count;
+            idle.CancelAfter(idleTimeout);
+            try
+            {
+                count = await source.ReadAsync(buffer, idle.Token);
+            }
+            catch (OperationCanceledException) when (idle.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Download stalled for {idleTimeout.TotalSeconds} s.");
+            }
+
+            if (count == 0)
+                return;
+
+            idle.CancelAfter(Timeout.Infinite);
+            await destination.WriteAsync(buffer.AsMemory(0, count), ct);
+        }
     }
 
     static Task ApplyUnixModeAsync(string executablePath, string stagedPath, CancellationToken ct)
@@ -193,80 +220,46 @@ static class SelfUpdater
         return SHA256.HashData(leftStream).SequenceEqual(SHA256.HashData(rightStream));
     }
 
-    static void StartWindowsReplacement(int processId, string stagedPath, string executablePath)
+    /// <summary>Windows cannot overwrite a running executable, but it can rename it. Running servers continue with the old file.</summary>
+    internal static void ReplaceRunningExecutable(string executablePath, string stagedPath)
     {
-        var scriptPath = Path.Combine(Path.GetTempPath(), $"conduit-update-{Guid.NewGuid():N}.ps1");
-        File.WriteAllText(
-            scriptPath,
-            """
-            param(
-                [int]$TargetProcessId,
-                [string]$Source,
-                [string]$Target,
-                [string]$Script
-            )
-
-            $ErrorActionPreference = 'Stop'
-            try {
-                Wait-Process -Id $TargetProcessId -ErrorAction SilentlyContinue
-
-                $targetFullPath = [System.IO.Path]::GetFullPath($Target)
-                $targetName = [System.IO.Path]::GetFileName($Target)
-                $targetProcesses = @(
-                    Get-CimInstance Win32_Process |
-                    Where-Object {
-                        $_.ExecutablePath -and
-                        $_.Name -ieq $targetName -and
-                        [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $targetFullPath
-                    }
-                )
-
-                foreach ($process in $targetProcesses) {
-                    try {
-                        Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
-                    }
-                    catch {
-                        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
-                            throw
-                        }
-                    }
-                }
-
-                foreach ($process in $targetProcesses) {
-                    Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
-                }
-
-                Move-Item -LiteralPath $Source -Destination $Target -Force
-            }
-            finally {
-                Remove-Item -LiteralPath $Script -Force -ErrorAction SilentlyContinue
-            }
-            """
-        );
-
-        var startInfo = new ProcessStartInfo
+        var replacedPath = $"{executablePath}{ReplacedSuffix}{Guid.NewGuid():N}";
+        File.Move(executablePath, replacedPath);
+        try
         {
-            FileName = WindowsPowerShell.ExecutablePath,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        startInfo.ArgumentList.Add("-NoLogo");
-        startInfo.ArgumentList.Add("-NoProfile");
-        startInfo.ArgumentList.Add("-ExecutionPolicy");
-        startInfo.ArgumentList.Add("Bypass");
-        startInfo.ArgumentList.Add("-File");
-        startInfo.ArgumentList.Add(scriptPath);
-        startInfo.ArgumentList.Add("-TargetProcessId");
-        startInfo.ArgumentList.Add(processId.ToString());
-        startInfo.ArgumentList.Add("-Source");
-        startInfo.ArgumentList.Add(stagedPath);
-        startInfo.ArgumentList.Add("-Target");
-        startInfo.ArgumentList.Add(executablePath);
-        startInfo.ArgumentList.Add("-Script");
-        startInfo.ArgumentList.Add(scriptPath);
+            File.Move(stagedPath, executablePath);
+        }
+        catch
+        {
+            File.Move(replacedPath, executablePath);
+            throw;
+        }
+    }
 
-        using var process = Process.Start(startInfo)
-                            ?? throw new InvalidOperationException("Unable to start the Windows replacement process.");
+    /// <summary>Deletes executables that earlier updates replaced. Those of servers that still run are locked and stay.</summary>
+    internal static void DeleteReplacedExecutables(string executablePath)
+    {
+        var pattern = $"{Path.GetFileName(executablePath)}{ReplacedSuffix}*";
+        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(executablePath)!, pattern, new EnumerationOptions { IgnoreInaccessible = true }))
+            if (Guid.TryParseExact(path[(path.LastIndexOf(ReplacedSuffix, StringComparison.Ordinal) + ReplacedSuffix.Length)..], "N", out _))
+                TryDelete(path); // other names belong to the user
+    }
+
+    static int CountRunningServers(string executablePath)
+    {
+        var count = 0;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executablePath)))
+            using (process)
+                try
+                {
+                    if (process.Id != Environment.ProcessId && ProjectPathComparer.Instance.Equals(process.MainModule?.FileName, executablePath))
+                        count++;
+                }
+                catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+                {
+                    // the process has exited, or belongs to another user
+                }
+        return count;
     }
 
     static void TryDelete(string path)
@@ -277,7 +270,7 @@ static class SelfUpdater
         }
         catch
         {
-            // Best-effort cleanup after a failed update.
+            // the next update or start tries again
         }
     }
 }
