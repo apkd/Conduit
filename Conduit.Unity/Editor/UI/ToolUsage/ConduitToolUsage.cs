@@ -228,7 +228,7 @@ namespace Conduit
 
             flushScheduled = true;
             flushAt = EditorApplication.timeSinceStartup + FlushDelaySeconds;
-            EditorApplication.update += FlushWhenDue;
+            EditorPump.Update += FlushWhenDue;
         }
 
         static void FlushWhenDue()
@@ -243,7 +243,7 @@ namespace Conduit
                 return;
 
             flushScheduled = false;
-            EditorApplication.update -= FlushWhenDue;
+            EditorPump.Update -= FlushWhenDue;
         }
 
     }

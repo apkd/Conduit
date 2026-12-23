@@ -56,7 +56,7 @@ namespace Conduit
             started = true;
             shuttingDown = false;
             UpdateConnectionStatus(ConduitConnectionStatus.Disconnected);
-            EditorApplication.update += OnEditorUpdate;
+            EditorPump.Update += OnEditorUpdate;
             EditorApplication.quitting += OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
             serverLoopCts = new();
@@ -196,6 +196,16 @@ namespace Conduit
                 }
             }
 
+            ReceiveInboundMessages();
+            ConduitToolRunner.PumpQueuedCommands();
+            if (refreshClientHandshakesRequested)
+                PublishHandshakeChanges();
+
+            ConduitEditorIdleClose.Update();
+        }
+
+        static void ReceiveInboundMessages()
+        {
             if (Volatile.Read(ref inboundMessageCount) > 0)
                 while (inboundMessages.TryDequeue(out var inboundMessage))
                 {
@@ -205,18 +215,13 @@ namespace Conduit
                         inboundMessage.Message
                     );
                 }
-
-            ConduitToolRunner.PumpQueuedCommands();
-            if (refreshClientHandshakesRequested)
-                PublishHandshakeChanges();
-
-            ConduitEditorIdleClose.Update();
         }
 
         static void OnBeforeAssemblyReload()
         {
             try
             {
+                ReceiveInboundMessages();
                 ConduitToolRunner.PrepareForAssemblyReload();
             }
             catch (Exception exception)
@@ -314,7 +319,7 @@ namespace Conduit
                 }
             }
 
-            EditorApplication.update -= OnEditorUpdate;
+            EditorPump.Update -= OnEditorUpdate;
             EditorApplication.quitting -= OnEditorQuitting;
             AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeAssemblyReload;
             ConduitDiagnostics.Info($"{reason}; canceling Unity MCP pipe server.");

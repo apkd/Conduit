@@ -56,7 +56,7 @@ namespace Conduit
                 : rootPath + Path.DirectorySeparatorChar;
             SnapshotOpenSceneStamps();
 
-            EditorApplication.update += OnEditorUpdate;
+            EditorPump.Update += OnEditorUpdate;
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorSceneManager.sceneClosed += OnSceneClosed;
             EditorSceneManager.sceneSaved += OnSceneSaved;
@@ -81,7 +81,7 @@ namespace Conduit
 
         static void Shutdown()
         {
-            EditorApplication.update -= OnEditorUpdate;
+            EditorPump.Update -= OnEditorUpdate;
             EditorSceneManager.sceneOpened -= OnSceneOpened;
             EditorSceneManager.sceneClosed -= OnSceneClosed;
             EditorSceneManager.sceneSaved -= OnSceneSaved;

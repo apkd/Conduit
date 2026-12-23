@@ -77,7 +77,7 @@ namespace Conduit
                     CompilationPipeline.compilationStarted -= OnCompilationStarted;
                     CompilationPipeline.compilationFinished -= OnCompilationFinished;
                 }
-                EditorApplication.update -= OnUpdate;
+                EditorPump.Update -= OnUpdate;
             }
 
             operation = null;
@@ -235,7 +235,7 @@ namespace Conduit
                 CompilationPipeline.compilationFinished += OnCompilationFinished;
             }
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
-            EditorApplication.update += OnUpdate;
+            EditorPump.Update += OnUpdate;
         }
 
         void OnCompilationStarted(object context)
@@ -266,7 +266,17 @@ namespace Conduit
             return first && buffer.Length > 0 ? buffer.ToString().TrimEnd() : null;
         }
 
-        void OnUpdate() => TryFinish(countIdleUpdate: true);
+        void OnUpdate()
+        {
+            try
+            {
+                TryFinish(countIdleUpdate: true);
+            }
+            catch (Exception exception)
+            {
+                _ = complete(BridgeCommandResult.FromException(exception));
+            }
+        }
 
         void TryFinish(bool countIdleUpdate)
         {

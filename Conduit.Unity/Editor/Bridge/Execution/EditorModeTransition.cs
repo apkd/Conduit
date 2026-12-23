@@ -20,7 +20,7 @@ namespace Conduit
         internal void Start(PendingOperationState operation)
         {
             this.operation = operation;
-            EditorApplication.update += TryAdvance;
+            EditorPump.Update += OnUpdate;
             TryAdvance();
         }
 
@@ -28,7 +28,7 @@ namespace Conduit
         {
             if (operation == null)
                 return;
-            EditorApplication.update -= TryAdvance;
+            EditorPump.Update -= OnUpdate;
             operation = null;
             enterPlayModeBusyWaitDeadline = 0;
         }
@@ -73,6 +73,18 @@ namespace Conduit
                 (false, true)  => "Entered edit mode.",
                 (false, false) => "Already in edit mode.",
             }) + DetourEditorLifecycle.BuildCompletionSuffix(targetPlayMode);
+
+        void OnUpdate()
+        {
+            try
+            {
+                TryAdvance();
+            }
+            catch (Exception exception)
+            {
+                _ = complete(BridgeCommandResult.FromException(exception));
+            }
+        }
 
         void TryAdvance()
         {

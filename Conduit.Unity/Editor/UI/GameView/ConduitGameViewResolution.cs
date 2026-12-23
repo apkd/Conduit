@@ -54,7 +54,7 @@ namespace Conduit
             };
             EditorApplication.quitting += Project.Restore;
             if (EditorPrefs.HasKey(Project.backupsKey))
-                EditorApplication.update += Project.CheckForStaleSelections;
+                EditorPump.Update += Project.CheckForStaleSelections;
         }
 
         internal ConduitGameViewResolution(string backupsKey)
@@ -126,7 +126,7 @@ namespace Conduit
             ConduitEditorPrefs.SetDurable(backupsKey, JsonUtility.ToJson(updated));
             catalog = updated;
             if (this == Project && updated.entries.Length == 1)
-                EditorApplication.update += CheckForStaleSelections;
+                EditorPump.Update += CheckForStaleSelections;
         }
 
         void CheckForStaleSelections()

@@ -38,7 +38,7 @@ namespace Conduit
         {
             var (mode, idle) = (Read(ModeKey), Read(IdleKey));
             if ((mode, idle) != (NoThrottling, 0))
-                EditorApplication.update += PutBack;
+                EditorPump.Update += PutBack;
 
             void PutBack()
             {
@@ -50,7 +50,7 @@ namespace Conduit
                 else if (ConduitToolRunner.IsTestRunnerActive())
                     return;
 
-                EditorApplication.update -= PutBack;
+                EditorPump.Update -= PutBack;
             }
         }
 
