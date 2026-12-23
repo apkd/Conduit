@@ -5,14 +5,13 @@ namespace Conduit;
 public sealed partial class UnityProjectOperations
 {
     internal Task<ToolExecutionResult> RunTestsAsync(
-        string projectPath, string commandType, string? testFilter, bool @async, bool includeTestNames, CT ct)
+        string projectPath, string commandType, string? testFilter, bool includeTestNames, CT ct)
         => EnqueueAsync(
             projectPath,
             new()
             {
                 CommandType = commandType,
                 TestFilter = testFilter,
-                Async = @async,
                 IncludeTestNames = includeTestNames,
             },
             ct

@@ -170,6 +170,7 @@ namespace Conduit
                 case BridgeCommandKind.RunTestsPlayMode:
                 case BridgeCommandKind.RunTestsPlayer:
                     logCapture.Start(operation.Kind);
+                    logCapture.RestoreAfterReload();
                     testRunMonitor.Observe(operation, RestorePendingTestCompletion(operation));
                     break;
                 case BridgeCommandKind.ProjectSettings:

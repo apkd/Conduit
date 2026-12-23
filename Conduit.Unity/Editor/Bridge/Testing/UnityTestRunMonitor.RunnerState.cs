@@ -1,6 +1,8 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using UnityEditor.TestTools.TestRunner.Api;
 
@@ -29,15 +31,57 @@ namespace Conduit
         static readonly FieldInfo? testJobDataIsRunningField = typeof(TestRunnerApi).Assembly
             .GetType("UnityEditor.TestTools.TestRunner.TestRun.TestJobData")
             ?.GetField("isRunning", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        static readonly FieldInfo? testJobDataGuidField = typeof(TestRunnerApi).Assembly
+            .GetType("UnityEditor.TestTools.TestRunner.TestRun.TestJobData")
+            ?.GetField("guid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        static readonly FieldInfo? testJobDataResultsField = typeof(TestRunnerApi).Assembly
+            .GetType("UnityEditor.TestTools.TestRunner.TestRun.TestJobData")
+            ?.GetField("TestResults", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         static readonly FieldInfo? testJobDataExecutionSettingsField = typeof(TestRunnerApi).Assembly
             .GetType("UnityEditor.TestTools.TestRunner.TestRun.TestJobData")
             ?.GetField("executionSettings", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        static readonly MethodInfo? createResultAdaptorMethod = testJobDataResultsField == null ? null : typeof(TestRunnerApi).Assembly
+            .GetType("UnityEditor.TestTools.TestRunner.Api.TestAdaptorFactory")
+            ?.GetMethod("Create", new[] { testJobDataResultsField.FieldType });
         static readonly FieldInfo? executionSettingsHasTargetPlatformField = typeof(ExecutionSettings)
             .GetField("m_HasTargetPlatform", BindingFlags.Instance | BindingFlags.NonPublic);
         [ThreadStatic] static object?[]? reusableInvokeArguments;
+        // a cancelled job can linger in the Test Runner without doing anything
+        readonly HashSet<string> cancelledRuns = new();
 
         internal bool IsAnyTestRunActive()
             => TryInvokeTestRunnerBoolMethod(testRunnerIsRunActiveMethod, out var isRunActive) && isRunActive;
+
+        bool CancelRun(string guid)
+        {
+            cancelledRuns.Add(guid);
+            return TestRunnerApi.CancelTestRun(guid);
+        }
+
+        bool IsAnotherRunActive()
+            => GetRunningJobs().Any(job => testJobDataGuidField?.GetValue(job) is string guid
+                                           && guid != run?.TestRunGuid && !cancelledRuns.Contains(guid));
+
+        bool MatchesRunMode(ITestAdaptor test)
+            => test.TestMode == 0
+               || IncludesTestMode(test.TestMode, run!.Kind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode);
+
+        // Unity reports every run to every listener, and shares cached results of equally named tests between runs.
+        // the job of an Edit Mode run holds its original result once it has finished.
+        ITestResultAdaptor? GetOwnResult(ITestResultAdaptor reported)
+        {
+            if (!MatchesRunMode(reported.Test))
+                return null;
+            var jobs = GetRunningJobs();
+            if (run!.Kind != BridgeCommandKind.RunTestsEditMode || jobs.Count == 0 || createResultAdaptorMethod == null)
+                return reported;
+
+            var own = jobs.Find(job => testJobDataGuidField?.GetValue(job) as string == run.TestRunGuid);
+            return own != null && testJobDataResultsField!.GetValue(own) is { } result
+                ? (ITestResultAdaptor)createResultAdaptorMethod.Invoke(
+                    Activator.CreateInstance(createResultAdaptorMethod.DeclaringType!), new[] { result })
+                : null;
+        }
 
         internal string? GetActiveTestRunMode()
         {
@@ -67,24 +111,25 @@ namespace Conduit
         bool IsTestRunStillActive() => GetOwnedRunActivity() ?? IsAnyTestRunActive();
 
         static ExecutionSettings? TryGetActiveTestExecutionSettings()
+            => GetRunningJobs().Select(job => testJobDataExecutionSettingsField?.GetValue(job)).OfType<ExecutionSettings>().FirstOrDefault();
+
+        static List<object> GetRunningJobs()
         {
+            var jobs = new List<object>();
             try
             {
                 var holder = testRunnerJobDataHolderProperty?.GetValue(null);
                 if (holder == null || testJobDataHolderGetAllRunnersMethod == null)
-                    return null;
+                    return jobs;
 
                 if (testJobDataHolderGetAllRunnersMethod.Invoke(holder, null) is not Array runners)
-                    return null;
+                    return jobs;
 
                 foreach (var runner in runners)
                 {
                     var data = testJobRunnerGetDataMethod?.Invoke(runner, null);
-                    if (data == null || testJobDataIsRunningField?.GetValue(data) is not true)
-                        continue;
-
-                    if (testJobDataExecutionSettingsField?.GetValue(data) is ExecutionSettings settings)
-                        return settings;
+                    if (data != null && testJobDataIsRunningField?.GetValue(data) is true)
+                        jobs.Add(data);
                 }
             }
             catch (Exception)
@@ -92,7 +137,7 @@ namespace Conduit
                 // unity test runner internals vary by version; status can fall back to unknown mode
             }
 
-            return null;
+            return jobs;
         }
 
         static bool IncludesTestMode(TestMode testMode, TestMode mode)

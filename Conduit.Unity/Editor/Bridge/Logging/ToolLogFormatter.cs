@@ -59,7 +59,15 @@ namespace Conduit
         internal static bool ShouldSuppressCapturedLogEntry(string message, BridgeCommandKind commandKind)
             => ShouldSuppressCapturedLogEntry(message)
                || commandKind == BridgeCommandKind.ExecuteCode
-                  && ExecuteCodeTool.ShouldSuppressCompilerWarning(message);
+                  && ExecuteCodeTool.ShouldSuppressCompilerWarning(message)
+               || BridgeCommandKinds.IsTest(commandKind)
+                  && IsTestFrameworkProgress(message);
+
+        // the Test Framework logs these for every run, whatever the tests do.
+        static bool IsTestFrameworkProgress(string message)
+            => message.StartsWith("Saving results to: ", StringComparison.Ordinal)
+               || message.StartsWith("Executing IPrebuildSetup", StringComparison.Ordinal)
+               || message.StartsWith("Executing IPostBuildCleanup", StringComparison.OrdinalIgnoreCase);
 
         internal static string NormalizeCapturedLogMessage(string message)
             => BurstOutputFormatter.IsBurstDiagnostic(message)

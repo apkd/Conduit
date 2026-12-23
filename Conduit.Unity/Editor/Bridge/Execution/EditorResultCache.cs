@@ -34,9 +34,11 @@ namespace Conduit
 
         internal void ReleaseExclusive()
         {
-            // protocol 10 clients can repeat these commands by ID after a lost response.
+            // protocol 10 clients can repeat these commands by ID after a lost response;
+            // a retained test outcome keeps that repeat from starting a second run.
             if (exclusive is { CommandType: BridgeCommandTypes.PlayMode or BridgeCommandTypes.EditMode or BridgeCommandTypes.DiscardScenes
-                or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets } entry)
+                or BridgeCommandTypes.RefreshAssetDatabase or BridgeCommandTypes.ReimportAssets
+                or BridgeCommandTypes.RunTestsEditMode or BridgeCommandTypes.RunTestsPlayMode or BridgeCommandTypes.RunTestsPlayer } entry)
                 AddRecent(entry);
             exclusive = null;
         }

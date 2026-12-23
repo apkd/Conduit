@@ -10,12 +10,14 @@ namespace Conduit;
 [SuppressMessage("ReSharper", "RawStringCanBeSimplified")]
 public sealed class UnityTools
 {
+    const string ProjectOrPlayer = "Project path, or player:<pid> for a running Development player listed by status";
+
     [McpServerTool(Name = CMD.Status, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         """Checks whether a Unity project is reachable through the bridge and returns the project status or failure diagnostics"""
     )]
     public static Task<string> Status(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         UnityProjectOperations operations,
         CancellationToken ct
     ) => operations.StatusAsync(projectPath, ct);
@@ -27,8 +29,10 @@ public sealed class UnityTools
     public static Task<CallToolResult> PlayMode(
         [Description("Project path")] string projectPath,
         UnityProjectOperations operations,
-        CancellationToken ct
-    ) => ToToolResponseAsync(operations.EnterPlayModeAsync(projectPath, ct));
+        [Description("True pauses Play Mode, false resumes it. Omit to leave that unchanged.")]
+        bool? paused = null,
+        CancellationToken ct = default
+    ) => ToToolResponseAsync(operations.EnterPlayModeAsync(projectPath, paused, ct));
 
     [McpServerTool(Name = CMD.EditMode, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description(
@@ -56,7 +60,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> Screenshot(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Capture target. Examples: editor, game_view, scene_view, window:Inspector, eid:12345, Assets/Foo.prefab, /Main Camera")]
         string target,
         UnityProjectOperations operations,
@@ -115,7 +119,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> Restart(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         UnityProjectOperations operations,
         RequestContext<CallToolRequestParams> request,
         [Description("Additional editor launch arguments")]
@@ -141,7 +145,7 @@ public sealed class UnityTools
          """
     )]
     public static CallToolResult Help(
-        [Description("Optional project path or player selector")]
+        [Description("Optional project path, or player:<pid> for a running Development player")]
         string? projectPath = null)
         => ToolResponseFormatter.Text(HelpTool.ForTarget(projectPath));
 
@@ -195,7 +199,7 @@ public sealed class UnityTools
          """
     )]
     public static Task<CallToolResult> Show(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Entity ID, asset path, hierarchy path, or Unity search query. Examples: eid:12345, Assets/Foo.prefab, /Root/Child")]
         string query,
         UnityProjectOperations operations,
@@ -213,7 +217,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> Search(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("The search query. Use the help command to learn more. Examples: t:prefab camera, ext=mat, +fuzzy PlayerPrefab")]
         string query,
         UnityProjectOperations operations,
@@ -225,7 +229,7 @@ public sealed class UnityTools
         $"""Reads a resolved Unity object and returns its JSON representation. (Combine with: {CMD.FromJsonOverwrite}.)"""
     )]
     public static Task<CallToolResult> ToJson(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Entity ID, asset path, hierarchy path, or Unity search query")]
         string query,
         UnityProjectOperations operations,
@@ -240,7 +244,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> FromJsonOverwrite(
-        [Description("Project path")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Entity ID, asset path, hierarchy path, or Unity search query")]
         string query,
         [Description("JSON patch payload. Fields omitted from the payload remain unchanged")]
@@ -322,7 +326,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> ExecuteCode(
-        [Description("Project path or player selector")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("C# code to execute, or a prior script filename such as 7.cs to run again")]
         string snippet,
         UnityProjectOperations operations,
@@ -348,7 +352,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> Detour(
-        [Description("Project path or player selector")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Target method name, including type name, or canonical selector returned by `test`")] string methodName,
         [Description("C# replacement body, `test`, `restore`, or a prior script filename such as 5.cs to apply again")]
         string replacementBody,
@@ -386,7 +390,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> Reflect(
-        [Description("Project path or player selector")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Search mode: types/classes/structs/enums/interfaces/delegates or members/fields/properties/methods/constructors")]
         string mode,
         UnityProjectOperations operations,
@@ -405,7 +409,7 @@ public sealed class UnityTools
         """
     )]
     public static Task<CallToolResult> ViewIl(
-        [Description("Project path or player selector")] string projectPath,
+        [Description(ProjectOrPlayer)] string projectPath,
         [Description("Type or member, e.g. Game.Agent, int::GetHashCode(), Game.Agent::Update(float), Game.Agent::.cctor.")] string target,
         UnityProjectOperations operations,
         CancellationToken ct = default
@@ -437,12 +441,10 @@ public sealed class UnityTools
         UnityProjectOperations operations,
         [Description("Optional glob-like filter matched against full test names")]
         string? testFilter = null,
-        [Description("True returns a start acknowledgement, not a test result. Leave false to wait for results.")]
-        bool @async = false,
         [Description("Include the full names of tests that started.")]
         bool includeTestNames = false,
         CancellationToken ct = default
-    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsEditMode, testFilter, @async, includeTestNames, ct));
+    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsEditMode, testFilter, includeTestNames, ct));
 
     [McpServerTool(Name = CMD.RunTestsPlayMode, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description("Runs the Play Mode test suite.")]
@@ -451,12 +453,10 @@ public sealed class UnityTools
         UnityProjectOperations operations,
         [Description("Optional glob-like filter matched against full test names")]
         string? testFilter = null,
-        [Description("True returns a start acknowledgement, not a test result. Leave false to wait for results.")]
-        bool @async = false,
         [Description("Include the full names of tests that started.")]
         bool includeTestNames = false,
         CancellationToken ct = default
-    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsPlayMode, testFilter, @async, includeTestNames, ct));
+    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsPlayMode, testFilter, includeTestNames, ct));
 
     [McpServerTool(Name = CMD.RunTestsPlayer, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description("Builds the player and runs tests using the current build target and settings.")]
@@ -468,7 +468,7 @@ public sealed class UnityTools
         [Description("Include the full names of tests that started.")]
         bool includeTestNames = false,
         CancellationToken ct = default
-    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsPlayer, testFilter, false, includeTestNames, ct));
+    ) => ToToolResponseAsync(operations.RunTestsAsync(projectPath, CMD.RunTestsPlayer, testFilter, includeTestNames, ct));
 
     [McpServerTool(Name = CMD.ProfilerRecord, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description(

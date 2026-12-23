@@ -31,7 +31,6 @@ namespace Conduit
                         TestFilter = operation.TestFilter,
                         IncludeTestNames = operation.IncludeTestNames,
                         TestRunGuid = operation.TestRunGuid,
-                        IsAsync = operation.IsAsync,
                         ModeChangeRequested = operation.ModeChangeRequested,
                         IncludeBackgroundLogs = operation.IncludeBackgroundLogs,
                         ToolUsageStartedUtcTicks = operation.ToolUsageStartedUtcTicks,
@@ -83,7 +82,6 @@ namespace Conduit
                 TestFilter = restoredState.TestFilter,
                 IncludeTestNames = restoredState.IncludeTestNames,
                 TestRunGuid = restoredState.TestRunGuid,
-                IsAsync = restoredState.IsAsync,
                 ModeChangeRequested = restoredState.ModeChangeRequested,
                 IncludeBackgroundLogs = restoredState.IncludeBackgroundLogs,
                 ToolUsageStartedUtcTicks = restoredState.ToolUsageStartedUtcTicks,
@@ -186,7 +184,6 @@ namespace Conduit
             public string? TestFilter;
             public bool IncludeTestNames;
             public string? TestRunGuid;
-            public bool IsAsync;
             public bool ModeChangeRequested;
             public bool IncludeBackgroundLogs;
             public long ToolUsageStartedUtcTicks;

@@ -44,8 +44,8 @@ public sealed class McpToolArgumentDiagnosticsTests
         );
         await AssertError(
             BridgeCommandTypes.RunTestsEditMode,
-            new() { ["projectPath"] = "/tmp/project", ["async"] = "yes" },
-            "argument 'async' must be a boolean, but received a string"
+            new() { ["projectPath"] = "/tmp/project", ["includeTestNames"] = "yes" },
+            "argument 'includeTestNames' must be a boolean, but received a string"
         );
         await AssertError(
             BridgeCommandTypes.ProfilerRecord,

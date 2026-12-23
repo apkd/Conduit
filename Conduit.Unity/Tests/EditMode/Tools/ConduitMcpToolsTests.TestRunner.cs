@@ -31,16 +31,17 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void TestRunBusyGuard_BlocksCompilingUpdatingAndPlayModeTransition()
+    public void TestRunBusyGuard_NamesTheBlocker()
     {
-        Assert.That(RunTestsTool.ShouldBlockTestRun(true, false, false), Is.True);
-        Assert.That(RunTestsTool.ShouldBlockTestRun(false, true, false), Is.True);
-        Assert.That(RunTestsTool.ShouldBlockTestRun(false, false, true), Is.True);
-        Assert.That(RunTestsTool.ShouldBlockTestRun(false, false, false), Is.False);
+        Assert.That(Diagnose(new(false, false, false, false)), Is.Null);
+        Assert.That(Diagnose(new(true, true, false, false)), Does.Contain("compiling scripts").And.Contain("updating assets"));
+        Assert.That(Diagnose(new(false, false, false, true)), Does.Contain("entering Play Mode"));
+        Assert.That(Diagnose(new(false, false, true, false)), Does.Contain("leaving Play Mode"));
+        Assert.That(Diagnose(new(false, false, true, true)), Does.Contain("in Play Mode").And.Contain("`editmode`"));
+        Assert.That(Diagnose(new(false, false, true, true), "play mode"), Does.Contain("running play mode tests"));
 
-        var diagnostic = RunTestsTool.BuildBlockedTestRunDiagnostic(BridgeCommandTypes.RunTestsPlayMode, true, true, true);
-        Assert.That(diagnostic, Is.EqualTo(
-            "Cannot start 'run_tests_playmode' while Unity is busy: compiling scripts, updating assets, changing play mode."));
+        static string? Diagnose(EditorActivity activity, string? activeTestMode = null)
+            => RunTestsTool.BuildBlockedTestRunDiagnostic(BridgeCommandTypes.RunTestsPlayMode, activity, activeTestMode);
     }
 
     [Test]
@@ -74,9 +75,32 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(ConduitToolRunner.ShouldWaitForTestRunCompletion(true, false, false, false, true, true), Is.True);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task ReconnectedPlayModeRequest_ReportsEndedJobInsteadOfReplayingIt(bool runAsync)
+    [TestCase(BridgeCommandTypes.RunTestsEditMode)]
+    [TestCase(BridgeCommandTypes.RunTestsPlayer)]
+    public async Task TestRun_CompletesWhenUnityDropsItsJobWithoutAResult(string commandType)
+    {
+        var completion = new TaskCompletionSource<BridgeCommandResult>();
+        var monitor = new UnityTestRunMonitor(new ToolLogCapture(), finished =>
+        {
+            completion.SetResult(finished);
+            return Task.CompletedTask;
+        }, _ => { });
+        try
+        {
+            monitor.Observe(new()
+            {
+                CommandType = commandType,
+                Kind = BridgeCommandKinds.Parse(commandType),
+                TestRunGuid = Guid.NewGuid().ToString(),
+            });
+            Assert.That(await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5))), Is.SameAs(completion.Task));
+            Assert.That(completion.Task.Result.outcome, Is.EqualTo(ToolOutcome.Cancelled));
+        }
+        finally { monitor.Stop(); }
+    }
+
+    [Test]
+    public async Task ReconnectedPlayModeRequest_ReportsEndedJobInsteadOfReplayingIt()
     {
         var previous = OperationPersistence.RestoreActiveOperation();
         var completion = new TaskCompletionSource<BridgeCommandResult>();
@@ -94,11 +118,9 @@ public sealed partial class ConduitMcpToolsTests
                 CommandType = BridgeCommandTypes.RunTestsPlayMode,
                 Kind = BridgeCommandKind.RunTestsPlayMode,
                 TestRunGuid = Guid.NewGuid().ToString(),
-                IsAsync = runAsync,
             };
             OperationPersistence.SaveActiveOperation(operation, operation.Kind);
             var restored = OperationPersistence.RestoreActiveOperation()!;
-            Assert.That(restored.IsAsync, Is.EqualTo(runAsync));
             Assert.That(OperationPersistence.IsStaleRestoredOperation(restored, restored.Kind, false), Is.False);
             monitor.Observe(restored);
             var finished = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5)));
@@ -113,19 +135,6 @@ public sealed partial class ConduitMcpToolsTests
             else
                 OperationPersistence.ClearActiveOperation();
         }
-    }
-
-    [Test]
-    public void PlayBusyGuard_BlocksCompilingUpdatingAndPlayModeTransition()
-    {
-        Assert.That(ConduitToolRunner.ShouldWaitToEnterPlayMode(true, false, false), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitToEnterPlayMode(false, true, false), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitToEnterPlayMode(false, false, true), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitToEnterPlayMode(false, false, false), Is.False);
-
-        var diagnostic = ConduitToolRunner.BuildEnterPlayBusyDiagnostic(true, true, true);
-        Assert.That(diagnostic, Is.EqualTo(
-            "Cannot enter play mode while Unity is busy: compiling scripts, updating assets, changing play mode."));
     }
 
     [Test]

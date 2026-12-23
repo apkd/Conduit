@@ -15,7 +15,6 @@ namespace Conduit
         internal string? TestFilter;
         internal bool IncludeTestNames;
         internal string? TestRunGuid;
-        internal bool IsAsync;
         internal bool RebuildCache;
         internal bool IsRestored;
         internal bool ModeChangeRequested;

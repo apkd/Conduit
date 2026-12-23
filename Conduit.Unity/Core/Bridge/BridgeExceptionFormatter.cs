@@ -12,7 +12,11 @@ namespace Conduit
     static class BridgeExceptionFormatter
     {
         const string TargetInvocationDiagnostic = "Exception has been thrown by the target of an invocation.";
-        static readonly Regex stackTraceFilePattern = new(@"\s*\[0x[0-9a-fA-F]+\]\s+in\s+(.+?)(?::line\s+|:)(\d+)\s*$", RegexOptions.Compiled);
+        // exceptions end frames with "[0x00012] in File.cs:12", while Unity's log callback writes "(at File.cs:12)".
+        static readonly Regex stackTraceFilePattern = new(
+            @"\s*(?:\[0x[0-9a-fA-F]+\]\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
+            RegexOptions.Compiled
+        );
         static readonly Regex runtimeLocationPattern = new(@"\s*\(<[^>]+>:\d+\)\s*$", RegexOptions.Compiled);
         static readonly Regex stateMachineFramePattern = new(@"^(?<type>.+)/<(?<method>.+)>d(?:__\d+)?:MoveNext$", RegexOptions.Compiled);
         static readonly Regex localFunctionNamePattern = new(@"^<(?<outer>[^>]+)>g__(?<local>[^|]+)\|[\d_]+$", RegexOptions.Compiled);
@@ -168,6 +172,7 @@ namespace Conduit
                 or "NUnit.Framework.Internal.Commands.TestMethodCommand:RunTestMethod"
                 or "NUnit.Framework.Internal.Commands.TestMethodCommand:Execute"
                 or "UnityEditor.EditorApplication:Internal_CallUpdateFunctions"
+                || frame.StartsWith("UnityEditor.TestTools.TestRunner.TestRun.", StringComparison.Ordinal)
                 || frame.StartsWith("System.Runtime.CompilerServices.AsyncTaskMethodBuilder", StringComparison.Ordinal)
                 && frame.EndsWith(":SetResult", StringComparison.Ordinal)
                 || frame.StartsWith("System.Threading.Tasks.TaskCompletionSource", StringComparison.Ordinal)
@@ -184,11 +189,13 @@ namespace Conduit
                 ? line.Substring(0, match.Index).TrimEnd()
                 : runtimeLocationPattern.Replace(line, string.Empty).TrimEnd();
             var simplified = SimplifyGeneratedMethodFrame(RemoveMethodParameters(frame));
-            if (!match.Success)
+            var path = match.Groups["file"].Value;
+            // engine frames point at Unity's build machine, where nobody can open the file.
+            if (!match.Success || path.Contains("/build/output/unity/", StringComparison.Ordinal))
                 return (simplified.Text, simplified.Text, simplified.IsStateMachine);
 
-            var fileName = Path.GetFileName(match.Groups[1].Value.Replace('/', Path.DirectorySeparatorChar));
-            return ($"{simplified.Text} ({fileName}:{match.Groups[2].Value})", simplified.Text, simplified.IsStateMachine);
+            var fileName = Path.GetFileName(path.Replace('/', Path.DirectorySeparatorChar));
+            return ($"{simplified.Text} ({fileName}:{match.Groups["line"].Value})", simplified.Text, simplified.IsStateMachine);
         }
 
         static (string Text, bool IsStateMachine) SimplifyGeneratedMethodFrame(string frame)

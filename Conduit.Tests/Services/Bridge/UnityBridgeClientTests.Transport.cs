@@ -753,4 +753,35 @@ public sealed partial class UnityBridgeClientTests
         await Assert.That(result.Result?.Outcome).IsEqualTo(ToolOutcome.Success);
         await Assert.That(bridge.ConnectionCount).IsEqualTo(2);
     }
+
+    [Test]
+    public async Task SynchronousTestRunReattachesAcrossRepeatedDomainReloads(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var project = Directory.CreateTempSubdirectory("conduit-test-reloads-");
+        try
+        {
+            await using var client = await StartEditorClientAsync(project, ct, "--client-side-timeout", "60");
+            // the test host stands in for the live Editor process that owns the run.
+            await using var bridge = await FakeFifoBridge.StartAsync(project.FullName, Environment.ProcessId);
+            var runs = new HashSet<string>();
+            var reloads = 3;
+            bridge.ReplyAfterAck = request =>
+            {
+                if ((string?)request["command"]?["command_type"] != BridgeCommandTypes.RunTestsEditMode)
+                    return BridgeCommandResult.Success();
+                runs.Add((string)request["request_id"]!);
+                return reloads-- > 0 ? null : BridgeCommandResult.Error("1 test failed.");
+            };
+            var result = await client.CallToolAsync(BridgeCommandTypes.RunTestsEditMode,
+                new Dictionary<string, object?> { ["projectPath"] = project.FullName }, cancellationToken: ct);
+
+            await Assert.That(runs.Count).IsEqualTo(1);
+            await Assert.That(reloads).IsLessThan(0);
+            await Assert.That(((TextContentBlock)result.Content.Single()).Text).Contains("1 test failed.");
+        }
+        finally { project.Delete(recursive: true); }
+    }
 }

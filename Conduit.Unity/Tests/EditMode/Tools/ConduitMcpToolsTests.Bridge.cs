@@ -22,16 +22,6 @@ using UnityEngine.TestTools;
 public sealed partial class ConduitMcpToolsTests
 {
     [Test]
-    public void BridgeCommandJson_DeserializesAsyncFlag()
-    {
-        var command = JsonUtility.FromJson<BridgeCommand>(
-            "{\"command_type\":\"run_tests_editmode\",\"async\":true}"
-        );
-
-        Assert.That(command.@async, Is.True);
-    }
-
-    [Test]
     public void RequestCancellation_UsesBridgeEnvelopeAndCancelledResult()
     {
         var message = BridgeProtocol.Deserialize(

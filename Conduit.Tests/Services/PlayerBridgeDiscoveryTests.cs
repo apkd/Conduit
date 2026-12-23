@@ -24,11 +24,12 @@ public sealed class PlayerBridgeDiscoveryTests
     }
 
     [Test]
-    public async Task MalformedPlayerSelectorDoesNotFallThroughToAProjectPath()
+    [Arguments("player:not-a-process")]
+    [Arguments("player")]
+    public async Task MalformedPlayerSelectorDoesNotFallThroughToAProjectPath(string selector)
     {
-        await Assert.That(() => BridgeTarget.Normalize("player:not-a-process"))
-            .Throws<ArgumentException>()
-            .WithMessage("Player selector 'player:not-a-process' is malformed; player process IDs are positive integers.");
+        var exception = await Assert.That(() => BridgeTarget.Normalize(selector)).Throws<ArgumentException>();
+        await Assert.That(exception!.Message).Contains("player:<pid>");
     }
 
     [Test]

@@ -22,6 +22,15 @@ static class HelpTool
                 - exact hierarchy path: `/Root GameObject/Child (1)` for a scene object
                 - type: `t:Camera`; in a player, a name fragment also matches loaded objects or types
 
+                `show` prints the IDs of objects and components, also inside a prefab asset. Pass one to `to_json` or
+                `from_json_overwrite` to read or edit exactly that component: `show Assets/Foo.prefab`, then `{eid}:12345`.
+
+                # Development players
+
+                `status` on the Unity project lists its running players as `player:<pid>`. Pass that as `projectPath` to use
+                `status`, `search`, `show`, `to_json`, `from_json_overwrite`, `execute_code`, `detour`, `reflect`, `view_il`,
+                `screenshot` or `restart` in the player. A player started with `-nographics` cannot capture screenshots.
+
                 # Project assets, tests, and Unity Search (Editor only)
 
                 Use an exact asset path such as `Assets/Foo.prefab`, or list project NUnit tests with `t:test`, `t:test editmode`, or `t:test SomeModule`.
@@ -59,7 +68,6 @@ static class HelpTool
                 - For either call, stop on error or cancellation and report the diagnostics.
                 - A reply ending in “again with the same arguments to continue waiting.” is progress, not success.
                   Repeat that call on the same server with the same arguments until it finishes.
-                - For Edit Mode and Play Mode, `async=true` only confirms that tests started. Omit it to wait for results.
 
                 # `execute_code` search and reflection utilities
 

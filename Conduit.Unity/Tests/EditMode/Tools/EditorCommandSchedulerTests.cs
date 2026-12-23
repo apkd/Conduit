@@ -351,6 +351,16 @@ public sealed class EditorCommandSchedulerTests
     }
 
     [Test]
+    public void DisplacedTestResultStillAnswersItsRequestId()
+    {
+        // a reconnecting client repeats the original run command; finding its outcome prevents a second run.
+        var cache = new EditorResultCache();
+        cache.Add(new() { RequestID = "run", CommandType = BridgeCommandTypes.RunTestsEditMode, Result = new() { outcome = ToolOutcome.TestFailed } });
+        cache.Add(new() { RequestID = "show", CommandType = BridgeCommandTypes.Show });
+        Assert.That(cache.Find("run")?.Result.outcome, Is.EqualTo(ToolOutcome.TestFailed));
+    }
+
+    [Test]
     public void UndeliveredExclusiveResultSurvivesLargePayloadsAndInterleavedReads()
     {
         var editor = new Editor { Deliver = false };

@@ -11,7 +11,7 @@ static class UnityToolTimeouts
     public static readonly TimeSpan StatusProgressTitleChangeWindow = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan StatusProgressPollInterval = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan RefreshAssetDatabaseActivation = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan RefreshAssetDatabaseRecoveryPollInterval = TimeSpan.FromMilliseconds(500);
+    public static readonly TimeSpan ReconnectPollInterval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan RestartShutdownGracePeriod = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan RestartShutdownKillWait = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan RestartStartupPollInterval = TimeSpan.FromSeconds(2);

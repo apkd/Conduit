@@ -42,6 +42,19 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void LogStackCleanup_KeepsProjectLocationsAndTrimsEngineTail()
+    {
+        string stackTrace = string.Join("\n",
+            "HK.Spawner:Spawn (int) (at Assets/Scripts/Spawner.cs:42)",
+            "UnityEditor.EditorApplication:Internal_CallUpdateFunctions () (at /home/bokken/build/output/unity/unity/Editor/Mono/EditorApplication.cs:403)");
+
+        Assert.That(
+            ToolLogFormatter.CleanCapturedStackTrace(BridgeCommandKind.RunTestsEditMode, stackTrace, LogType.Log),
+            Is.EqualTo("HK.Spawner:Spawn (Spawner.cs:42)")
+        );
+    }
+
+    [Test]
     public void CommandLogStackCleanup_RemovesAsyncBuilderFramesAndSchedulerTail()
     {
         string stackTrace = string.Join("\n",

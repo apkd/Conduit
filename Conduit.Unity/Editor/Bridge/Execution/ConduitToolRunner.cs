@@ -105,14 +105,8 @@ namespace Conduit
                 completeDespiteStuckTestRunner
             );
 
-        internal static bool ShouldWaitToEnterPlayMode(bool isCompiling, bool isUpdating, bool isPlayingOrWillChangePlaymode)
-            => EditorModeTransition.ShouldWaitToEnterPlayMode(isCompiling, isUpdating, isPlayingOrWillChangePlaymode);
-
         internal static bool ShouldFailEnterPlayForCompileErrors(bool scriptCompilationFailed)
             => EditorModeTransition.ShouldFailEnterPlayForCompileErrors(scriptCompilationFailed);
-
-        internal static string BuildEnterPlayBusyDiagnostic(bool isCompiling, bool isUpdating, bool isPlayingOrWillChangePlaymode)
-            => EditorModeTransition.BuildEnterPlayBusyDiagnostic(isCompiling, isUpdating, isPlayingOrWillChangePlaymode);
 
         internal static string BuildEnterPlayCompileErrorDiagnostic()
             => EditorModeTransition.BuildEnterPlayCompileErrorDiagnostic();

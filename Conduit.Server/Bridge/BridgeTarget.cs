@@ -7,9 +7,9 @@ static class BridgeTarget
         if (PlayerSelector.TryParse(value, out var player))
             return player.ToString();
 
-        if (value?.StartsWith("player:", StringComparison.Ordinal) == true)
+        if (value is "player" || value?.StartsWith("player:", StringComparison.Ordinal) == true)
             throw new ArgumentException(
-                $"Player selector '{value}' is malformed; player process IDs are positive integers."
+                $"Player selector '{value}' is malformed. Use player:<pid>; `status` on the Unity project lists the running players."
             );
 
         return ProjectPathNormalizer.Normalize(value);

@@ -10,6 +10,7 @@ namespace Conduit
 {
     sealed partial class UnityTestRunMonitor
     {
+        // the player sends no heartbeat while a test blocks its main thread. a lost connection is noticed much earlier.
         const int PlayerHeartbeatTimeoutSeconds = 30 * 60;
         readonly ToolLogCapture logCapture;
         readonly Func<BridgeCommandResult, Task> complete;
@@ -21,6 +22,9 @@ namespace Conduit
         bool callbacksRegistered;
         bool completionHooksInstalled;
         bool pendingCompletionRestored;
+        int[] unrelatedPlayers = Array.Empty<int>();
+        bool playerReported;
+        double playerGoneAt;
 
         internal UnityTestRunMonitor(
             ToolLogCapture logCapture,
@@ -72,6 +76,9 @@ namespace Conduit
             // player runs leave the preferences alone
             if (!playerRun)
                 EditorThrottle.BeforeTestRun();
+            unrelatedPlayers = playerRun ? GetConnectedPlayers() : Array.Empty<int>();
+            playerReported = false; // runs that someone else started report here, too
+            playerGoneAt = 0;
             operation.TestRunGuid = GetOrCreateTestRunnerApi().Execute(settings);
             OperationPersistence.SaveActiveOperation(operation, operation.Kind);
             Observe(operation);
@@ -82,8 +89,7 @@ namespace Conduit
             run = operation;
             pendingResult = restoredResult;
             pendingCompletionRestored = restoredResult != null;
-            if (restoredResult != null || operation.IsAsync || operation.Kind == BridgeCommandKind.RunTestsPlayMode)
-                InstallCompletionHooks();
+            InstallCompletionHooks();
             if (restoredResult != null)
                 TryCompletePendingRun();
         }
@@ -94,11 +100,14 @@ namespace Conduit
             run = null;
             pendingResult = null;
             pendingCompletionRestored = false;
+            unrelatedPlayers = Array.Empty<int>();
+            playerReported = false;
+            playerGoneAt = 0;
         }
 
         internal bool Cancel()
         {
-            if (run?.TestRunGuid is not { Length: > 0 } guid || !TestRunnerApi.CancelTestRun(guid))
+            if (run?.TestRunGuid is not { Length: > 0 } guid || !CancelRun(guid))
                 return false;
 
             QueueCompletion(

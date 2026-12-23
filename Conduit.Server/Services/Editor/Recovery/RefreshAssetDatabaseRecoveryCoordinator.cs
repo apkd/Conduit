@@ -115,9 +115,7 @@ sealed class RefreshAssetDatabaseRecoveryCoordinator(
                 if (Exited(originalEditor))
                     return BridgeClientResult.Failure(execution.Handshake, BridgeRuntimeFailureKind.ProcessExited,
                         $"Unity editor process {originalEditor?.ProcessId} exited during '{command.CommandType}'.", execution.CommandSent);
-                if (!UnityProjectOperations.ShouldReplayRequest(execution) &&
-                    !(resume && execution.FailureKind is BridgeRuntimeFailureKind.ConnectTimedOut
-                        or BridgeRuntimeFailureKind.HandshakeDisconnected or BridgeRuntimeFailureKind.InvalidHandshake))
+                if (!(resume ? UnityProjectOperations.IsReconnecting(execution) : UnityProjectOperations.ShouldReplayRequest(execution)))
                     return execution;
 
                 // a lost ACK or result can follow a completed import. only its ID is safe to send again.

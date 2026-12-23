@@ -152,6 +152,8 @@ namespace Conduit
                 var operation = schedule.Operations[index];
                 if (operation == activeOperation && OperationPersistence.CanRestore(operation.Kind))
                 {
+                    if (BridgeCommandKinds.IsTest(operation.Kind))
+                        logCapture.SaveBeforeReload();
                     if (operation.Timings is { } timings)
                     {
                         // the monotonic clock survives a domain reload in the same Editor process

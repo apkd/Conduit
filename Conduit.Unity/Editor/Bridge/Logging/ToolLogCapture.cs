@@ -121,6 +121,14 @@ namespace Conduit
             discardOnCompletion = false;
         }
 
+        /// <summary>Forgets tests that belong to another run that was active at the same time.</summary>
+        internal void RemoveForeignTests(ITestResultAdaptor result)
+        {
+            RunTestsTool.RemoveForeignTests(result);
+            lock (gate)
+                completedTestLogTargets.RemoveAll(static target => !RunTestsTool.HasStarted(target.Label));
+        }
+
         void RemoveActiveTestScope(string label)
         {
             // callbacks are stack-like; preserve outer fixtures when an inner test finishes

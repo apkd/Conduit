@@ -139,7 +139,7 @@ namespace Conduit
 
             if (EditorApplication.isPaused)
             {
-                diagnostic = "Unity is paused. Resume the editor before capturing profiler frames.";
+                diagnostic = $"Unity is paused and renders no frames to capture. {EditorModeTransition.ResumeHint}";
                 return false;
             }
 

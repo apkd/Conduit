@@ -13,7 +13,6 @@ namespace Conduit
         public string? display_name;
         public string? test_filter;
         public bool include_test_names;
-        public bool @async;
         public bool rebuild_cache;
         public bool track_usage;
         public bool include_background_logs;
@@ -28,7 +27,6 @@ namespace Conduit
         public string? DisplayName { get => display_name; set => display_name = value; }
         public string? TestFilter { get => test_filter; set => test_filter = value; }
         public bool? IncludeTestNames { get => include_test_names ? true : null; set => include_test_names = value == true; }
-        public bool? Async { get => @async ? true : null; set => @async = value == true; }
         public bool? RebuildCache { get => rebuild_cache ? true : null; set => rebuild_cache = value == true; }
         public bool? TrackUsage { get => track_usage ? true : null; set => track_usage = value == true; }
         public bool? IncludeBackgroundLogs { get => include_background_logs ? true : null; set => include_background_logs = value == true; }

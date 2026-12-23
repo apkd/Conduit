@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 
 public sealed partial class ConduitMcpEndToEndTests
 {
@@ -39,12 +40,23 @@ public sealed partial class ConduitMcpEndToEndTests
 
             AssertSuccessful(alreadyPlay, "Already in play mode", "Paused:");
 
+            Assert.That(await ExecuteSnippetAsync("Debug.Break(); return 1;", default), Does.Contain("paused=false"));
+            Assert.That(EditorApplication.isPaused, Is.True);
+            // unity shows the Game view when it resumes, and logs errors without a graphics device
+            LogAssert.ignoreFailingMessages = !ConduitTestEnvironment.SupportsRenderedScreenshots;
+            AssertSuccessful(
+                await client.CallToolAsync(BridgeCommandTypes.PlayMode, Args(("projectPath", projectPath), ("paused", false))),
+                "Paused: no"
+            );
+            Assert.That(EditorApplication.isPaused, Is.False);
+
             var enteredEdit = await client.CallToolAsync(
                 BridgeCommandTypes.EditMode,
                 Args(("projectPath", projectPath))
             );
 
             AssertSuccessful(enteredEdit, "Entered edit mode.");
+            LogAssert.ignoreFailingMessages = false;
 
             var alreadyEdit = await client.CallToolAsync(
                 BridgeCommandTypes.EditMode,

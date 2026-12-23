@@ -388,10 +388,11 @@ public sealed class RuntimeBridgeTests
     {
         const string message = "Conduit shared log capture";
         using var capture = new BridgeLogCapture();
-        LogAssert.Expect(LogType.Warning, message);
-        LogAssert.Expect(LogType.Warning, message);
-        Debug.LogWarning(message);
-        Debug.LogWarning(message);
+        for (var repeat = 0; repeat < 2; repeat++)
+        {
+            LogAssert.Expect(LogType.Warning, message);
+            Debug.LogWarning(message);
+        }
 
         var logs = capture.Drain();
 

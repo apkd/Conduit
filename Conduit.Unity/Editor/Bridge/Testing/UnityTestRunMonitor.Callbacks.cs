@@ -14,7 +14,7 @@ namespace Conduit
             public TestRunCallbacks(UnityTestRunMonitor owner)
                 => this.owner = owner;
 
-            public void RunStarted(ITestAdaptor testsToRun) { }
+            public void RunStarted(ITestAdaptor testsToRun) => owner.playerReported = true;
             public void RunFinished(ITestResultAdaptor result)
             {
                 // even a run shorter than the idle check interval resets interaction mode after this callback

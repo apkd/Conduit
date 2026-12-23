@@ -13,7 +13,7 @@ public sealed partial class UnityProjectOperations
         var editor = player ? null : projectRegistry.GetOrAddProject(normalizedProjectPath);
         var kind = BridgeCommandKinds.Parse(command.CommandType);
         bool import = !player && BridgeCommandKinds.IsAssetImport(kind);
-        if (clientWaits != null && (import || !player && BridgeCommandKinds.IsTest(kind) && command.Async != true))
+        if (clientWaits != null && (import || !player && BridgeCommandKinds.IsTest(kind)))
             return await clientWaits.RunAsync(
                 new(normalizedProjectPath, command.CommandType, command.TestFilter ?? command.Target, command.IncludeTestNames == true),
                 Submit, Describe, ct, cancelWork: true);
@@ -166,7 +166,7 @@ public sealed partial class UnityProjectOperations
             var recovery = await refreshAssetDatabaseRecoveryCoordinator.ExecuteAsync(
                 path, requestId, command,
                 UnityToolTimeouts.RefreshAssetDatabaseActivation, UnityToolTimeouts.StatusCommand, timeout,
-                UnityToolTimeouts.RefreshAssetDatabaseRecoveryPollInterval, observation?.Token ?? ct,
+                UnityToolTimeouts.ReconnectPollInterval, observation?.Token ?? ct,
                 refresh ? queuedCommand.ReportCompilationErrors : null, queuedCommand.Timing
             );
             session.MarkReachable(recovery.Reachable);
@@ -186,9 +186,25 @@ public sealed partial class UnityProjectOperations
         };
         if (canReplay && ShouldReplayRequest(execution))
         {
-            await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
-            // protocol 10 mode commands reattach by repeating the original command and ID.
-            execution = SelectReplayResult(execution, await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode));
+            // a domain reload drops the connection, not the request. a test run can reload many times,
+            // and slowly, so keep reattaching to the original ID while the same Editor process lives.
+            var editor = environmentInspector.TryReadProcessRuntime(monitoredProcessId);
+            while (true)
+            {
+                await sceneReloadPromptRecovery.TryDismissAsync(path, monitoredProcessId, ct);
+                // protocol 10 mode commands reattach by repeating the original command and ID.
+                var replay = await SendAsync(resumeOnly: kind == BridgeCommandKind.ExecuteCode);
+                execution = SelectReplayResult(execution, replay);
+                if (editor is not { } original || !ShouldReplayRequest(execution) || !IsReconnecting(replay))
+                    break;
+                if (environmentInspector.TryReadProcessRuntime(original.ProcessId) != original)
+                {
+                    execution = BridgeClientResult.Failure(execution.Handshake, BridgeRuntimeFailureKind.ProcessExited,
+                        $"Unity editor process {original.ProcessId} exited during '{command.CommandType}'.", execution.CommandSent);
+                    break;
+                }
+                await Task.Delay(UnityToolTimeouts.ReconnectPollInterval, ct);
+            }
         }
 
         var result = execution.Result ?? ToToolExecutionResult(path, command.CommandType, execution, timeout, environmentInspector);
@@ -205,7 +221,7 @@ public sealed partial class UnityProjectOperations
                 path, requestId, command, timeout, monitoredProcessId, ct,
                 BridgeCommandKinds.SupportsCancellation(kind) || kind == BridgeCommandKind.Record
                     ? queuedCommand.RequestCancellation : default,
-                waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind) && command.Async != true,
+                waitForCompletion: clientWaits != null && BridgeCommandKinds.IsTest(kind),
                 admitted: queuedCommand.Started, resumeOnly: resumeOnly, expectedSessionId: expectedSessionId,
                 timing: queuedCommand.Timing
             );
@@ -294,6 +310,12 @@ public sealed partial class UnityProjectOperations
             or BridgeRuntimeFailureKind.StartAckTimedOut
             or BridgeRuntimeFailureKind.ResultDisconnected
             or BridgeRuntimeFailureKind.ResultTimedOut;
+
+    // a reloading Editor refuses connections or drops the handshake until its new domain listens.
+    internal static bool IsReconnecting(BridgeClientResult replay) =>
+        ShouldReplayRequest(replay)
+        || replay is { Handshake: null, FailureKind: BridgeRuntimeFailureKind.ConnectTimedOut
+            or BridgeRuntimeFailureKind.HandshakeDisconnected or BridgeRuntimeFailureKind.InvalidHandshake };
 
     // a replay that never reached Unity says nothing about the command already in flight.
     internal static BridgeClientResult SelectReplayResult(

@@ -14,7 +14,10 @@ namespace Conduit
         internal static readonly string LargeTestRunLogNote =
             $"*Non-error logs are omitted when more than {FullLogTestLimit} tests run.*";
         static readonly HashSet<string> startedTestSet = new(StringComparer.Ordinal);
-        static readonly List<string> listedTests = new();
+        static readonly List<string> startedTests = new();
+
+        internal static IReadOnlyList<string> StartedTests => startedTests;
+        internal static bool HasStarted(string name) => startedTestSet.Contains(name);
 
         internal static void ApplyFilter(Filter filter, string? rawTestFilter)
         {
@@ -23,40 +26,22 @@ namespace Conduit
                 filter.groupNames = new[] { TestNameFilter.ToRegexPattern(activeTestFilterPattern) };
         }
 
-        internal static bool ShouldBlockTestRun(bool isCompiling, bool isUpdating, bool isPlayingOrWillChangePlaymode)
-            => isCompiling || isUpdating || isPlayingOrWillChangePlaymode;
-
         internal static bool ShouldFailTestRunForCompileErrors(bool scriptCompilationFailed)
             => scriptCompilationFailed;
 
-        internal static string BuildBlockedTestRunDiagnostic(
-            string commandType,
-            bool isCompiling,
-            bool isUpdating,
-            bool isPlayingOrWillChangePlaymode)
-        {
-            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
-            builder.Append("Cannot start '");
-            builder.Append(string.IsNullOrWhiteSpace(commandType) ? "run_tests" : commandType);
-            builder.Append("' while Unity is busy:");
-
-            var appendedReason = false;
-            AppendReason("compiling scripts", isCompiling);
-            AppendReason("updating assets", isUpdating);
-            AppendReason("changing play mode", isPlayingOrWillChangePlaymode);
-            builder.Append('.');
-            return builder.ToString();
-
-            void AppendReason(string reason, bool shouldAppend)
+        /// <summary>Names what keeps a test run from starting and what to do about it, or returns null.</summary>
+        internal static string? BuildBlockedTestRunDiagnostic(string commandType, EditorActivity activity, string? activeTestMode)
+            => activity switch
             {
-                if (!shouldAppend)
-                    return;
-
-                builder.Append(appendedReason ? ", " : " ");
-                builder.Append(reason);
-                appendedReason = true;
-            }
-        }
+                { IsBusy: true } => $"Cannot start `{commandType}` while Unity is {activity.DescribeBusy()}. Try again when it finishes.",
+                { IsInPlayMode: true } when activeTestMode != null
+                    => $"Cannot start `{commandType}` while Unity is running {activeTestMode} tests. "
+                       + "Wait for them to finish, or call `editmode` to stop them.",
+                { IsInPlayMode: true } => $"Cannot start `{commandType}` while Unity is in Play Mode. Call `editmode` first.",
+                _ when activeTestMode != null
+                    => $"Cannot start `{commandType}` while another run is executing {activeTestMode} tests. Try again when it finishes.",
+                _ => null,
+            };
 
         internal static string BuildCompileErrorTestRunDiagnostic(string commandType)
             => "The project has compilation errors.";
@@ -160,14 +145,39 @@ namespace Conduit
             }
         }
 
-        internal static void RecordStartedTest(ITestAdaptor test, bool includeNames)
+        internal static void RecordStartedTest(ITestAdaptor test)
         {
             if (test.IsSuite || test.HasChildren)
                 return;
 
             var label = GetTestLabel(test);
-            if (!string.IsNullOrWhiteSpace(label) && startedTestSet.Add(label) && includeNames)
-                listedTests.Add(label);
+            if (!string.IsNullOrWhiteSpace(label) && startedTestSet.Add(label))
+                startedTests.Add(label);
+        }
+
+        internal static void RestoreStartedTests(string[] names)
+        {
+            ResetState();
+            startedTests.AddRange(names);
+            startedTestSet.UnionWith(names);
+        }
+
+        /// <summary>Forgets tests that belong to another run that was active at the same time.</summary>
+        internal static void RemoveForeignTests(ITestResultAdaptor result)
+        {
+            var own = new HashSet<string>(StringComparer.Ordinal);
+            Collect(result);
+            startedTests.RemoveAll(name => !own.Contains(name));
+            startedTestSet.IntersectWith(own);
+
+            void Collect(ITestResultAdaptor node)
+            {
+                if (node.HasChildren)
+                    foreach (var child in node.Children)
+                        Collect(child);
+                else
+                    own.Add(string.IsNullOrWhiteSpace(node.FullName) ? node.Name : node.FullName);
+            }
         }
 
         internal static bool ShouldIncludeAllTestLogs()
@@ -177,7 +187,7 @@ namespace Conduit
             => testCount <= FullLogTestLimit;
 
         internal static string FormatRunDiagnostic(string diagnostic, PendingOperationState run)
-            => FormatRunDiagnostic(diagnostic, run.TestFilter, run.IncludeTestNames ? listedTests : null);
+            => FormatRunDiagnostic(diagnostic, run.TestFilter, run.IncludeTestNames ? startedTests : null);
 
         internal static string FormatRunDiagnostic(string diagnostic, string? filter, IReadOnlyList<string>? names)
         {
@@ -196,7 +206,7 @@ namespace Conduit
         internal static void ResetState()
         {
             startedTestSet.Clear();
-            listedTests.Clear();
+            startedTests.Clear();
         }
 
         static bool IsUserStoppedPlayModeTestRun(string message, bool isPlayModeTestCommand)

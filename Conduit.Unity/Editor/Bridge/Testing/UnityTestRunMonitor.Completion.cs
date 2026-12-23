@@ -1,8 +1,12 @@
 #nullable enable
 
 using System;
+using System.IO;
+using System.Linq;
 using UnityEditor;
+using UnityEditor.Networking.PlayerConnection;
 using UnityEditor.TestTools.TestRunner.Api;
+using UnityEngine;
 
 namespace Conduit
 {
@@ -21,8 +25,12 @@ namespace Conduit
                || isPlayingOrWillChangePlaymode
                || isTestRunnerActive && !completeDespiteStuckTestRunner;
 
-        void HandleRunFinished(ITestResultAdaptor result)
+        void HandleRunFinished(ITestResultAdaptor reported)
         {
+            if (run == null || GetOwnResult(reported) is not { } result)
+                return;
+
+            logCapture.RemoveForeignTests(result);
             if (TestNameFilter.Normalize(run?.TestFilter) is { } filter
                 && result.PassCount == 0 && result.FailCount == 0 && result.InconclusiveCount == 0
                 && result.SkipCount == 0 && result.TestStatus != TestStatus.Skipped)
@@ -42,19 +50,20 @@ namespace Conduit
 
         void HandleTestStarted(ITestAdaptor test)
         {
-            if (run == null)
+            playerReported = true;
+            if (run == null || !MatchesRunMode(test))
                 return;
 
             logCapture.HandleTestStarted(test);
-            RunTestsTool.RecordStartedTest(test, run.IncludeTestNames);
+            RunTestsTool.RecordStartedTest(test);
         }
 
         void HandleTestFinished(ITestResultAdaptor result)
         {
-            if (run == null)
+            if (run == null || !MatchesRunMode(result.Test))
                 return;
 
-            var cancelledCompletion = RunTestsTool.IsCancelledTestResult(result)
+            var cancelledCompletion = RunTestsTool.IsCancelledTestResult(result) && !IsAnotherRunActive()
                 ? RunTestsTool.CreateCancelledTestRunResult(result)
                 : null;
 
@@ -67,8 +76,12 @@ namespace Conduit
 
         void HandleRunError(string message)
         {
+            // Unity doesn't say which run failed. a failed run also disappears, which is noticed on its own.
+            if (IsAnotherRunActive())
+                return;
+
             if (run?.TestRunGuid is { Length: > 0 } guid)
-                TestRunnerApi.CancelTestRun(guid);
+                CancelRun(guid);
 
             if (RunTestsTool.TryCreateUserStoppedPlayModeTestRunResult(
                     message,
@@ -148,43 +161,77 @@ namespace Conduit
 
         void OnCompletionUpdate()
         {
+            try
+            {
+                ObserveRun();
+            }
+            catch (Exception exception)
+            {
+                _ = complete(BridgeCommandResult.FromException(exception));
+            }
+        }
+
+        void ObserveRun()
+        {
             if (pendingResult != null)
             {
                 TryCompletePendingRun();
                 return;
             }
 
-            if (run?.Kind == BridgeCommandKind.RunTestsPlayMode && !EditorApplication.isPlaying)
+            if (run?.Kind == BridgeCommandKind.RunTestsPlayer && HasTestPlayerExited())
             {
-                // cancelling entry can remove the Unity test job without a single test or RunFinished callback
-                if (GetOwnedRunActivity() == false)
-                    QueueCompletion(new()
-                    {
-                        outcome = ToolOutcome.Cancelled,
-                        diagnostic = "The Unity Play Mode test run ended without reporting a result.",
-                    });
+                CancelRun(run.TestRunGuid!);
+                QueueCompletion(new() { outcome = ToolOutcome.Exception, diagnostic = DescribePlayerExit() });
                 return;
             }
 
-            if (run is { IsAsync: true } && IsTestRunStillActive())
-            {
-                var mode = run.Kind == BridgeCommandKind.RunTestsEditMode ? TestMode.EditMode : TestMode.PlayMode;
-                _ = complete(CreateAsyncStartedResult(mode));
-            }
+            // entering Play Mode can briefly hide the job
+            var playMode = run?.Kind == BridgeCommandKind.RunTestsPlayMode;
+            if (run != null && !(playMode && EditorApplication.isPlaying) && GetOwnedRunActivity() == false)
+                // unity drops a cancelled job without a RunFinished callback
+                QueueCompletion(new()
+                {
+                    outcome = ToolOutcome.Cancelled,
+                    diagnostic = $"Unity stopped '{run.CommandType}' without reporting a result. "
+                                 + "This happens when the run or a prompt to save scenes is cancelled in the Editor.",
+                });
         }
 
         static bool CanCompleteDespiteStuckTestRunner(BridgeCommandResult result)
             => result.outcome is ToolOutcome.Cancelled or ToolOutcome.Exception;
 
-        static BridgeCommandResult CreateAsyncStartedResult(TestMode mode)
-            => new()
-            {
-                outcome = ToolOutcome.Success,
-                return_value = $"{GetTestModeDisplayName(mode)} tests are running asynchronously. You can use other tools while the test run continues.",
-            };
+        static int[] GetConnectedPlayers()
+            => EditorConnection.instance.ConnectedPlayers.Select(player => player.playerId).ToArray();
 
-        static string GetTestModeDisplayName(TestMode mode)
-            => mode == TestMode.EditMode ? "Edit mode" : "Play mode";
+        // the Test Framework only notices a missing player when its heartbeat has been absent for ten minutes
+        bool HasTestPlayerExited()
+        {
+            const double graceSeconds = 5; // the last results can still be on their way
+            if (!playerReported || GetConnectedPlayers().Except(unrelatedPlayers).Any())
+            {
+                playerGoneAt = 0;
+                return false;
+            }
+
+            var now = EditorApplication.timeSinceStartup;
+            if (playerGoneAt == 0)
+                playerGoneAt = now;
+            return now - playerGoneAt >= graceSeconds;
+        }
+
+        static string DescribePlayerExit()
+        {
+            var started = RunTestsTool.StartedTests;
+            var diagnostic = "The test player exited or crashed before it reported its results.";
+            if (started.Count > 0)
+                diagnostic += $"\n{started.Count} tests had started. The last one was {started[^1]}.";
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var logRoot = Application.platform == RuntimePlatform.WindowsEditor
+                ? Path.Combine(home, "AppData", "LocalLow") : Path.Combine(home, ".config", "unity3d");
+            var log = Path.Combine(logRoot, Application.companyName, Application.productName, "Player.log");
+            return File.Exists(log) ? $"{diagnostic}\nPlayer log: {log}" : diagnostic;
+        }
 
         bool TryCompleteDirtySceneBlock(string commandType)
         {
@@ -203,24 +250,11 @@ namespace Conduit
 
         bool TryCompleteBusyStartBlock(string commandType)
         {
-            var isCompiling = EditorApplication.isCompiling;
-            var isUpdating = EditorApplication.isUpdating;
-            var isPlayingOrWillChangePlaymode = EditorApplication.isPlayingOrWillChangePlaymode;
-            if (!RunTestsTool.ShouldBlockTestRun(isCompiling, isUpdating, isPlayingOrWillChangePlaymode))
+            var activeTestMode = IsAnotherRunActive() ? GetActiveTestRunMode() ?? "other" : null;
+            if (RunTestsTool.BuildBlockedTestRunDiagnostic(commandType, EditorActivity.Current, activeTestMode) is not { } diagnostic)
                 return false;
 
-            _ = complete(
-                new()
-                {
-                    outcome = ToolOutcome.Exception,
-                    diagnostic = RunTestsTool.BuildBlockedTestRunDiagnostic(
-                        commandType,
-                        isCompiling,
-                        isUpdating,
-                        isPlayingOrWillChangePlaymode
-                    ),
-                }
-            );
+            _ = complete(BridgeCommandResult.Error(diagnostic));
             return true;
         }
 
@@ -245,7 +279,7 @@ namespace Conduit
                 return;
 
             completionHooksInstalled = true;
-            EditorApplication.update += OnCompletionUpdate;
+            EditorPump.Update += OnCompletionUpdate;
         }
 
         void RemoveCompletionHooks()
@@ -254,7 +288,7 @@ namespace Conduit
                 return;
 
             completionHooksInstalled = false;
-            EditorApplication.update -= OnCompletionUpdate;
+            EditorPump.Update -= OnCompletionUpdate;
         }
     }
 }
