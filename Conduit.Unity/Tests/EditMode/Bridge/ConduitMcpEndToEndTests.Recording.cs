@@ -88,13 +88,21 @@ public sealed partial class ConduitMcpEndToEndTests
             await WaitForAsync(status => status.RecordedFrames > pausedFrames);
             Assert.That(waiting.IsCompleted, Is.False);
             Assert.That(snippet.IsCompleted, Is.False);
+            Assert.That(ConduitRecorder.Status.HeldFrames, Is.Zero);
+
+            // both views usually share a dock, so the screenshot hides the recorded one.
+            // the screenshot tool would wait for the snippet above.
+            if (game != null)
+                game.maximized = false;
+            AssertCapturedImageExists(await ScreenshotTool.CaptureAsync("scene_view"));
+            var framesBeforeScreenshotEnded = ConduitRecorder.Status.RecordedFrames;
+            await WaitForAsync(status => status.RecordedFrames > framesBeforeScreenshotEnded);
 
             var stopped = await RecordAsync("stop");
             AssertSuccessful(stopped);
             var done = ConduitRecorder.Status;
             Assert.That(done.Id, Is.EqualTo(recordingId));
             Assert.That(done.State, Is.EqualTo(RecordingState.Completed), done.Reason);
-            Assert.That(done.HeldFrames, Is.Zero);
             Assert.That(Time.captureDeltaTime, Is.EqualTo(originalDelta));
             Assert.That(done.Path, Is.Not.Null.And.Not.Empty);
             Assert.That(new FileInfo(ToAbsoluteProjectPath(done.Path!)).Length, Is.Positive);

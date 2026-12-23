@@ -9,6 +9,10 @@ namespace Conduit
     readonly struct RecordOutputPath
     {
         const string OutputDirectoryName = "Recordings";
+        static readonly string[] suffixes =
+        {
+            ".mp4", ".webm", ".gif", ".partial.mp4", ".partial.webm", ".partial.gif", ".recording.mkv", ".palette.png",
+        };
 
         RecordOutputPath(string directory, int index, string extension)
         {
@@ -34,6 +38,7 @@ namespace Conduit
         {
             var directory = Path.Combine(projectPath, "Library", OutputDirectoryName);
             Directory.CreateDirectory(directory);
+            DeleteLeftovers(directory);
             var extension = format switch
             {
                 "gif"  => ".gif",
@@ -51,22 +56,23 @@ namespace Conduit
             throw new InvalidOperationException("Could not allocate a recording output path.");
         }
 
+        // an Editor that crashed could not delete its temporary files. a video with content may still be playable.
+        static void DeleteLeftovers(string directory)
+        {
+            foreach (var file in new DirectoryInfo(directory).GetFiles())
+                if (TryParse(file.Name, out var index, out var suffix)
+                    && (suffix is ".partial.webm" or ".partial.gif" or ".palette.png"
+                        || suffix is ".partial.mp4" or ".recording.mkv"
+                        && (file.Length == 0 || File.Exists(Path.Combine(directory, $"{index}.gif")))))
+                    ConduitFileUtility.TryDelete(file.FullName);
+        }
+
         static int FindNextIndex(string directory)
         {
             var nextIndex = 0;
             foreach (var path in Directory.EnumerateFiles(directory))
             {
-                var fileName = Path.GetFileName(path);
-                var suffixOffset = fileName.IndexOf('.');
-                if (suffixOffset <= 0
-                    || !IsRecordingSuffix(fileName.AsSpan(suffixOffset))
-                    || !int.TryParse(
-                        fileName.AsSpan(0, suffixOffset),
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var index
-                    )
-                    || index < nextIndex)
+                if (!TryParse(Path.GetFileName(path), out var index, out _) || index < nextIndex)
                     continue;
 
                 if (index == int.MaxValue)
@@ -78,15 +84,14 @@ namespace Conduit
             return nextIndex;
         }
 
-        static bool IsRecordingSuffix(ReadOnlySpan<char> suffix)
-            => suffix.Equals(".mp4", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".webm", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".gif", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".partial.mp4", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".partial.webm", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".partial.gif", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".recording.mkv", StringComparison.OrdinalIgnoreCase)
-               || suffix.Equals(".palette.png", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Recognizes only the names that recordings get here. Other files belong to the user.</summary>
+        static bool TryParse(string fileName, out int index, out string suffix)
+        {
+            var suffixOffset = Math.Max(0, fileName.IndexOf('.'));
+            suffix = fileName.Substring(suffixOffset).ToLowerInvariant();
+            return int.TryParse(fileName.AsSpan(0, suffixOffset), NumberStyles.None, CultureInfo.InvariantCulture, out index)
+                   && Array.IndexOf(suffixes, suffix) >= 0;
+        }
 
         internal void DeleteTemporaryFiles(bool preservePartial = false)
         {
@@ -100,15 +105,7 @@ namespace Conduit
         static bool IsAvailable(int index, string directory)
         {
             var baseName = index.ToString(CultureInfo.InvariantCulture);
-            return !File.Exists(Path.Combine(directory, baseName + ".mp4"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".webm"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".gif"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".partial.mp4"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".partial.webm"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".partial.gif"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".recording.mkv"))
-                   && !File.Exists(Path.Combine(directory, baseName + ".palette.png"));
+            return !Array.Exists(suffixes, suffix => File.Exists(Path.Combine(directory, baseName + suffix)));
         }
-
     }
 }

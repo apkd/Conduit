@@ -144,11 +144,9 @@ namespace Conduit
                 if (!TryCalculateSceneBounds(previewScene, out var bounds))
                     throw new InvalidOperationException($"Scene '{sceneAssetPath}' has no visible renderer bounds to capture.");
 
-                return await CaptureSceneBoundsAsync(
-                    previewScene,
-                    bounds,
-                    Path.GetFileNameWithoutExtension(sceneAssetPath),
-                    topDown: true
+                return await SaveAndDestroyAsync(
+                    RenderSceneBounds(previewScene, bounds, topDown: true),
+                    Path.GetFileNameWithoutExtension(sceneAssetPath)
                 );
             }
             finally

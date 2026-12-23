@@ -22,13 +22,13 @@ namespace Conduit
                 throw new InvalidOperationException($"FFmpeg audio encoder '{codec}' is unavailable: {probe.Diagnostic}");
         }
 
-        internal static ProbeResult Probe(FfmpegEncoderSpec spec) =>
-            Probe(spec.ProbeKey, () =>
+        internal static ProbeResult Probe(FfmpegEncoderSpec spec, int width, int height) =>
+            Probe($"{spec.ProbeKey} {width}x{height}", () =>
             {
                 var arguments = new List<string>(spec.PreInputArguments)
                 {
                     "-f", "lavfi",
-                    "-i", "color=c=black:s=256x256:r=1:d=1",
+                    "-i", $"color=c=black:s={width}x{height}:r=1:d=1",
                     "-frames:v", "1",
                     "-an",
                     "-vf", spec.ProbeFilter,
@@ -84,7 +84,7 @@ namespace Conduit
                 var stderr = stderrTask.GetAwaiter().GetResult().Trim();
                 return process.ExitCode == 0
                     ? new(true, string.Empty, cacheable: true)
-                    : new(false, CondenseDiagnostic(stderr), cacheable: true);
+                    : new(false, CondenseDiagnostic(stderr, "encoder probe failed"), cacheable: true);
             }
             catch (Exception exception)
             {
@@ -92,10 +92,11 @@ namespace Conduit
             }
         }
 
-        static string CondenseDiagnostic(string value)
+        /// <summary>Returns the end of FFmpeg's error output, where it names the actual problem.</summary>
+        internal static string CondenseDiagnostic(string value, string fallback)
         {
             if (string.IsNullOrWhiteSpace(value))
-                return "encoder probe failed";
+                return fallback;
 
             const int maximumLength = 800;
             var trimmed = value.Trim();

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
@@ -21,40 +22,37 @@ namespace Conduit
                 (width, height) = GetDefaultCaptureSize(sourceCamera.aspect);
 
             var renderTexture = GpuCapture.CreateStagingTexture(width, height, 24);
-            var previousTargetTexture = sourceCamera.targetTexture;
-            var previousActive = RenderTexture.active;
             try
             {
-                sourceCamera.targetTexture = renderTexture;
-                sourceCamera.Render();
-                RenderTexture.active = renderTexture;
-                return await SaveRenderTextureAsync(renderTexture, prefix);
+                RenderCamera(sourceCamera, renderTexture);
             }
-            finally
+            catch
             {
-                RenderTexture.active = previousActive;
-                sourceCamera.targetTexture = previousTargetTexture;
-                renderTexture.Release();
-                Object.DestroyImmediate(renderTexture);
+                Destroy(renderTexture);
+                throw;
             }
+
+            return await SaveAndDestroyAsync(renderTexture, prefix);
         }
 
         static async Task<string> CaptureGameObjectPreviewAsync(GameObject previewSource, string prefix)
         {
             EnsureCanRenderScreenshot(prefix);
+            // the copy is gone before anything else in the project runs again
+            return await SaveAndDestroyAsync(RenderPreview(previewSource), prefix);
+        }
+
+        static RenderTexture RenderPreview(GameObject previewSource)
+        {
             var previewScene = EditorSceneManager.NewPreviewScene();
             GameObject? previewInstance = null;
             try
             {
-                previewInstance = Object.Instantiate(previewSource);
-                previewInstance.hideFlags = HideFlags.HideAndDontSave;
-                previewInstance.SetActive(true);
-                SceneManager.MoveGameObjectToScene(previewInstance, previewScene);
-
+                previewInstance = CreatePreviewInstance(previewSource, previewScene);
                 if (!TryCalculateRendererBounds(previewInstance, out var bounds))
                     throw new InvalidOperationException($"Target '{previewSource.name}' has no non-trivial renderer bounds to preview.");
 
-                return await CaptureSceneBoundsAsync(previewScene, bounds, prefix, topDown: false);
+                return RenderSceneBounds(previewScene, bounds, topDown: false);
             }
             finally
             {
@@ -65,9 +63,53 @@ namespace Conduit
             }
         }
 
+        static void RenderCamera(Camera camera, RenderTexture destination)
+        {
+            var previousTargetTexture = camera.targetTexture;
+            var previousActive = RenderTexture.active;
+            try
+            {
+                camera.targetTexture = destination;
+                camera.Render();
+            }
+            finally
+            {
+                camera.targetTexture = previousTargetTexture;
+                RenderTexture.active = previousActive;
+            }
+        }
+
+        static async Task<string> SaveAndDestroyAsync(RenderTexture renderTexture, string prefix)
+        {
+            try
+            {
+                return await SaveRenderTextureAsync(renderTexture, prefix);
+            }
+            finally
+            {
+                Destroy(renderTexture);
+            }
+        }
+
+        static void Destroy(RenderTexture renderTexture)
+        {
+            renderTexture.Release();
+            Object.DestroyImmediate(renderTexture);
+        }
+
         static async Task<string> CaptureAssetPreviewAsync(Object target, string prefix)
         {
             EnsureCanRenderScreenshot(prefix);
+            if (target is Material or Mesh or Texture && RenderAssetPreview(target) is { } rendered)
+                try
+                {
+                    return await SaveTextureAsync(rendered, prefix);
+                }
+                finally
+                {
+                    Object.DestroyImmediate(rendered);
+                }
+
             var previewTexture = AssetPreview.GetAssetPreview(target);
             var deadlineUtc = DateTime.UtcNow + TimeSpan.FromSeconds(5);
             while (previewTexture == null
@@ -85,6 +127,34 @@ namespace Conduit
             return await SaveTextureAsync(previewTexture, prefix);
         }
 
+        // AssetPreview renders in Unity's import workers, whose first image can be blank
+        static Texture2D? RenderAssetPreview(Object target)
+        {
+            const int size = 512;
+            // Unity's preview allocates the target of such an asset and leaves it on the GPU
+            var unallocated = target is RenderTexture texture && !texture.IsCreated() ? texture : null;
+            var editor = Editor.CreateEditor(target);
+            var compilesInBackground = ShaderUtil.allowAsyncCompilation;
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                // after an Editor start, the preview that creates the render pipeline stays empty
+                if (RenderPipelineManager.currentPipeline == null && Render() is { } empty)
+                    Object.DestroyImmediate(empty);
+                return Render();
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = compilesInBackground;
+                Object.DestroyImmediate(editor);
+                if (unallocated != null)
+                    unallocated.Release();
+            }
+
+            Texture2D? Render() =>
+                editor.RenderStaticPreview(AssetDatabase.GetAssetPath(target), Array.Empty<Object>(), size, size);
+        }
+
         static bool IsLoadingAssetPreview(Object target)
         {
 #if UNITY_6000_4_OR_NEWER
@@ -94,15 +164,13 @@ namespace Conduit
 #endif
         }
 
-        static async Task<string> CaptureSceneBoundsAsync(Scene scene, Bounds bounds, string prefix, bool topDown)
+        static RenderTexture RenderSceneBounds(Scene scene, Bounds bounds, bool topDown)
         {
-            EnsureCanRenderScreenshot(prefix);
             var (width, height) = GetDefaultCaptureSize(16f / 9f);
             var renderTexture = GpuCapture.CreateStagingTexture(width, height, 24);
             GameObject? cameraObject = null;
             GameObject? keyLightObject = null;
             GameObject? fillLightObject = null;
-            var previousActive = RenderTexture.active;
 
             try
             {
@@ -114,7 +182,6 @@ namespace Conduit
                 camera.backgroundColor = new(0.18f, 0.18f, 0.18f, 1f);
                 camera.allowHDR = false;
                 camera.allowMSAA = true;
-                camera.targetTexture = renderTexture;
                 camera.overrideSceneCullingMask = EditorSceneManager.GetSceneCullingMask(scene);
 
                 if (topDown)
@@ -125,13 +192,16 @@ namespace Conduit
                 keyLightObject = CreateDirectionalLight(scene, "__ConduitScreenshotKeyLight", new(50f, 330f, 0f), 1.2f);
                 fillLightObject = CreateDirectionalLight(scene, "__ConduitScreenshotFillLight", new(340f, 35f, 0f), 0.55f);
 
-                camera.Render();
-                RenderTexture.active = renderTexture;
-                return await SaveRenderTextureAsync(renderTexture, prefix);
+                RenderCamera(camera, renderTexture);
+                return renderTexture;
+            }
+            catch
+            {
+                Destroy(renderTexture);
+                throw;
             }
             finally
             {
-                RenderTexture.active = previousActive;
                 if (cameraObject != null)
                     Object.DestroyImmediate(cameraObject);
 
@@ -140,9 +210,6 @@ namespace Conduit
 
                 if (fillLightObject != null)
                     Object.DestroyImmediate(fillLightObject);
-
-                renderTexture.Release();
-                Object.DestroyImmediate(renderTexture);
             }
         }
 

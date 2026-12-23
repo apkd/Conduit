@@ -20,7 +20,9 @@ namespace Conduit
                     if (!string.IsNullOrEmpty(operation.Target))
                         return BridgeCommandResult.Error("Use Conduit.RecordingProvider.ShouldCaptureFrame instead of captureWhen.");
                     var settings = RecordSettings.Parse(args);
-                    return BridgeCommandResult.Success((await ConduitRecorder.StartAsync(settings)).ToString());
+                    var limit = settings.LimitOpenEnded();
+                    var started = (await ConduitRecorder.StartAsync(settings)).ToString();
+                    return BridgeCommandResult.Success(limit == null ? started : $"{started}\n{limit}");
 
                 case "action=status":
                     return BridgeCommandResult.Success(ConduitRecorder.Status.ToString());

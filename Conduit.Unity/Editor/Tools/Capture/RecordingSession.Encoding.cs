@@ -107,6 +107,7 @@ namespace Conduit
             }
             catch (Exception exception)
             {
+                exception = encoder.FindCause(exception);
                 encoder.Abort();
                 writerCompletion.TrySetException(exception);
             }
@@ -139,7 +140,7 @@ namespace Conduit
             if (exception != null || scheduledFrameCount == 0)
                 result.Path = null;
             result.PartialPath = encoder.HasPartialOutput ? outputPath.RelativePartialPath : null;
-            result.Reason = exception?.Message ?? captureFailure ??
+            result.Reason = abortDiagnostic ?? captureFailure ??
                 (scheduledFrameCount == 0 ? "No frames were accepted; no file was created." : endReason);
 
             Dispose();

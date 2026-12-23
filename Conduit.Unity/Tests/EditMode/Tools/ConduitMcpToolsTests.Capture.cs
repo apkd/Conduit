@@ -38,7 +38,7 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void RecordSettings_AllowUnboundedAndLongFixedStepMovies()
+    public void RecordSettings_LimitOnlyOpenEndedMoviesOfAgents()
     {
         var settings = RecordSettings.Parse(new[]
         {
@@ -46,8 +46,11 @@ public sealed partial class ConduitMcpToolsTests
             "resolution_scale=1", "format=auto", "crf=23",
         });
         Assert.That(settings.FrameCount, Is.Null);
+        Assert.That(settings.LimitOpenEnded(), Is.Not.Null);
+        Assert.That(settings.FrameCount, Is.Positive);
 
         var longRun = new RecordSettings("game_view", 6650, true, 60, 1, "x264", 23);
+        Assert.That(longRun.LimitOpenEnded(), Is.Null);
         Assert.That(longRun.FrameCount, Is.EqualTo(6650L * 60));
     }
 
@@ -208,10 +211,27 @@ public sealed partial class ConduitMcpToolsTests
 
             var second = RecordOutputPath.Allocate(projectPath, "gif");
             Assert.That(second.RelativePath, Is.EqualTo("Library/Recordings/1.gif"));
+            File.WriteAllBytes(second.AbsolutePath, new byte[] { 1 });
             File.WriteAllBytes(second.IntermediatePath, new byte[] { 1 });
+            var foreignFile = Path.Combine(Path.GetDirectoryName(second.AbsolutePath)!, "interview.recording.mkv");
+            File.WriteAllBytes(foreignFile, new byte[] { 1 });
 
             var third = RecordOutputPath.Allocate(projectPath, "webm");
             Assert.That(third.RelativePath, Is.EqualTo("Library/Recordings/2.webm"));
+            Assert.That(File.Exists(second.IntermediatePath), Is.False);
+            Assert.That(File.Exists(foreignFile), Is.True);
+
+            // a crash can leave a playable MP4 behind
+            var interrupted = RecordOutputPath.Allocate(projectPath, "auto");
+            File.WriteAllBytes(interrupted.PartialPath, new byte[] { 1 });
+            Assert.That(RecordOutputPath.Allocate(projectPath, "auto").RelativePath, Is.EqualTo("Library/Recordings/3.mp4"));
+            Assert.That(File.Exists(interrupted.PartialPath), Is.True);
+
+            // a crash while the GIF is created leaves only the finished video
+            var unconverted = RecordOutputPath.Allocate(projectPath, "gif");
+            File.WriteAllBytes(unconverted.IntermediatePath, new byte[] { 1 });
+            RecordOutputPath.Allocate(projectPath, "gif");
+            Assert.That(File.Exists(unconverted.IntermediatePath), Is.True);
         }
         finally
         {
@@ -311,6 +331,40 @@ public sealed partial class ConduitMcpToolsTests
         finally
         {
             EditorSceneManager.ClosePreviewScene(previewScene);
+        }
+    }
+
+    [Test]
+    public async Task Screenshot_GameObjectPreviewRunsNoProjectScripts()
+    {
+        RequireInteractiveEditorWindows();
+        if (Type.GetType("DependentPreviewScript, Conduit.Tests.PlayMode") is not { } script)
+        {
+            Assert.Ignore("The Play Mode test assembly is not part of this project.");
+            return;
+        }
+
+        var calls = script.Assembly.GetType("PreviewScript", throwOnError: true).GetField("Calls");
+        var gameObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        try
+        {
+            gameObject.AddComponent(script);
+            Assert.That(calls.GetValue(null), Is.GreaterThan(0));
+            calls.SetValue(null, 0);
+            var result = await InvokeScreenshotWithoutDesktopFocusChangeAsync(ConduitObjectId.FormatObjectId(gameObject));
+            try
+            {
+                AssertCapturedImagesHaveVisualVariation(result);
+                Assert.That(calls.GetValue(null), Is.Zero);
+            }
+            finally
+            {
+                DeleteCapturedImages(result);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(gameObject);
         }
     }
 

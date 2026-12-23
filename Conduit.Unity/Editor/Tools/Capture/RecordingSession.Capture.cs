@@ -38,8 +38,13 @@ namespace Conduit
                     if (pending == null)
                     {
                         Monitor.Wait(gate, 10);
-                        continue;
                     }
+                }
+
+                if (pending == null)
+                {
+                    AbortStalledEncoder();
+                    continue;
                 }
 
                 var request = pending.Request;
@@ -109,6 +114,13 @@ namespace Conduit
         {
             captureFailure = diagnostic;
             Stop();
+        }
+
+        // a hanging encoder must not block Unity's main thread, or a finished recording, for good
+        void AbortStalledEncoder()
+        {
+            if (encoder.IsStalled)
+                Abort($"FFmpeg has not accepted a frame for {FfmpegVideoEncoder.StallSeconds} seconds.");
         }
 
         internal void Stop(string reason = "Stopped by caller.")

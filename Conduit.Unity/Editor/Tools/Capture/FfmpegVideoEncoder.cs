@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Unity.Collections;
 
 namespace Conduit
@@ -14,6 +15,7 @@ namespace Conduit
     {
         const int ProcessTimeoutMilliseconds = 30 * 60 * 1000;
         const int MaximumDiagnosticCharacters = 32 * 1024;
+        internal const int StallSeconds = 20;
 
         readonly object diagnosticGate = new();
         readonly object processGate = new();
@@ -23,6 +25,7 @@ namespace Conduit
         readonly bool fragmented;
         readonly FfmpegAviPipe? avi;
         Process? process;
+        long writeStarted;
         bool wroteFrame;
         bool aborted;
         bool finished;
@@ -60,6 +63,21 @@ namespace Conduit
         }
 
         internal string EncoderName => spec.DisplayName;
+
+        /// <summary>Whether FFmpeg has not accepted a frame for so long that it probably hangs.</summary>
+        internal bool IsStalled
+            => Volatile.Read(ref writeStarted) is var started && started != 0
+               && Stopwatch.GetTimestamp() - started > StallSeconds * Stopwatch.Frequency;
+
+        internal bool HasExited
+        {
+            get
+            {
+                lock (processGate)
+                    return process is { HasExited: true };
+            }
+        }
+
         internal bool HasPartialOutput => fragmented && wroteFrame
             && new FileInfo(outputPath.PartialPath) is { Exists: true, Length: > 0 };
 
@@ -74,7 +92,7 @@ namespace Conduit
             if (sampleRate > 0 && (channels is not (1 or 2) || settings.Format == "gif"))
                 throw new InvalidOperationException("FFmpeg recording audio requires mono or stereo input and MP4 or WebM output.");
 
-            var spec = FfmpegEncoderSelector.Select(settings.Format, settings.Crf);
+            var spec = FfmpegEncoderSelector.Select(settings.Format, settings.Crf, width, height);
             try
             {
                 return new(spec, outputPath, width, height, settings, sampleRate, channels);
@@ -89,19 +107,35 @@ namespace Conduit
         internal void WriteFrame(NativeArray<byte> frame, ReadOnlySpan<float> audio = default)
         {
             var runningProcess = GetRunningProcess();
-            if (avi != null)
-                avi.WriteFrame(frame.AsReadOnlySpan(), audio);
-            else
-                runningProcess.StandardInput.BaseStream.Write(frame.AsReadOnlySpan());
-            wroteFrame = true;
+            Volatile.Write(ref writeStarted, Stopwatch.GetTimestamp());
+            try
+            {
+                if (avi != null)
+                    avi.WriteFrame(frame.AsReadOnlySpan(), audio);
+                else
+                    runningProcess.StandardInput.BaseStream.Write(frame.AsReadOnlySpan());
+                wroteFrame = true;
+            }
+            finally
+            {
+                Volatile.Write(ref writeStarted, 0);
+            }
         }
 
         internal void Finish(ReadOnlySpan<float> finalSamples = default)
         {
             var runningProcess = GetRunningProcess();
-            if (!finalSamples.IsEmpty)
-                avi!.WriteAudio(finalSamples);
-            runningProcess.StandardInput.Close();
+            Volatile.Write(ref writeStarted, Stopwatch.GetTimestamp());
+            try
+            {
+                if (!finalSamples.IsEmpty)
+                    avi!.WriteAudio(finalSamples);
+                runningProcess.StandardInput.Close();
+            }
+            finally
+            {
+                Volatile.Write(ref writeStarted, 0);
+            }
             WaitForSuccessfulExit(runningProcess, "video encoding");
             ClearProcess(runningProcess);
             runningProcess.Dispose();
@@ -110,6 +144,26 @@ namespace Conduit
                 FinishGif();
             else
                 CompleteOutput(outputPath.PartialPath);
+        }
+
+        /// <summary>Finds FFmpeg's own explanation for a pipe that broke because FFmpeg exited.</summary>
+        internal Exception FindCause(Exception exception)
+        {
+            Process? exited;
+            lock (processGate)
+                exited = aborted ? null : process;
+            if (exception is not IOException || exited == null)
+                return exception;
+
+            try
+            {
+                WaitForSuccessfulExit(exited, "video encoding", timeoutMilliseconds: 5000);
+                return exception;
+            }
+            catch (Exception cause)
+            {
+                return cause;
+            }
         }
 
         internal void Abort()
@@ -354,9 +408,9 @@ namespace Conduit
             return startInfo;
         }
 
-        void WaitForSuccessfulExit(Process process, string operation)
+        void WaitForSuccessfulExit(Process process, string operation, int timeoutMilliseconds = ProcessTimeoutMilliseconds)
         {
-            if (!process.HasExited && !process.WaitForExit(ProcessTimeoutMilliseconds))
+            if (!process.HasExited && !process.WaitForExit(timeoutMilliseconds))
             {
                 try { process.Kill(); }
                 catch { }
@@ -368,10 +422,7 @@ namespace Conduit
             if (process.ExitCode == 0)
                 return;
 
-            var diagnostic = GetDiagnostic();
-            var detail = string.IsNullOrWhiteSpace(diagnostic)
-                ? "No FFmpeg diagnostic was produced."
-                : diagnostic.Trim();
+            var detail = FfmpegEncoderProbe.CondenseDiagnostic(GetDiagnostic(), "No FFmpeg diagnostic was produced.");
             throw new InvalidOperationException(
                 $"FFmpeg failed during {operation} with exit code {process.ExitCode}: {detail}"
             );

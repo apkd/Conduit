@@ -73,7 +73,8 @@ public sealed class UnityTools
         Records a Unity Editor view under Library/Recordings using FFmpeg on PATH.
         Start returns immediately; only start uses recording options. Status reports the active or last session.
         Stop saves accepted frames. Stop and wait allow other calls to run. Cancelling wait does not stop recording.
-        Fixed-step MP4 can run until stopped. Editor pause suspends it; leaving Play Mode finalizes it.
+        Fixed-step MP4 can omit the duration and then stops after 30 minutes of output.
+        Editor pause suspends a recording; leaving Play Mode finalizes it.
         """
     )]
     public static Task<CallToolResult> Record(

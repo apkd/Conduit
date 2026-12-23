@@ -37,7 +37,7 @@ namespace Conduit
         [field: SerializeField] public long RecordedFrames { get; internal set; }
         /// <summary>Game frames excluded by the predicate, consuming no output time.</summary>
         [field: SerializeField] public long SkippedFrames { get; internal set; }
-        /// <summary>Missed real-time deadlines filled by repeating an image.</summary>
+        /// <summary>Output frames that repeat an image: missed real-time deadlines, or a screenshot hid the view.</summary>
         [field: SerializeField] public long HeldFrames { get; internal set; }
         [field: SerializeField] public string? Reason { get; internal set; }
         public double OutputSeconds => FrameRate == 0 ? 0 : (double)RecordedFrames / FrameRate;

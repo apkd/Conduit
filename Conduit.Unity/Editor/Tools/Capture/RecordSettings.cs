@@ -6,7 +6,7 @@ using UnityEditor;
 
 namespace Conduit
 {
-    readonly struct RecordSettings
+    sealed class RecordSettings
     {
         internal RecordSettings(
             string target,
@@ -67,8 +67,22 @@ namespace Conduit
         internal float ResolutionScale { get; }
         internal string Format { get; }
         internal int Crf { get; }
-        internal long? FrameCount { get; }
+        internal long? FrameCount { get; private set; }
         internal bool Audio { get; }
+        internal string EndReason { get; private set; } = "Output duration reached.";
+
+        /// <summary>Ends an open-ended recording that an agent may forget to stop.</summary>
+        /// <returns>What the agent should know about the limit, or null for a recording with its own duration.</returns>
+        internal string? LimitOpenEnded()
+        {
+            const int minutes = 30;
+            if (FrameCount != null)
+                return null;
+
+            FrameCount = minutes * 60L * FrameRate;
+            EndReason = $"Stopped after {minutes} minutes of output, the limit without durationSeconds.";
+            return $"Stops after {minutes} minutes of output. Set durationSeconds to record longer.";
+        }
 
         internal static RecordSettings Parse(string[] args)
         {

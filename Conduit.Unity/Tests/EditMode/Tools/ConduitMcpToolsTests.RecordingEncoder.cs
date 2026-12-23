@@ -162,6 +162,28 @@ public sealed partial class ConduitMcpToolsTests
         }
     }
 
+    [Test]
+    public void RecordingEncoder_ExplainsWhyFfmpegExited()
+    {
+        RequireRecordingCodecs("x264");
+        var root = Path.Combine(Path.GetTempPath(), "conduit-av-" + Guid.NewGuid().ToString("N"));
+        var output = RecordOutputPath.Allocate(root, "x264");
+        Directory.Delete(root, recursive: true); // FFmpeg cannot create its output and exits
+        var settings = new RecordSettings("game_view", 1, true, 30, 1, "x264", 23, audio: false);
+        using var frame = new NativeArray<byte>(64 * 64 * 4, Allocator.Persistent);
+        using var encoder = FfmpegVideoEncoder.Start(settings, output, 64, 64);
+
+        var broken = Assert.Throws<IOException>(() =>
+        {
+            for (int i = 0; i < 1000; i++)
+            {
+                encoder.WriteFrame(frame);
+                System.Threading.Thread.Sleep(10);
+            }
+        });
+        Assert.That(encoder.FindCause(broken!).Message, Does.Contain(output.PartialPath));
+    }
+
     static void RequireRecordingCodecs(string format)
     {
         try

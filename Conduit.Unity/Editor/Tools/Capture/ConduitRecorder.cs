@@ -143,6 +143,8 @@ namespace Conduit
             active = null;
             last = result;
             SessionState.SetString(LastResultKey, JsonUtility.ToJson(result));
+            if (result.State == RecordingState.Failed)
+                ConduitDiagnostics.Warn($"Recording failed: {result.Reason}");
         }
     }
 }

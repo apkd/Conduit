@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -94,7 +95,7 @@ namespace Conduit
                 : playMode && EditorApplication.isPaused ? RecordingState.Paused
                 : RecordingState.Recording;
             var gap = EditorApplication.timeSinceStartup - lastUpdate;
-            var reason = captureFailure ?? endReason;
+            var reason = abortDiagnostic ?? captureFailure ?? endReason;
             if (gap >= 5 && state == RecordingState.Recording)
                 reason = $"No capture update for {gap:0} seconds.";
             if (gap >= 5 && state == RecordingState.Finalizing)
@@ -261,11 +262,18 @@ namespace Conduit
 
         internal void Tick()
         {
-            if (captureEnded || writerCompletion.Task.IsCompleted)
+            if (writerCompletion.Task.IsCompleted)
+                return;
+
+            AbortStalledEncoder();
+            if (captureEnded)
                 return;
 
             try
             {
+                // a paused recording writes nothing, so it would not notice otherwise
+                if (encoder.HasExited)
+                    throw encoder.FindCause(new IOException("FFmpeg ended before the recording did."));
                 if (settings.AdjustDeltaTime)
                     TickAdjustedTime();
                 else
@@ -319,13 +327,20 @@ namespace Conduit
                 return;
 
             var slot = AcquireSlot(block: true);
-            if (slot == null)
-                throw new InvalidOperationException("The FFmpeg writer stopped before adjusted-time capture completed.");
+            if (slot == null) // the writer failed or was aborted, which ends the session
+                return;
 
             try
             {
                 if (!source.TryCapture(staging, out var diagnostic))
-                    throw new InvalidOperationException(diagnostic);
+                {
+                    if (!ScreenshotTool.ShowsOtherTab)
+                        throw new InvalidOperationException(diagnostic);
+                    if (scheduledFrameCount == 0)
+                        return;
+                    // staging still holds the previous image
+                    droppedFrameCount++;
+                }
 
                 // Attach this completed game frame's samples before making it visible to the writer.
                 slot.SampleCount = audio.Capture(scheduledFrameCount, slot.Samples);
@@ -341,7 +356,7 @@ namespace Conduit
 
             scheduledFrameCount++;
             if (scheduledFrameCount == settings.FrameCount)
-                Stop("Output duration reached.");
+                Stop(settings.EndReason);
         }
 
         void TickRealtime(double now)
@@ -404,7 +419,7 @@ namespace Conduit
             }
 
             if (scheduledFrameCount == settings.FrameCount)
-                Stop("Output duration reached.");
+                Stop(settings.EndReason);
         }
 
     }
