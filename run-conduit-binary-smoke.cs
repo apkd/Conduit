@@ -45,7 +45,7 @@ try
         foreach (var tokenOption in new[] { null, "--token-file", "--token-sha256-file" })
         foreach (var protectProcess in OperatingSystem.IsLinux() ? new[] { false, true } : new[] { false })
         {
-            CheckStatus(await RunHttpStatusAsync(conduitExecutable, projectPath, tokenOption, protectProcess));
+            CheckStatus(await RunHttpStatusAsync(conduitExecutable, projectPath, tokenOption, protectProcess, bridge));
             Console.WriteLine($"HTTP smoke passed: {tokenOption ?? "no token"}, protection {(protectProcess ? "on" : "off")}.");
         }
     }
@@ -160,7 +160,8 @@ static async Task<string> RunHttpStatusAsync(
     string conduitExecutable,
     string projectPath,
     string? tokenOption,
-    bool protectProcess
+    bool protectProcess,
+    FakeBridge bridge
 )
 {
     var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -269,6 +270,8 @@ static async Task<string> RunHttpStatusAsync(
                 ["version"] = "0",
             },
         }, TimeSpan.FromSeconds(10));
+        if (!client.DefaultRequestHeaders.Contains("Mcp-Session-Id"))
+            throw new InvalidOperationException("HTTP smoke failed: the server did not start a session.");
 
         await SendHttpNotificationAsync(
             client,
@@ -289,6 +292,15 @@ static async Task<string> RunHttpStatusAsync(
             ["arguments"] = new JsonObject { ["projectPath"] = projectPath },
         }, TimeSpan.FromSeconds(20));
 
+        await CheckCancellationAsync((id, _) => SendHttpNotificationAsync(
+            client, "notifications/cancelled", new JsonObject { ["requestId"] = id }, TimeSpan.FromSeconds(10)));
+        await CheckCancellationAsync((_, connection) => connection.CancelAsync());
+
+        // clients still know their session after the server restarted
+        client.DefaultRequestHeaders.Remove("Mcp-Session-Id");
+        client.DefaultRequestHeaders.Add("Mcp-Session-Id", "from-an-earlier-server");
+        await RequestHttpAsync(client, ++requestId, "tools/list", new JsonObject(), TimeSpan.FromSeconds(10));
+
         if (tokenOption is not null)
         {
             client.DefaultRequestHeaders.Authorization = null;
@@ -296,6 +308,24 @@ static async Task<string> RunHttpStatusAsync(
             await ExpectUnauthorizedAsync(anonymousRequest);
         }
         return ReadStatusText(status);
+
+        async Task CheckCancellationAsync(Func<int, CancellationTokenSource, Task> cancel)
+        {
+            using var connection = new CancellationTokenSource();
+            var id = ++requestId;
+            var call = RequestHttpAsync(client, id, "tools/call", new JsonObject
+            {
+                ["name"] = "discard_scenes",
+                ["arguments"] = new JsonObject { ["projectPath"] = projectPath },
+            }, TimeSpan.FromSeconds(30), connection.Token);
+            if (!await bridge.Waiting.WaitAsync(TimeSpan.FromSeconds(10)))
+                throw new InvalidOperationException("HTTP smoke failed: Unity did not receive the call.");
+            await cancel(id, connection);
+            if (!await bridge.Cancelled.WaitAsync(TimeSpan.FromSeconds(10)))
+                throw new InvalidOperationException("HTTP smoke failed: Unity did not receive the cancellation.");
+            // a cancelled call gets no answer, but its connection must not stay open
+            await call.ContinueWith(static _ => { }).WaitAsync(TimeSpan.FromSeconds(10));
+        }
 
         async Task ExpectUnauthorizedAsync(HttpRequestMessage request)
         {
@@ -384,7 +414,8 @@ static async Task<JsonObject> RequestHttpAsync(
     int requestId,
     string method,
     JsonObject parameters,
-    TimeSpan timeout
+    TimeSpan timeout,
+    CancellationToken ct = default
 )
 {
     var payload = new JsonObject
@@ -394,8 +425,8 @@ static async Task<JsonObject> RequestHttpAsync(
         ["method"] = method,
         ["params"] = parameters,
     };
-    using var response = await SendHttpAsync(client, payload, timeout);
-    var body = await response.Content.ReadAsStringAsync();
+    using var response = await SendHttpAsync(client, payload, timeout, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
     var result = ParseHttpResponse(
         response.Content.Headers.ContentType?.MediaType,
         body,
@@ -428,7 +459,8 @@ static async Task SendHttpNotificationAsync(
 static async Task<HttpResponseMessage> SendHttpAsync(
     HttpClient client,
     JsonObject payload,
-    TimeSpan timeout
+    TimeSpan timeout,
+    CancellationToken ct = default
 )
 {
     using var request = new HttpRequestMessage(HttpMethod.Post, "")
@@ -446,7 +478,8 @@ static async Task<HttpResponseMessage> SendHttpAsync(
         new MediaTypeWithQualityHeaderValue("text/event-stream")
     );
 
-    using var cts = new CancellationTokenSource(timeout);
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(timeout);
     var response = await client.SendAsync(
         request,
         HttpCompletionOption.ResponseHeadersRead,
@@ -455,10 +488,8 @@ static async Task<HttpResponseMessage> SendHttpAsync(
     try
     {
         response.EnsureSuccessStatusCode();
-        if (response.Headers.Contains("Mcp-Session-Id"))
-            throw new InvalidOperationException(
-                "The stateless HTTP server returned an MCP session ID."
-            );
+        if (!client.DefaultRequestHeaders.Contains("Mcp-Session-Id") && response.Headers.TryGetValues("Mcp-Session-Id", out var sessionIds))
+            client.DefaultRequestHeaders.Add("Mcp-Session-Id", sessionIds);
 
         return response;
     }
@@ -589,6 +620,7 @@ sealed class FakeBridge : IAsyncDisposable
     static readonly UTF8Encoding Utf8NoBom = new(false);
     static readonly byte[] Newline = [(byte)'\n'];
     readonly CancellationTokenSource cts = new();
+    internal readonly SemaphoreSlim Waiting = new(0), Cancelled = new(0);
     readonly string projectPath;
     readonly string? endpointDirectory;
     readonly Task task;
@@ -742,30 +774,45 @@ sealed class FakeBridge : IAsyncDisposable
                 },
             });
 
-            var command = await reader.ReadLineAsync(cts.Token)
-                          ?? throw new IOException("Conduit closed before sending a command.");
-            var requestId = JsonNode.Parse(command)?["request_id"]?.GetValue<string>() ?? "";
+            // the server can send its next command before it notices that a connection closed, so this one stays open
+            while (await reader.ReadLineAsync(cts.Token) is { } line)
+            {
+                var message = JsonNode.Parse(line);
+                if (message?["message_type"]?.GetValue<string>() == "cancel_command")
+                {
+                    Cancelled.Release();
+                    await ReplyAsync("command_result", new() { ["outcome"] = "cancelled", ["logs"] = "" });
+                    continue;
+                }
 
-            await WriteAsync(output, new JsonObject
-            {
-                ["protocol_version"] = protocolVersion,
-                ["message_type"] = "command_started",
-                ["request_id"] = requestId,
-            });
-            await WriteAsync(output, new JsonObject
-            {
-                ["protocol_version"] = protocolVersion,
-                ["message_type"] = "command_result",
-                ["request_id"] = requestId,
-                ["result"] = new JsonObject
+                await ReplyAsync("command_started");
+                if (message?["command"]?["command_type"]?.GetValue<string>() == "discard_scenes")
+                {
+                    Waiting.Release();
+                    continue;
+                }
+                await ReplyAsync("command_result", new()
                 {
                     ["outcome"] = "success",
                     ["logs"] = "",
                     ["return_value"] = """
                     {"unity_version":"6000.3.10f1","platform":"StandaloneLinux64","editor_process_id":1,"uptime":"1 second","editor_log_path":"/tmp/conduit-binary-smoke/Logs/Editor.log","editor_mode":"edit mode","is_paused":false,"is_compiling":false,"is_updating":false,"active_command_type":"","scenes":[],"dirty_scenes":[]}
                     """,
-                },
-            });
+                });
+
+                async Task ReplyAsync(string type, JsonObject? result = null)
+                {
+                    var reply = new JsonObject
+                    {
+                        ["protocol_version"] = protocolVersion,
+                        ["message_type"] = type,
+                        ["request_id"] = message?["request_id"]?.GetValue<string>() ?? "",
+                    };
+                    if (result != null)
+                        reply["result"] = result;
+                    await WriteAsync(output, reply);
+                }
+            }
         }
         catch (Exception exception) when (!cts.IsCancellationRequested)
         {

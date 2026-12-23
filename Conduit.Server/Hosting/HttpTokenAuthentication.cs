@@ -22,10 +22,11 @@ static class HttpTokenAuthentication
         {
             // native MCP clients need no browser access; reject browser origins rather than enabling CORS.
             if (context.Request.Headers.ContainsKey("Origin"))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return Task.CompletedTask;
-            }
+                return HttpJsonRpcError.RejectAsync(
+                    context,
+                    StatusCodes.Status403Forbidden,
+                    "Browser origins are not allowed. Remove the Origin header or use the stdio transport."
+                );
 
             if (expectedHash is null)
                 return next(context);
@@ -38,9 +39,12 @@ static class HttpTokenAuthentication
                 && MatchesToken(token, expectedHash))
                 return next(context);
 
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             context.Response.Headers.WWWAuthenticate = "Bearer";
-            return Task.CompletedTask;
+            return HttpJsonRpcError.RejectAsync(
+                context,
+                StatusCodes.Status401Unauthorized,
+                "This server requires its bearer token in the Authorization header."
+            );
         }
     }
 

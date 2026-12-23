@@ -30,6 +30,8 @@ public sealed class HttpTokenAuthenticationTests
     {
         var context = CreateRequest(StringValues.Empty);
         context.Request.Headers.Origin = "https://untrusted.example";
+        using var body = new MemoryStream();
+        context.Response.Body = body;
         var called = false;
 
         await HttpTokenAuthentication.Load(null)(context, _ =>
@@ -40,6 +42,7 @@ public sealed class HttpTokenAuthenticationTests
 
         await Assert.That(called).IsFalse();
         await Assert.That(context.Response.StatusCode).IsEqualTo(StatusCodes.Status403Forbidden);
+        await Assert.That(Encoding.UTF8.GetString(body.ToArray())).Contains("Origin");
     }
 
     [Test]

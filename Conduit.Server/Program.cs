@@ -210,20 +210,26 @@ static async Task<int> RunHttpAsync(
     );
     if (ResolveHttpUrl(url, port) is { Length: > 0 } resolvedUrl)
         builder.WebHost.UseUrls(resolvedUrl);
+    // the token is checked before the body is read, and large snippets or JSON patches must work as they do over stdio.
+    builder.WebHost.ConfigureKestrel(static options => options.Limits.MaxRequestBodySize = null);
 
     ConfigureCommon(builder.Configuration, builder.Logging, builder.Services, logFile, clientTimeout);
     builder.Services
+        .AddHttpContextAccessor()
         .AddMcpServer()
         .WithRequestFilters(filters =>
         {
+            filters.AddCallToolFilter(HttpSessions.HandleCancellation);
             filters.AddCallToolFilter(ToolCallArgumentValidationFilter.Apply);
             filters.AddCallToolFilter(EditorIdleCloseToolFilter.Apply);
         })
-        .WithHttpTransport(options => options.Stateless = true)
+        .WithHttpTransport(options => options.SessionMigrationHandler = new HttpSessions())
         .WithTools<UnityTools>(CreateToolSerializerOptions());
 
     var app = builder.Build();
     app.Use(authenticate);
+    app.Use(HttpJsonRpcError.HandleParseErrorsAsync);
+    app.Use(HttpSessions.EndCancelledRequestsAsync);
     app.MapMcp();
     await app.RunAsync();
     return 0;
