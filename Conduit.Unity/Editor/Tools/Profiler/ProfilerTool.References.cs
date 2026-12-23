@@ -11,20 +11,12 @@ namespace Conduit
 {
     static partial class ProfilerTool
     {
-        static string captureId = Guid.NewGuid().ToString("N")[..12];
-
         static ProfilerTool()
         {
             // also catches captures loaded or cleared through Unity's own profiler window.
-            ProfilerDriver.profileLoaded += InvalidateReferences;
-            ProfilerDriver.profileCleared += InvalidateReferences;
+            ProfilerDriver.profileLoaded += static () => analysis = null;
+            ProfilerDriver.profileCleared += static () => analysis = null;
             ProfilerDriver.NewProfilerFrameRecorded += (_, _) => historyChanged = true;
-        }
-
-        static void InvalidateReferences()
-        {
-            captureId = Guid.NewGuid().ToString("N")[..12];
-            analysis = null;
         }
 
         internal readonly struct SampleReference
@@ -38,12 +30,15 @@ namespace Conduit
                 => (Frame, Thread, Kind, Key) = (frame, thread, kind, key);
         }
 
+        static string GetCaptureId() => GetFrameToken(ProfilerDriver.firstFrameIndex);
+
+        // derived from the frame itself, so references outlive domain reloads but not a replaced frame.
         static string GetFrameToken(int frame)
         {
             using var raw = ProfilerDriver.GetRawFrameDataView(frame, 0);
             if (!raw.valid)
                 throw new InvalidOperationException("The referenced frame is no longer available. Query the current capture again.");
-            return Hash128.Compute($"{captureId}:{frame}:{raw.frameStartTimeNs}:{raw.sampleCount}").ToString()[..12];
+            return Hash128.Compute($"{frame}:{raw.frameStartTimeNs}:{raw.sampleCount}").ToString()[..12];
         }
 
         static string MakeReference(int frame, string thread, char kind, string key)
@@ -60,7 +55,7 @@ namespace Conduit
                 || parts[4][0] is not ('h' or 'c' or 's'))
                 throw new ArgumentException("Invalid profiler reference. Copy a reference from the current report.");
             if (parts[1] != expectedToken)
-                throw new InvalidOperationException("Stale profiler reference: its capture or frame was replaced. Query the current capture again.");
+                throw new InvalidOperationException("Stale profiler reference: its frame was replaced. Query the current capture again.");
             return new(frame, parts[3], parts[4][0], parts[4][1..]);
         }
 
@@ -88,7 +83,7 @@ namespace Conduit
 
         static void AppendFrameIdentity(StringBuilder builder, int frame, string thread)
         {
-            builder.AppendLine($"Capture: {captureId}; frame: {GetAvailableFrames().IndexOf(frame)}; Unity index: {frame}; thread: {thread}");
+            builder.AppendLine($"Capture: {GetCaptureId()}; frame: {GetAvailableFrames().IndexOf(frame)}; Unity index: {frame}; thread: {thread}");
         }
     }
 }

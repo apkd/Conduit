@@ -11,6 +11,8 @@ namespace Conduit
 {
     static partial class ProfilerTool
     {
+        const string ThreadSelectors = "main, render, all_workers, worker<N>, or t<index>";
+
         static int ResolveSingleFrame(string selector, out List<string> warnings)
         {
             warnings = new();
@@ -35,43 +37,40 @@ namespace Conduit
                 && ordinal < frames.Count)
                 return frames[ordinal];
 
-            throw new InvalidOperationException($"Frame selector '{selector}' did not match an available profiler frame.");
+            throw new InvalidOperationException(
+                $"Frame selector '{selector}' did not match an available profiler frame. Use selected, latest, or 0..{frames.Count - 1}."
+            );
         }
 
         static List<int> ResolveFrameRange(
             string frameRange,
             out List<string> warnings,
             out int firstFrameOrdinal)
+            => ResolveFrameRange(GetAvailableFrames(), frameRange, out warnings, out firstFrameOrdinal);
+
+        internal static List<int> ResolveFrameRange(
+            List<int> frames,
+            string frameRange,
+            out List<string> warnings,
+            out int firstFrameOrdinal)
         {
             warnings = new();
             firstFrameOrdinal = 0;
-            var frames = GetAvailableFrames();
             if (frames.Count == 0)
                 return frames;
 
             var separatorIndex = frameRange.IndexOf("..", StringComparison.Ordinal);
-            if (separatorIndex < 0)
-            {
-                var single = ResolveFrameEndpoint(frameRange, frames.Count);
-                firstFrameOrdinal = single;
-                if (single < 0 || single >= frames.Count)
-                {
-                    frames.Clear();
-                    return frames;
-                }
-
-                var selectedFrame = frames[single];
-                frames.Clear();
-                frames.Add(selectedFrame);
-                return frames;
-            }
-
-            var start = ResolveFrameEndpoint(frameRange[..separatorIndex], frames.Count);
-            var end = ResolveFrameEndpoint(frameRange[(separatorIndex + 2)..], frames.Count);
-            start = Math.Min(frames.Count - 1, Math.Max(0, start));
-            end = Math.Min(frames.Count - 1, Math.Max(0, end));
+            var start = ResolveFrameEndpoint(separatorIndex < 0 ? frameRange : frameRange[..separatorIndex], frames.Count);
+            var end = separatorIndex < 0 ? start : ResolveFrameEndpoint(frameRange[(separatorIndex + 2)..], frames.Count);
             if (end < start)
                 (start, end) = (end, start);
+            if (end < 0 || start >= frames.Count)
+                throw new InvalidOperationException(
+                    $"Frame range '{frameRange}' is outside the available frames 0..{frames.Count - 1} (^{frames.Count}..^1)."
+                );
+
+            start = Math.Max(0, start);
+            end = Math.Min(frames.Count - 1, end);
 
             var count = end - start + 1;
             if (count > MaxScanFrameCount)
@@ -188,7 +187,7 @@ namespace Conduit
             if (!IsThreadSelector(selector))
             {
                 thread = default;
-                diagnostic = $"Profiler thread '{selector}' was not found. Use main, render, all_workers, or worker<N>.";
+                diagnostic = $"Profiler thread '{selector}' was not found. Use {ThreadSelectors}.";
                 return false;
             }
 
@@ -211,7 +210,7 @@ namespace Conduit
 
             thread = default;
             diagnostic = hasThreads
-                ? "Profiler thread was not found."
+                ? $"Frame {frameIndex} has no profiler thread '{selector}'."
                 : $"No profiler threads are available for frame {frameIndex}.";
             return false;
         }

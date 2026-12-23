@@ -77,7 +77,7 @@ namespace Conduit
             AppendCompletion(builder, reader, calls, limit);
         }
 
-        static BridgeCommandResult BrowseCalls(int frame, string thread, HierarchyRow row, string key, string sort, int limit)
+        static BridgeCommandResult BrowseCalls(int frame, string thread, HierarchyRow row, string key, string sort, int limit, double trivialMs)
         {
             using var reader = new SampleReader(frame);
             var calls = reader.Calls(row);
@@ -95,6 +95,13 @@ namespace Conduit
                     "gc_bytes" => CallGcBytes(call),
                     _ => call.DurationMs,
                 });
+            var total = calls.Count;
+            if (trivialMs > 0)
+            {
+                var significant = calls.FindAll(call => scores[call] >= (sort == "gc_bytes" ? 1 : trivialMs));
+                if (significant.Count > 0 || sort == "gc_bytes") // many tiny calls can still make up a significant row
+                    calls = significant;
+            }
             calls.Sort((left, right) =>
             {
                 var result = sort switch
@@ -109,7 +116,7 @@ namespace Conduit
             });
             using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
             AppendFrameIdentity(builder, frame, thread);
-            builder.AppendLine($"{ProfilerValueFormatter.FormatSampleName(row.Name)}: {calls.Count} individual calls. Times are ms from this frame's start on all threads.");
+            builder.AppendLine($"{ProfilerValueFormatter.FormatSampleName(row.Name)}: {total} individual calls. Times are ms from this frame's start on all threads.");
             builder.AppendLine($"{"reference",-42}{"thread",-12}{"start_ms",-12}{"end_ms",-12}{"duration_ms",-13}submitted_from");
             for (var index = 0; index < Math.Min(limit, calls.Count); index++)
             {
@@ -123,6 +130,8 @@ namespace Conduit
                 builder.AppendLine(source == null ? status : ProfilerValueFormatter.FormatSampleName(source.Name));
             }
             AppendOmitted(builder, calls.Count, limit);
+            if (calls.Count < total)
+                builder.AppendLine($"{total - calls.Count} insignificant calls hidden; pass onlyNonTrivial=false to list them.");
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 

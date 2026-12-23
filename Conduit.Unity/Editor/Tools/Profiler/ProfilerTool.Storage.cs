@@ -20,7 +20,9 @@ namespace Conduit
                 if (CountAvailableFrames() == 0)
                     return Failure("Unable to save profile capture.", "No profiler frames are available.", path.DisplayPath);
 
-                SaveProfile(path.AbsolutePath);
+                if (!SaveProfile(path.AbsolutePath))
+                    return Failure("Unable to save profile capture.", "Unity could not write the file.", path.DisplayPath);
+
                 return BridgeCommandResult.Success($"Profile capture saved!\nFile: {path.DisplayPath}");
             }
             catch (Exception exception)
@@ -70,12 +72,18 @@ namespace Conduit
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 
-        static void SaveProfile(string path)
+        static bool SaveProfile(string path)
         {
             if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
                 Directory.CreateDirectory(directory);
 
+#if UNITY_6000_3_OR_NEWER
+            return ProfilerDriver.SaveProfile(path);
+#else
+            var previousWrite = File.GetLastWriteTimeUtc(path);
             ProfilerDriver.SaveProfile(path);
+            return File.GetLastWriteTimeUtc(path) != previousWrite;
+#endif
         }
 
         static CapturePath ResolveCapturePath(string? fileName, bool allocateDefault)

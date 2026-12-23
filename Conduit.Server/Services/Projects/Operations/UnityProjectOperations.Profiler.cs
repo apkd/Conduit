@@ -10,7 +10,7 @@ public sealed partial class UnityProjectOperations
         ProfilerRecordAction action,
         int frames,
         double delaySeconds,
-        string target,
+        string? target,
         string? fileName,
         CT ct
     ) => EnqueueAsync(
@@ -27,7 +27,7 @@ public sealed partial class UnityProjectOperations
         ProfilerRecordAction action,
         int frames,
         double delaySeconds,
-        string target,
+        string? target,
         string? fileName
     ) =>
     [

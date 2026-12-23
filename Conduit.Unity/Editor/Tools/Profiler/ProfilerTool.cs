@@ -112,7 +112,8 @@ namespace Conduit
                 using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
                 builder.Append("Threads: ");
                 builder.AppendLine(ProfilerThreadLabels.FormatThreadLabels(threadLabels));
-                builder.AppendLine($"Capture: {captureId}; frames: {firstFrameOrdinal}..{firstFrameOrdinal + frames.Count - 1}; Unity indices: {frames[0]}..{frames[^1]}");
+                AppendOtherThreads(builder, frames[^1]);
+                builder.AppendLine($"Capture: {GetCaptureId()}; frames: {firstFrameOrdinal}..{firstFrameOrdinal + frames.Count - 1}; Unity indices: {frames[0]}..{frames[^1]}");
                 builder.Append("Sample count: ");
                 builder.AppendInvariant(sampleCount).AppendLine();
                 builder.AppendLine();
@@ -163,7 +164,7 @@ namespace Conduit
                     return Failure("Unable to browse profiler hierarchy.", $"Root '{rootSelector}' was not found.", null);
 
                 if (hasReference && reference.Kind == 'c')
-                    return BrowseCalls(frame, threadSelector, selectedRoot, reference.Key, sort, limit);
+                    return BrowseCalls(frame, threadSelector, selectedRoot, reference.Key, sort, limit, onlyNonTrivial ? GetTrivialMs(frameTimeMs) : 0);
                 if (sort == "start_ms")
                     return Failure("Unable to sort hierarchy by start time.", "Open the calls reference, then use sort=start_ms.", null);
 

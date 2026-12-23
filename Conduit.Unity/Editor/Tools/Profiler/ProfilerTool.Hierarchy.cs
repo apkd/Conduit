@@ -263,7 +263,7 @@ namespace Conduit
 
         static bool IsNonTrivial(HierarchyRow row, string sort, float frameTimeMs)
         {
-            var thresholdMs = Math.Max(0.001, frameTimeMs * 0.01);
+            var thresholdMs = GetTrivialMs(frameTimeMs);
             return sort switch
             {
                 "self_ms"  => row.SelfMs >= thresholdMs,
@@ -272,6 +272,8 @@ namespace Conduit
                 _          => row.TotalMs >= thresholdMs,
             };
         }
+
+        static double GetTrivialMs(float frameTimeMs) => Math.Max(0.001, frameTimeMs * 0.01);
 
     }
 }

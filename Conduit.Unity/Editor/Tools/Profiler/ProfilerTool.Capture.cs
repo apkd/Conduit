@@ -3,7 +3,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditorInternal;
@@ -16,13 +15,6 @@ namespace Conduit
         const int MaxCaptureFrameCount = 600;
         const double DefaultCaptureDelaySeconds = 1;
         const double MaxCaptureDelaySeconds = 60;
-        static readonly MethodInfo? setMaxFrameHistoryLengthMethod = typeof(ProfilerDriver).GetMethod(
-            "SetMaxFrameHistoryLength",
-            BindingFlags.Static | BindingFlags.NonPublic
-        );
-        static readonly PropertyInfo? configuredFrameHistoryLengthProperty = Type
-            .GetType("UnityEditor.Profiling.ProfilerUserSettings,UnityEditor.CoreModule")
-            ?.GetProperty("frameCount", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 
         static async Task<BridgeCommandResult> CaptureAsync(ProfilerOptions options)
         {
@@ -38,7 +30,7 @@ namespace Conduit
                 0,
                 MaxCaptureDelaySeconds
             );
-            var target = options.GetString("target", "play_mode");
+            var target = options.GetString("target", EditorApplication.isPlaying ? "play_mode" : "edit_mode");
             var fileName = options.GetString("file_name", "");
             if (!TryValidateTarget(target, out var targetDiagnostic))
                 return Failure("Unable to capture profile.", targetDiagnostic, null);
@@ -46,8 +38,6 @@ namespace Conduit
             if (delaySeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
 
-            var previousProfileEditor = ProfilerDriver.profileEditor;
-            var previousFrameHistoryLength = GetConfiguredFrameHistoryLength();
             var outputPath = string.IsNullOrWhiteSpace(fileName)
                 ? (CapturePath?)null
                 : ResolveCapturePath(fileName, allocateDefault: false);
@@ -57,15 +47,16 @@ namespace Conduit
                     CaptureDirectory,
                     $".capture_{Guid.NewGuid():N}.data"
                 );
+            var interruptedRecording = ProfilerDriver.enabled;
             var capturedFrames = 0;
+            var saved = false;
             try
             {
                 try
                 {
-                    ProfilerDriver.enabled = false;
-                    ProfilerDriver.profileEditor = target == "edit_mode";
-                    SetMaxFrameHistoryLength(frames);
+                    ProfilerUserSettings.ReplaceForCapture(target == "edit_mode", frames);
                     ProfilerDriver.ClearAllFrames();
+                    await Task.Yield(); // Unity records nothing when enabled in the same update that loaded a capture.
                     ProfilerDriver.enabled = true;
 
                     var deadlineUtc = DateTime.UtcNow + BuildCaptureTimeout(frames);
@@ -74,33 +65,33 @@ namespace Conduit
 
                     ProfilerDriver.enabled = false;
                     capturedFrames = CountAvailableFrames();
-                    if (capturedFrames >= frames)
-                        SaveProfile(boundedCapturePath);
+                    saved = capturedFrames >= frames && SaveProfile(boundedCapturePath);
                 }
                 finally
                 {
-                    ProfilerDriver.enabled = false;
-                    ProfilerDriver.profileEditor = previousProfileEditor;
-                    SetMaxFrameHistoryLength(previousFrameHistoryLength);
+                    // more frames would push the captured ones out of the history.
+                    ProfilerUserSettings.Restore(resumeRecording: !saved);
                 }
 
                 if (capturedFrames < frames)
                     return Failure("Unable to capture profile.", $"Captured {capturedFrames} of {frames} requested frames before the internal capture deadline.", null);
 
-                if (!ProfilerDriver.LoadProfile(boundedCapturePath, false))
-                    return Failure("Unable to capture profile.", "Unity could not restore the bounded profiler history.", outputPath?.DisplayPath);
+                if (!saved)
+                    return Failure("Unable to capture profile.", "Unity could not write the capture file.", outputPath?.DisplayPath);
 
-                capturedFrames = CountAvailableFrames();
-                if (outputPath is { } path)
+                if (!ProfilerDriver.LoadProfile(boundedCapturePath, false))
                 {
-                    return BridgeCommandResult.Success(
-                        $"Profile captured and saved!\nFrame count: {capturedFrames.ToString(CultureInfo.InvariantCulture)}\nFile: {path.DisplayPath}"
-                    );
+                    ProfilerDriver.enabled = interruptedRecording;
+                    return Failure("Unable to capture profile.", "Unity could not restore the bounded profiler history.", outputPath?.DisplayPath);
                 }
 
-                return BridgeCommandResult.Success(
-                    $"Profile captured!\nFrame count: {capturedFrames.ToString(CultureInfo.InvariantCulture)}"
-                );
+                var report = $"Profile captured{(outputPath == null ? "" : " and saved")}!\n"
+                             + $"Frame count: {CountAvailableFrames().ToString(CultureInfo.InvariantCulture)}";
+                if (outputPath is { } path)
+                    report += $"\nFile: {path.DisplayPath}";
+                if (interruptedRecording)
+                    report += "\nThe Profiler was already recording. The capture replaced those frames, and recording is now off so the captured frames stay available.";
+                return BridgeCommandResult.Success(report);
             }
             finally
             {
@@ -108,14 +99,6 @@ namespace Conduit
                     File.Delete(boundedCapturePath);
             }
         }
-
-        static int GetConfiguredFrameHistoryLength()
-            => configuredFrameHistoryLengthProperty?.GetValue(null) is int frameCount
-                ? frameCount
-                : MaxScanFrameCount;
-
-        static void SetMaxFrameHistoryLength(int frameCount)
-            => setMaxFrameHistoryLengthMethod?.Invoke(null, new object[] { frameCount });
 
         static bool TryValidateTarget(string target, out string diagnostic)
         {

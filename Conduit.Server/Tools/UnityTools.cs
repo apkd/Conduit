@@ -485,8 +485,8 @@ public sealed class UnityTools
         int frames = 120,
         [Description("Seconds to wait before clearing profiler history and capturing frames. Applies only to capture.")]
         double delaySeconds = 1,
-        [Description("Capture target. Use play_mode or edit_mode.")]
-        string target = "play_mode",
+        [Description("Capture target: play_mode or edit_mode. Defaults to the Editor's current mode.")]
+        string? target = null,
         [Description("Capture file name or path.")]
         string? fileName = null,
         CancellationToken ct = default
@@ -507,7 +507,7 @@ public sealed class UnityTools
         string frameRange = "0..^1",
         [Description("Optional sample name, path, or hierarchy reference to measure over the range.")]
         string root = "",
-        [Description("Thread selector: main, render, all_workers, or worker<N>.")]
+        [Description("Thread selector: main, render, all_workers, worker<N>, or t<index> for another thread listed in the report.")]
         string thread = "main",
         [Description("Optional nonnegative CPU threshold in milliseconds. Counts frames whose sample total exceeds it; does not filter frames.")]
         double? thresholdMs = null,
@@ -526,7 +526,7 @@ public sealed class UnityTools
         UnityProjectOperations operations,
         [Description("Frame selector: selected, latest, or an available-frame ordinal.")]
         string frame = "selected",
-        [Description("Thread selector: main, render, all_workers, or worker<N>.")]
+        [Description("Thread selector: main, render, all_workers, worker<N>, or t<index> for another thread listed by profiler_overview.")]
         string thread = "main",
         [Description("Empty root, sample name/path, or returned reference. References carry their frame and thread; frame/thread arguments then do not override them.")]
         string root = "",

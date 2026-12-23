@@ -37,10 +37,9 @@ namespace Conduit
 
         static void BeginAnalysis()
         {
-            if (analysis != null && (analysis.First != ProfilerDriver.firstFrameIndex
-                || analysis.Last > ProfilerDriver.lastFrameIndex))
-                InvalidateReferences();
-            if (historyChanged || ProfilerDriver.enabled || analysis?.Last != ProfilerDriver.lastFrameIndex)
+            if (historyChanged || ProfilerDriver.enabled
+                || analysis?.First != ProfilerDriver.firstFrameIndex
+                || analysis?.Last != ProfilerDriver.lastFrameIndex)
             {
                 historyChanged = false;
                 analysis = ProfilerDriver.enabled ? null : new CaptureAnalysis();

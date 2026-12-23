@@ -63,7 +63,7 @@ namespace Conduit
                 selectedIdentity = ResolveReferencedIdentity(reference);
             }
             if (!IsThreadSelector(thread))
-                throw new ArgumentException($"Invalid thread '{thread}'. Use main, render, all_workers, or worker<N>.");
+                throw new ArgumentException($"Invalid thread '{thread}'. Use {ThreadSelectors}.");
 
             var samples = new Dictionary<SamplePath, RangeSample>();
             var byName = selector.Length > 0 && !selectedIdentity.HasValue && selector.IndexOf('/') < 0;

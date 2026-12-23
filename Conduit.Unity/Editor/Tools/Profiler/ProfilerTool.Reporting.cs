@@ -2,13 +2,46 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEditor.Profiling;
+using UnityEditorInternal;
 
 namespace Conduit
 {
     static partial class ProfilerTool
     {
+        static void AppendOtherThreads(StringBuilder builder, int frame)
+        {
+            const int maxListedPerName = 4;
+            var threads = new Dictionary<string, List<int>>();
+            for (var index = 0; ; index++)
+            {
+                using var raw = ProfilerDriver.GetRawFrameDataView(frame, index);
+                if (!raw.valid)
+                    break;
+
+                // a thread that did nothing still carries its root sample.
+                if (raw.sampleCount <= 1 || ProfilerThreadLabels.ClassifyThread(raw.threadName, raw.threadGroupName) != null)
+                    continue;
+
+                if (!threads.TryGetValue(raw.threadName, out var indices))
+                    threads.Add(raw.threadName, indices = new());
+                indices.Add(index);
+            }
+
+            if (threads.Count == 0)
+                return;
+
+            builder.Append("Other active threads in the last frame: ");
+            builder.AppendJoin("; ", threads.Select(static thread =>
+            {
+                var hidden = thread.Value.Count - maxListedPerName;
+                return $"t{string.Join(", t", thread.Value.Take(maxListedPerName))}{(hidden > 0 ? $" and {hidden} more" : "")} {thread.Key}";
+            }));
+            builder.AppendLine();
+        }
+
         static double ReadColumn(HierarchyFrameDataView hierarchy, int itemId, int column)
             => hierarchy.GetItemColumnDataAsDouble(itemId, column);
 

@@ -90,6 +90,19 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void ProfilerFrameRange_ReportsAvailableFramesWhenNothingMatches()
+    {
+        foreach (var range in new[] { "999999", "20..30", "^50..^40" })
+            Assert.That(
+                () => ProfilerTool.ResolveFrameRangeForTest(8, range, out _),
+                Throws.InvalidOperationException.With.Message.Contains("0..7").And.Message.Contains("^8..^1")
+            );
+
+        Assert.That(ProfilerTool.ResolveFrameRangeForTest(8, "^120..^1", out _), Has.Count.EqualTo(8));
+        Assert.That(ProfilerTool.ResolveFrameRangeForTest(8, "^1", out _), Is.EqualTo(new[] { 1007 }));
+    }
+
+    [Test]
     public void ProfilerFrameRange_RejectsMalformedEndpoints()
     {
         Assert.Throws<InvalidOperationException>(() =>
@@ -354,7 +367,7 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public async Task ProfilerAnalysis_ReferencesOpenRecordedCallsAndRejectReloadedCaptures()
+    public async Task ProfilerAnalysis_ReferencesOpenRecordedCallsUntilTheirFramesAreReplaced()
     {
         var markerName = $"Conduit.ProfilerTest.{Guid.NewGuid():N}";
         var marker = new Unity.Profiling.ProfilerMarker(markerName);
@@ -406,13 +419,15 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(saved.outcome, Is.EqualTo(ToolOutcome.Success), saved.diagnostic);
             var loaded = await ProfilerTool.RecordAsync(new[] { "action=load", $"file_name={path}" });
             Assert.That(loaded.outcome, Is.EqualTo(ToolOutcome.Success), loaded.diagnostic);
-            Assert.That(ProfilerTool.Browse(new[] { $"root={row}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
-            Assert.That(ProfilerTool.Browse(new[] { $"root={invocations[0]}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
-            var reloaded = Reference(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}" })), 'h');
-            Assert.That(Browse(reloaded), Does.Contain(markerName));
+            Assert.That(Browse(row), Is.EqualTo(selected));
+            Assert.That(Browse(invocations[0]), Does.Contain(markerName));
             UnityEditorInternal.ProfilerDriver.ClearAllFrames();
-            Assert.That(ProfilerTool.Browse(new[] { $"root={reloaded}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
+            Assert.That(ProfilerTool.Browse(new[] { $"root={row}" }).outcome, Is.Not.EqualTo(ToolOutcome.Success));
             Assert.That(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}" })), Does.Not.Contain(markerName));
+
+            var replaced = await ProfilerTool.RecordAsync(new[] { "action=capture", "target=edit_mode", "frames=5", "delay_seconds=0" });
+            Assert.That(replaced.outcome, Is.EqualTo(ToolOutcome.Success), replaced.diagnostic ?? replaced.exception?.message);
+            Assert.That(ProfilerTool.Browse(new[] { $"root={row}" }).return_value, Does.Contain("Stale"));
         }
         finally
         {
@@ -438,7 +453,10 @@ public sealed partial class ConduitMcpToolsTests
         static string Browse(string reference, string sort = "total_ms")
         {
             // the reference must preserve its original target even when explicit selectors are invalid.
-            var result = ProfilerTool.Browse(new[] { $"root={reference}", "frame=invalid", "thread=invalid", $"sort={sort}" });
+            var result = ProfilerTool.Browse(new[]
+            {
+                $"root={reference}", "frame=invalid", "thread=invalid", $"sort={sort}", "only_non_trivial=false",
+            });
             return RequireText(result);
         }
 
