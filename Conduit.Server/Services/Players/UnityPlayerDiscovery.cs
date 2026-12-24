@@ -149,9 +149,9 @@ public sealed class UnityPlayerDiscovery
         out DateTimeOffset lastSeen)
     {
         lastSeen = default;
+        var path = Path.Combine(endpointDirectory, "endpoint.json");
         try
         {
-            var path = Path.Combine(endpointDirectory, "endpoint.json");
             var file = new FileInfo(path);
             var length = file.Length;
             var creationTimeUtc = file.CreationTimeUtc;
@@ -187,7 +187,12 @@ public sealed class UnityPlayerDiscovery
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            return null;
+            // under Wine, the file is missing for a moment whenever the player renews its lease.
+            if (!descriptorCache.TryGetValue(path, out var lastRead))
+                return null;
+
+            lastSeen = lastRead.LastSeenUtc;
+            return lastRead.Descriptor;
         }
     }
 

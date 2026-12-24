@@ -137,6 +137,29 @@ public sealed class PlayerBridgeDiscoveryTests
     }
 
     [Test]
+    public async Task DiscoveryFindsAPlayerWhileItsDescriptorIsReplaced()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var clock = new FakeTimeProvider(new(2026, 7, 31, 10, 0, 0, TimeSpan.Zero));
+            WriteEndpoint(root, "player", Endpoint(101, "player", clock.GetUtcNow()));
+            var discovery = new UnityPlayerDiscovery(clock, () => [root]);
+            await Assert.That(discovery.Discover()).HasSingleItem();
+
+            File.Delete(Path.Combine(root, "endpoints", "player", "endpoint.json"));
+            await Assert.That(discovery.Discover()).HasSingleItem();
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await Assert.That(discovery.Discover()).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task ResolutionRetriesATransientlyMissingEndpoint()
     {
         var now = new DateTimeOffset(2026, 7, 31, 10, 0, 0, TimeSpan.Zero);
