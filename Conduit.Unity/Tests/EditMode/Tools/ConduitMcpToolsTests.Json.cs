@@ -727,7 +727,7 @@ public sealed partial class ConduitMcpToolsTests
             Assert.DoesNotThrow(() => BridgeExceptionFormatter.ToInfo(exception));
             var info = BridgeExceptionFormatter.ToInfo(exception);
             Assert.That(info.type, Is.EqualTo("FormatException"));
-            Assert.That(info.message, Does.Contain("Input string"));
+            Assert.That(info.message, Is.EqualTo(exception.Message));
         }
     }
 

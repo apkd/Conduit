@@ -70,7 +70,7 @@ namespace Conduit
                 Order = order++,
                 Count = 1,
                 Message = Clip(message, MaxMessageLength),
-                Stack = severity > 0 ? Clip(stackTrace, MaxStackLength) : string.Empty,
+                Stack = severity > 0 ? ClipStack(stackTrace) : string.Empty,
             };
         }
 
@@ -134,6 +134,14 @@ namespace Conduit
 
         static string Clip(string value, int limit)
             => value.Length <= limit ? value : value.Substring(0, limit - (char.IsHighSurrogate(value[limit - 2]) ? 2 : 1)) + "…";
+
+        // only whole frames, because the location cannot be removed from a frame that ends in the middle of its path.
+        static string ClipStack(string stack)
+            => stack.Length <= MaxStackLength
+                ? stack
+                : stack.LastIndexOf('\n', MaxStackLength) is >= 0 and var end
+                    ? stack.Substring(0, end)
+                    : Clip(stack, MaxStackLength);
 
         static void AppendSingleLine(StringBuilder builder, string value)
         {

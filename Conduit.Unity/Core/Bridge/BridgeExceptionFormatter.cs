@@ -17,14 +17,19 @@ namespace Conduit
         const int MinCollapsedRepeats = 4;
         const int LeadingFrameLimit = 40;
         const int TrailingFrameLimit = 10;
-        // exceptions end frames with "[0x00012] in File.cs:12", while Unity's log callback writes "(at File.cs:12)".
+        // Mono's exceptions end frames with "[0x00012] in File.cs:12", while Unity's log callback writes "(at File.cs:12)".
         // code without a source file has "[0x00012] in <hash>:0" or "<0x4032c240 + 0x00004> in <hash>:0".
+        // CoreCLR writes " in File.cs:line 12" in both places.
         static readonly Regex stackTraceFilePattern = new(
-            @"\s*(?:(?:\[0x[0-9a-fA-F]+\]|<0x[0-9a-fA-F]+ \+ 0x[0-9a-fA-F]+>)\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
+            @"\s*(?:(?:\[0x[0-9a-fA-F]+\]|<0x[0-9a-fA-F]+ \+ 0x[0-9a-fA-F]+>|(?<=\)))\s+in\s+(?<file>.+?)(?::line\s+|:)(?<line>\d+)|\(at\s+(?<file>.+):(?<line>\d+)\))\s*$",
             RegexOptions.Compiled
         );
         static readonly Regex runtimeLocationPattern = new(@"\s*\(<[^>]+>:\d+\)\s*$", RegexOptions.Compiled);
-        static readonly Regex stateMachineFramePattern = new(@"^(?<type>.+)/<(?<method>.+)>d(?:__\d+)?:MoveNext$", RegexOptions.Compiled);
+        // "Type/<Method>d__1:MoveNext" in Mono and "Namespace.<Method>d__1.MoveNext" in CoreCLR, whose logs leave out the outer type.
+        static readonly Regex stateMachineFramePattern = new(
+            @"^(?:(?<type>.+)[/+.])?<(?<method>.+)>d(?:__\d+)?(?<separator>[:.])MoveNext$",
+            RegexOptions.Compiled
+        );
         static readonly Regex localFunctionNamePattern = new(@"^<(?<outer>[^>]+)>g__(?<local>[^|]+)\|[\d_]+$", RegexOptions.Compiled);
 
         internal static BridgeExceptionInfo ToInfo(Exception exception)
@@ -72,36 +77,45 @@ namespace Conduit
             {
                 using var reader = new StringReader(stackTrace);
                 var frames = new List<string>();
-                string? pendingSourceWrapper = null;
+                StackFrame? stateMachine = null;
                 bool reachedSnippet = false;
                 while (reader.ReadLine() is { } line)
                 {
                     var trimmed = line.Trim();
-                    if (keepSnippetLocations && trimmed.Contains("ConduitGenerated.ExecuteCode.", StringComparison.Ordinal))
+                    var location = stackTraceFilePattern.Match(trimmed);
+                    var path = location.Groups["file"].Value.Replace('\\', '/');
+                    var member = location.Success
+                        ? trimmed.Substring(0, location.Index).TrimEnd()
+                        : runtimeLocationPattern.Replace(trimmed, string.Empty).TrimEnd();
+                    if (keepSnippetLocations && member.Contains("ConduitGenerated.ExecuteCode.", StringComparison.Ordinal))
                     {
                         reachedSnippet = true;
-                        var location = stackTraceFilePattern.Match(trimmed);
                         if (location.Success && location.Groups["line"].Value != "0")
-                            frames.Add($"at {Path.GetFileName(location.Groups["file"].Value.Replace('\\', '/'))}:{location.Groups["line"].Value}");
+                            frames.Add($"at {Path.GetFileName(path)}:{location.Groups["line"].Value}");
                         continue;
                     }
-                    if (trimmed.Length == 0
-                        || reachedSnippet && (trimmed.Contains("System.Reflection.RuntimeMethodInfo.", StringComparison.Ordinal)
-                            || trimmed.Contains("System.Reflection.MethodBase.Invoke", StringComparison.Ordinal))
-                        || IsInternalStackTraceFrame(trimmed)
-                        || IsAsyncMethodBuilderFrame(trimmed))
+                    if (member.Length == 0
+                        || reachedSnippet && IsReflectionFrame(member)
+                        || IsInternalStackTraceFrame(member)
+                        || IsAsyncMethodBuilderFrame(member))
                         continue;
 
-                    var frame = SimplifyStackTraceLine(trimmed);
-                    if (pendingSourceWrapper is { } sourceWrapper)
+                    var frame = StackFrame.Parse(RemoveMethodParameters(member));
+                    // engine frames point at Unity's build machine, where nobody can open the file.
+                    if (location.Success && !path.StartsWith("<", StringComparison.Ordinal) && !path.Contains("/build/output/unity/", StringComparison.Ordinal))
+                        frame.Location = $" ({Path.GetFileName(path)}:{location.Groups["line"].Value})";
+
+                    if (stateMachine is { } running && frame.Starts(running))
                     {
-                        pendingSourceWrapper = null;
-                        if (!frame.IsStateMachine && frame.Identity == sourceWrapper)
-                            continue;
+                        // the state machine knows the line, but the method that started it has the full name.
+                        frame.Location = running.Location;
+                        frames[frames.Count - 1] = frame.ToString();
+                        stateMachine = null;
+                        continue;
                     }
 
-                    frames.Add(frame.Text);
-                    pendingSourceWrapper = frame.IsStateMachine ? frame.Identity : null;
+                    frames.Add(frame.ToString());
+                    stateMachine = frame.IsStateMachine ? frame : null;
                 }
 
                 return frames.Count == 0 ? null : string.Join("\n", ShortenFrames(frames));
@@ -183,60 +197,84 @@ namespace Conduit
             => line.Contains("Conduit.", StringComparison.Ordinal)
                || line.Contains("ConduitGenerated.", StringComparison.Ordinal);
 
+        static bool IsReflectionFrame(string line)
+            => line.Contains("System.Reflection.RuntimeMethodInfo.", StringComparison.Ordinal)
+               || line.Contains("System.Reflection.MethodBase.Invoke", StringComparison.Ordinal)
+               || line.Contains("System.Reflection.MethodBaseInvoker.", StringComparison.Ordinal)
+               || line.Contains("System.RuntimeMethodHandle.InvokeMethod", StringComparison.Ordinal)
+               || line.Contains("InvokeStub_", StringComparison.Ordinal);
+
         static bool IsAsyncMethodBuilderFrame(string line)
         {
             var frame = line.StartsWith("at ", StringComparison.Ordinal) ? line.Substring(3) : line;
             return frame.StartsWith("System.Runtime.CompilerServices.AsyncVoidMethodBuilder", StringComparison.Ordinal)
+                   || frame.StartsWith("System.Runtime.CompilerServices.AsyncMethodBuilderCore", StringComparison.Ordinal)
                    || frame.StartsWith("System.Runtime.CompilerServices.AsyncTaskMethodBuilder", StringComparison.Ordinal)
                    || frame.StartsWith("System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder", StringComparison.Ordinal);
         }
 
         static bool IsCommonLogTailFrame(string frame)
-            => frame is "System.Reflection.MethodBase:Invoke"
-                or "UnityEngine.UnitySynchronizationContext:ExecuteTasks"
-                or "NUnit.Framework.Internal.MethodWrapper:Invoke"
-                or "NUnit.Framework.Internal.Commands.TestMethodCommand:RunNonAsyncTestMethod"
-                or "NUnit.Framework.Internal.Commands.TestMethodCommand:RunTestMethod"
-                or "NUnit.Framework.Internal.Commands.TestMethodCommand:Execute"
-                or "UnityEditor.EditorApplication:Internal_CallUpdateFunctions"
+        {
+            // Mono's logs write "Type:Method", CoreCLR's write "Type.Method".
+            frame = frame.Replace(':', '.');
+            return frame is "System.Reflection.MethodBase.Invoke"
+                or "System.Reflection.RuntimeMethodInfo.Invoke"
+                or "UnityEngine.UnitySynchronizationContext.ExecuteTasks"
+                or "NUnit.Framework.Internal.MethodWrapper.Invoke"
+                or "NUnit.Framework.Internal.Commands.TestMethodCommand.RunNonAsyncTestMethod"
+                or "NUnit.Framework.Internal.Commands.TestMethodCommand.RunTestMethod"
+                or "NUnit.Framework.Internal.Commands.TestMethodCommand.Execute"
+                or "UnityEditor.EditorApplication.Internal_CallUpdateFunctions"
                 || frame.StartsWith("UnityEditor.TestTools.TestRunner.TestRun.", StringComparison.Ordinal)
                 || frame.StartsWith("System.Runtime.CompilerServices.AsyncTaskMethodBuilder", StringComparison.Ordinal)
-                && frame.EndsWith(":SetResult", StringComparison.Ordinal)
+                && frame.EndsWith(".SetResult", StringComparison.Ordinal)
                 || frame.StartsWith("System.Threading.Tasks.TaskCompletionSource", StringComparison.Ordinal)
-                && frame.EndsWith(":TrySetResult", StringComparison.Ordinal)
+                && frame.EndsWith(".TrySetResult", StringComparison.Ordinal)
                 || frame.StartsWith(
-                    "UnityEditor.Scripting.ScriptCompilation.EditorCompilationInterface:IsCompiling",
+                    "UnityEditor.Scripting.ScriptCompilation.EditorCompilationInterface.IsCompiling",
                     StringComparison.Ordinal
                 );
-
-        static (string Text, string Identity, bool IsStateMachine) SimplifyStackTraceLine(string line)
-        {
-            var match = stackTraceFilePattern.Match(line);
-            var frame = match.Success
-                ? line.Substring(0, match.Index).TrimEnd()
-                : runtimeLocationPattern.Replace(line, string.Empty).TrimEnd();
-            var simplified = SimplifyGeneratedMethodFrame(RemoveMethodParameters(frame));
-            var path = match.Groups["file"].Value;
-            // engine frames point at Unity's build machine, where nobody can open the file.
-            if (!match.Success || path.StartsWith("<", StringComparison.Ordinal) || path.Contains("/build/output/unity/", StringComparison.Ordinal))
-                return (simplified.Text, simplified.Text, simplified.IsStateMachine);
-
-            var fileName = Path.GetFileName(path.Replace('/', Path.DirectorySeparatorChar));
-            return ($"{simplified.Text} ({fileName}:{match.Groups["line"].Value})", simplified.Text, simplified.IsStateMachine);
         }
 
-        static (string Text, bool IsStateMachine) SimplifyGeneratedMethodFrame(string frame)
+        struct StackFrame
         {
-            var stateMachineMatch = stateMachineFramePattern.Match(frame);
-            if (stateMachineMatch.Success
-                && SimplifyStateMachineMethodName(stateMachineMatch.Groups["method"].Value) is { } methodName)
-                return (stateMachineMatch.Groups["type"].Value + ':' + methodName, true);
+            string type;
+            string separator;
+            string method;
+            internal string? Location;
+            internal bool IsStateMachine;
 
-            var separator = frame.LastIndexOf(':');
-            return separator >= 0
-                   && SimplifyLocalFunctionName(frame.Substring(separator + 1)) is { } localFunctionName
-                ? (frame.Substring(0, separator + 1) + localFunctionName, false)
-                : (frame, false);
+            internal static StackFrame Parse(string frame)
+            {
+                var match = stateMachineFramePattern.Match(frame);
+                if (match.Success && SimplifyStateMachineMethodName(match.Groups["method"].Value) is { } startMethod)
+                    return new()
+                    {
+                        type = match.Groups["type"].Value,
+                        separator = match.Groups["type"].Success ? match.Groups["separator"].Value : string.Empty,
+                        method = startMethod,
+                        IsStateMachine = true,
+                    };
+
+                var separator = frame.LastIndexOfAny(new[] { ':', '.' });
+                var name = frame.Substring(separator + 1);
+                return new()
+                {
+                    type = frame.Substring(0, Math.Max(separator, 0)),
+                    separator = separator < 0 ? string.Empty : frame.Substring(separator, 1),
+                    method = SimplifyLocalFunctionName(name) ?? name,
+                };
+            }
+
+            /// <summary>Whether this is the method that started a state machine. CoreCLR's logs only have the namespace of the latter, if any.</summary>
+            internal readonly bool Starts(in StackFrame stateMachine)
+                => !IsStateMachine
+                   && method == stateMachine.method
+                   && (type == stateMachine.type
+                       || stateMachine.type.Length == 0
+                       || stateMachine.separator == "." && type.StartsWith(stateMachine.type + '.', StringComparison.Ordinal));
+
+            public readonly override string ToString() => type + separator + method + Location;
         }
 
         static string? SimplifyStateMachineMethodName(string generatedName)

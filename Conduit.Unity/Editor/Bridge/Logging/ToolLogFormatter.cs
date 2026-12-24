@@ -23,7 +23,9 @@ namespace Conduit
 
             return logType == LogType.Log
                    && !isTestCommand
-                   && FirstFrameEquals(cleanedStackTrace, "UnityEngine.Debug:Log")
+                   && (FirstFrameEquals(cleanedStackTrace, "UnityEngine.Debug:Log")
+                       || FirstFrameEquals(cleanedStackTrace, "UnityEngine.Debug.Log")
+                       || FirstFrameEquals(cleanedStackTrace, "UnityEngine.Logger.Log")) // CoreCLR inlines Debug.Log
                 ? null
                 : cleanedStackTrace;
         }
@@ -194,7 +196,8 @@ namespace Conduit
 
         static bool IsMethodBaseInvokeFrame(string frame)
             => FrameNameEquals(frame, "System.Reflection.MethodBase:Invoke")
-               || FrameNameEquals(frame, "System.Reflection.MethodBase.Invoke");
+               || FrameNameEquals(frame, "System.Reflection.MethodBase.Invoke")
+               || FrameNameEquals(frame, "System.Reflection.RuntimeMethodInfo.Invoke");
 
         static bool IsCompilerMessageCompletionFrame(string frame)
             => frame.Contains("UnityEditor.Compilation.CompilerMessage[]", StringComparison.Ordinal)
