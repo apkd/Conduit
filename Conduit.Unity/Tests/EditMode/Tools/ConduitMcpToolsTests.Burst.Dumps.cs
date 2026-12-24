@@ -106,6 +106,33 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(stats.RemarksError, Does.Contain("Analysis unavailable"));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void BurstDump_AsksForOneResultAtATimeWhenUnityRequiresIt(bool canCompile)
+    {
+        const string failure = "Unable to compile method in BurstCompilerService::CompileAsync\n";
+        const string listing = "\n\t.text\n\tret";
+        const string remarks = "Remark Type: Analysis\nMessage: Inlined\n";
+        var result = ViewBurstAsmTool.RequestDump("", DumpTarget("x86"), options =>
+        {
+            Assert.That(options, Does.Not.Match(@"--dump=\w+,"));
+            return !canCompile ? failure : options.EndsWith("--dump=IRPassAnalysis", StringComparison.Ordinal) ? remarks : listing;
+        }, canCombineDumps: false);
+
+        Assert.That(result.RawListing, Is.EqualTo(canCompile ? listing : failure));
+        Assert.That(BurstOutputFormatter.IsBurstError(result.RawListing), Is.EqualTo(!canCompile));
+        Assert.That(result.RawRemarks, Is.EqualTo(canCompile ? remarks : ""));
+    }
+
+    [TestCase(
+        "Game.Tools+Math, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Square(System.Single, mscorlib, Version=4.0.0.0)",
+        "Square", "Game.Tools+Math", "Assembly-CSharp")]
+    [TestCase(
+        "Unity.Jobs.Wrapper`1[[Game.Move`1[[System.Int32, mscorlib, Version=4.0.0.0]], Game, Version=0.0.0.0]], Unity.Jobs, Version=1.0.0.0::Execute(Game.Move`1[[System.Int32, mscorlib, Version=4.0.0.0]]&, Game, Version=0.0.0.0)",
+        "Execute", "Unity.Jobs.Wrapper`1[[Game.Move`1[[System.Int32, mscorlib, Version=4.0.0.0]], Game, Version=0.0.0.0]]", "Unity.Jobs")]
+    public void BurstTarget_NamesAreReadFromTheMethodText(string text, string method, string declaringType, string assembly)
+        => Assert.That(ViewBurstAsmTool.ParseEntryPointMethod(text), Is.EqualTo((method, declaringType, assembly)));
+
     static BurstOutputTarget DumpTarget(string cpu)
     {
         Assert.That(ViewBurstAsmTool.TryParseOutputTarget(cpu, out var target), Is.True);

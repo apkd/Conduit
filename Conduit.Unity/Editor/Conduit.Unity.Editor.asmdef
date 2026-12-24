@@ -45,11 +45,6 @@
       "name": "com.unity.modules.screencapture",
       "expression": "",
       "define": "MODULE_SCREENCAPTURE"
-    },
-    {
-      "name": "com.unity.burst",
-      "expression": "",
-      "define": "MODULE_BURST"
     }
   ],
   "noEngineReferences": false

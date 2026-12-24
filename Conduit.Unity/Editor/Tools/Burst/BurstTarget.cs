@@ -1,7 +1,6 @@
 #nullable enable
 
 using System;
-using System.Reflection;
 
 namespace Conduit
 {
@@ -11,30 +10,30 @@ namespace Conduit
         internal readonly string MethodName;
         internal readonly string DeclaringTypeName;
         internal readonly string JobTypeName;
-        internal readonly MethodInfo? Method;
-        internal readonly Type? JobType;
-        internal readonly object? Options;
-        internal readonly bool IsStaticMethod;
+        internal readonly string AssemblyName;
+        internal readonly Func<string>? GetOptions;
+        internal readonly Func<string, string>? GetDisassembly;
+        internal readonly bool CanCombineDumps;
 
         internal BurstTarget(
             string displayName,
             string methodName,
             string declaringTypeName,
             string jobTypeName,
-            MethodInfo? method = null,
-            Type? jobType = null,
-            object? options = null,
-            bool isStaticMethod = false
+            string? assemblyName = null,
+            Func<string>? getOptions = null,
+            Func<string, string>? getDisassembly = null,
+            bool canCombineDumps = false
         )
         {
             DisplayName = displayName ?? string.Empty;
             MethodName = methodName ?? string.Empty;
             DeclaringTypeName = declaringTypeName ?? string.Empty;
             JobTypeName = jobTypeName ?? string.Empty;
-            Method = method;
-            JobType = jobType;
-            Options = options;
-            IsStaticMethod = isStaticMethod;
+            AssemblyName = assemblyName ?? string.Empty;
+            GetOptions = getOptions;
+            GetDisassembly = getDisassembly;
+            CanCombineDumps = canCombineDumps;
         }
     }
 }

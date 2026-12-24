@@ -11,10 +11,13 @@ namespace Conduit
     static class ViewBurstAsmTool
     {
         static readonly Regex splitSourceFileDirective = new(@"^(?<prefix>\s*\.file\s+\d+\s+)""(?<directory>[^""]*)""\s+""(?<file>[^""]+)""(?<rest>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+        static readonly Regex entryPointMethod = new(@"^(?<type>.+), (?<assembly>[^,\]]+), Version=[^\]]*?::(?<method>[^(]+)\(", RegexOptions.CultureInvariant);
 
         internal static BridgeCommandResult ViewBurstAsm(string targetName, string[]? args = null)
         {
-#if MODULE_BURST
+            if (FindBurstType("Unity.Burst.BurstCompiler") == null)
+                return BridgeCommandResult.Error("Burst is not available in this project. Install `com.unity.burst` to use `view_burst_asm`.");
+
             try
             {
                 var query = new BurstQuery(args);
@@ -52,14 +55,8 @@ namespace Conduit
                     $"Could not inspect Burst output: {BridgeExceptionFormatter.UnwrapTargetInvocationException(exception).Message}"
                 );
             }
-#else
-            _ = targetName;
-            _ = args;
-            return BridgeCommandResult.Error("Burst is not available in this project. Install `com.unity.burst` to use `view_burst_asm`.");
-#endif
         }
 
-#if MODULE_BURST
         // discovery scans every candidate assembly; a domain reload invalidates this assembly-bound target set.
         static BurstTarget[]? cachedTargets;
 
@@ -76,15 +73,66 @@ namespace Conduit
             return null;
         }
 
+        // Unity 6000.7 moved Burst from its package into the Editor.
+        static Type? FindBurstType(string name)
+            => Type.GetType($"{name}, UnityEngine.BurstModule")
+               ?? Type.GetType($"{name}, UnityEditor.BurstModule")
+               ?? Type.GetType($"{name}, Unity.Burst")
+               ?? Type.GetType($"{name}, Unity.Burst.Editor");
+
         static BurstTarget[] DiscoverTargets()
         {
-            var reflectionType = Type.GetType("Unity.Burst.Editor.BurstReflection, Unity.Burst", true)!;
+            var compiler = FindBurstType("Unity.Burst.BurstCompiler")!;
+            var targets = compiler.GetMethod("GetInspectorEntryPoints", BindingFlags.NonPublic | BindingFlags.Static) is { } getEntryPoints
+                ? ReadEntryPoints(getEntryPoints, compiler.GetMethod("GetInspectorDisassembly", BindingFlags.NonPublic | BindingFlags.Static)!)
+                : FindExecuteMethods();
+            targets.Sort((left, right) => string.Compare(left.DisplayName, right.DisplayName, StringComparison.Ordinal));
+            return targets.ToArray();
+        }
+
+        static List<BurstTarget> ReadEntryPoints(MethodInfo getEntryPoints, MethodInfo getDisassembly)
+        {
+            var targets = new List<BurstTarget>();
+            foreach (var entryPoint in (IEnumerable)getEntryPoints.Invoke(null, null)!)
+            {
+                var type = entryPoint.GetType();
+                var method = Read("MethodName");
+                var options = Read("DefaultOptions");
+                var (methodName, declaringTypeName, assemblyName) = ParseEntryPointMethod(method);
+                targets.Add(new(
+                    displayName: Read("FullName"),
+                    methodName: methodName,
+                    declaringTypeName: declaringTypeName,
+                    jobTypeName: type.GetField("IsStaticMethod")!.GetValue(entryPoint) is true
+                        ? declaringTypeName
+                        : (string)type.GetProperty("SearchText")!.GetValue(entryPoint)!,
+                    assemblyName: assemblyName,
+                    getOptions: () => options.Trim() + "\n--disable-safety-checks",
+                    getDisassembly: request => (string?)getDisassembly.Invoke(null, new object[] { method, request }) ?? string.Empty
+                ));
+
+                string Read(string field) => (string)type.GetField(field)!.GetValue(entryPoint)!;
+            }
+
+            return targets;
+        }
+
+        /// <summary>Reads text such as "Game.Tools, Assembly-CSharp, Version=0.0.0.0::Square(...)".</summary>
+        internal static (string Method, string DeclaringType, string Assembly) ParseEntryPointMethod(string method)
+        {
+            var match = entryPointMethod.Match(method);
+            return (match.Groups["method"].Value, match.Groups["type"].Value, match.Groups["assembly"].Value);
+        }
+
+        static List<BurstTarget> FindExecuteMethods()
+        {
+            var reflectionType = FindBurstType("Unity.Burst.Editor.BurstReflection")!;
             reflectionType.GetMethod("EnsureInitialized", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null);
 
             var assemblies = reflectionType
                 .GetField("EditorAssembliesThatCanPossiblyContainJobs", BindingFlags.Public | BindingFlags.Static)!
                 .GetValue(null);
-            var optionsType = Type.GetType("Unity.Burst.Editor.BurstReflectionAssemblyOptions, Unity.Burst", true)!;
+            var optionsType = FindBurstType("Unity.Burst.Editor.BurstReflectionAssemblyOptions")!;
             var result = reflectionType
                 .GetMethod("FindExecuteMethods", BindingFlags.Public | BindingFlags.Static)!
                 .Invoke(null, new[] { assemblies, Enum.ToObject(optionsType, 0) });
@@ -98,8 +146,7 @@ namespace Conduit
                 if (target.GetType().GetProperty("HasRequiredBurstCompileAttributes")?.GetValue(target) is true)
                     targets.Add(ReadTarget(target));
 
-            targets.Sort((left, right) => string.Compare(left.DisplayName, right.DisplayName, StringComparison.Ordinal));
-            return targets.ToArray();
+            return targets;
         }
 
         static BurstTarget ReadTarget(object target)
@@ -107,15 +154,18 @@ namespace Conduit
             var type = target.GetType();
             var method = (MethodInfo)type.GetField("Method")!.GetValue(target)!;
             var jobType = (Type)type.GetField("JobType")!.GetValue(target)!;
+            var options = type.GetField("Options")!.GetValue(target)!;
+            var isStaticMethod = type.GetField("IsStaticMethod")!.GetValue(target) is true;
+            var displayName = (string)type.GetMethod("GetDisplayName")!.Invoke(target, null)!;
             return new(
-                displayName: (string)type.GetMethod("GetDisplayName")!.Invoke(target, null)!,
+                displayName: displayName,
                 methodName: method.Name,
                 declaringTypeName: method.DeclaringType?.FullName ?? string.Empty,
                 jobTypeName: jobType.FullName ?? jobType.Name,
-                method: method,
-                jobType: jobType,
-                options: type.GetField("Options")!.GetValue(target)!,
-                isStaticMethod: type.GetField("IsStaticMethod")!.GetValue(target) is true
+                assemblyName: method.DeclaringType?.Assembly.GetName().Name,
+                getOptions: () => GetDefaultOptions(options, isStaticMethod ? method : jobType, displayName),
+                getDisassembly: request => GetInspectorDisassembly(method, request),
+                canCombineDumps: true
             );
         }
 
@@ -123,10 +173,7 @@ namespace Conduit
         {
             DirtyBurstAssemblyCache();
             var (rawDump, rawListing, rawRemarks, context) = RequestDump(
-                GetDefaultOptions(target),
-                outputTarget,
-                options => GetInspectorDisassembly(target.Method!, options)
-            );
+                target.GetOptions!(), outputTarget, target.GetDisassembly!, target.CanCombineDumps);
             var listing = NormalizeInspectorOutput(rawListing);
             if (BurstOutputFormatter.IsBurstError(listing))
                 return BridgeCommandResult.Error(listing.Trim());
@@ -146,12 +193,9 @@ namespace Conduit
             return BridgeCommandResult.Success(result.Publish(query));
         }
 
-        static string GetDefaultOptions(BurstTarget target)
+        static string GetDefaultOptions(object options, MemberInfo member, string displayName)
         {
-            var options = target.Options!;
             ApplyInspectorOptionOverrides(options);
-
-            var member = target.IsStaticMethod ? (MemberInfo)target.Method! : target.JobType!;
             var args = new object?[] { member, null, false, true, false };
             var tryGetOptions = options
                 .GetType()
@@ -164,7 +208,7 @@ namespace Conduit
                 )!;
 
             if (tryGetOptions.Invoke(options, args) is not true)
-                throw new InvalidOperationException($"Burst compiler options were not available for '{target.DisplayName}'.");
+                throw new InvalidOperationException($"Burst compiler options were not available for '{displayName}'.");
 
             return (string?)args[1] ?? string.Empty;
         }
@@ -179,14 +223,13 @@ namespace Conduit
         {
             try
             {
-                var optionsType = Type.GetType("Unity.Burst.BurstCompilerOptions, Unity.Burst", false);
-                var command = (string?)optionsType
+                var command = (string?)FindBurstType("Unity.Burst.BurstCompilerOptions")
                     ?.GetField("CompilerCommandDirtyAllAssemblies", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
                     ?.GetValue(null);
                 if (string.IsNullOrWhiteSpace(command))
                     return;
 
-                Type.GetType("Unity.Burst.BurstCompiler, Unity.Burst", false)
+                FindBurstType("Unity.Burst.BurstCompiler")
                     ?.GetMethod("SendCommandToCompiler", BindingFlags.Static | BindingFlags.NonPublic)
                     ?.Invoke(null, new object?[] { command, null });
             }
@@ -199,8 +242,8 @@ namespace Conduit
         static string RenderEnhancedDisassembly(string disassembly, string asmKindName)
         {
             disassembly = NormalizeSourceFileDirectives(disassembly);
-            var disassemblerType = Type.GetType("Unity.Burst.Editor.BurstDisassembler, Unity.Burst.Editor", true)!;
-            var asmKindType = Type.GetType("Unity.Burst.Editor.BurstDisassembler+AsmKind, Unity.Burst.Editor", true)!;
+            var disassemblerType = FindBurstType("Unity.Burst.Editor.BurstDisassembler")!;
+            var asmKindType = FindBurstType("Unity.Burst.Editor.BurstDisassembler+AsmKind")!;
             var asmKind = Enum.Parse(asmKindType, asmKindName);
             var disassembler = Activator.CreateInstance(disassemblerType)!;
 
@@ -211,12 +254,12 @@ namespace Conduit
             return (string?)disassemblerType.GetMethod("RenderFullText")!.Invoke(disassembler, null)
                    ?? disassembly;
         }
-#endif
 
         internal static (string RawDump, string RawListing, string RawRemarks, BurstCompilationContext Context) RequestDump(
             string defaultOptions,
             BurstOutputTarget target,
-            Func<string, string> getDisassembly)
+            Func<string, string> getDisassembly,
+            bool canCombineDumps = true)
         {
             var output = BuildInspectorOptions(defaultOptions, target.CompilerTarget, target.DebugLevel, target.Dump);
             var context = BurstCompilationParser.ParseCompilationContext(output, target.Name);
@@ -226,9 +269,14 @@ namespace Conduit
                 return (cil, cil, string.Empty, context);
             }
 
-            var dump = Read(output + ",IRPassAnalysis");
-            if (TrySplitDump(dump, target, out var listing, out var remarks))
-                return (dump, listing, remarks, context);
+            string listing, remarks;
+            // Unity 6000.7 throws when a request has two results, and has crashed while it logged that exception.
+            if (canCombineDumps)
+            {
+                var dump = Read(output + ",IRPassAnalysis");
+                if (TrySplitDump(dump, target, out listing, out remarks))
+                    return (dump, listing, remarks, context);
+            }
 
             // Older Burst versions may reject combined flags or omit the requested listing.
             listing = Read(output);

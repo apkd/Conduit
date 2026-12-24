@@ -90,6 +90,7 @@ namespace Conduit
 
         internal static bool IsBurstError(string disassembly) =>
             disassembly.StartsWith("Failed to compile:", StringComparison.Ordinal)
+            || disassembly.StartsWith("Unable to compile method", StringComparison.Ordinal)
             || burstError.IsMatch(disassembly);
 
         internal static string BuildEmptyDisassemblyDiagnostic(BurstTarget target)

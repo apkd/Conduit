@@ -112,7 +112,7 @@ namespace Conduit
         bool IsAssembly => output.OutputKind == BurstOutputKind.Assembly;
 
         static string GetIdentity(BurstTarget target, BurstOutputTarget output)
-            => $"{target.Method?.DeclaringType?.Assembly.GetName().Name}|{target.JobTypeName}|{target.DeclaringTypeName}|{target.DisplayName}|{output.Name}";
+            => $"{target.AssemblyName}|{target.JobTypeName}|{target.DeclaringTypeName}|{target.DisplayName}|{output.Name}";
 
         /// <summary>The same in every Editor domain, so a reference can outlive its listing.</summary>
         internal static string GetReference(BurstTarget target, BurstOutputTarget output)
