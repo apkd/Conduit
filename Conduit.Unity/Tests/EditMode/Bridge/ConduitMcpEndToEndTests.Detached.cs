@@ -31,6 +31,7 @@ public sealed partial class ConduitMcpEndToEndTests
 
             EditorApplication.update -= StartAfterReply;
             ConduitConnection.DisconnectClients();
+            EditorThrottle.BeforeTestRun();
 
             var testRunner = ScriptableObject.CreateInstance<TestRunnerApi>();
             testRunner.RegisterCallbacks(new DetachedRunCallbacks(testRunner, resultsPath));
