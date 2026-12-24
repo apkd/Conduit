@@ -11,13 +11,12 @@ namespace Conduit
         static readonly object resolvedTypeCacheGate = new();
         static readonly Dictionary<string, Type?> resolvedTypeCache = new(StringComparer.Ordinal);
         static ProjectSettingsTypeResolver()
-            => AppDomain.CurrentDomain.AssemblyLoad += static (_, args) =>
+            => AssemblyLoads.Subscribe(static assembly =>
             {
                 try
                 {
                     // generated snippets cannot supply Unity package settings types.
-                    if (args.LoadedAssembly.IsDynamic
-                        || string.IsNullOrWhiteSpace(args.LoadedAssembly.Location))
+                    if (assembly.IsDynamic || string.IsNullOrWhiteSpace(assembly.Location))
                         return;
                 }
                 catch (Exception) { }
@@ -31,7 +30,7 @@ namespace Conduit
                     foreach (var fullName in missing)
                         resolvedTypeCache.Remove(fullName);
                 }
-            };
+            });
         internal static Type? Resolve(string fullName)
         {
             lock (resolvedTypeCacheGate)

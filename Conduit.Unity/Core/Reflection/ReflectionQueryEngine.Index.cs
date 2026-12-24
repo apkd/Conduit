@@ -42,7 +42,7 @@ namespace Conduit
         static string cachedLoadWarning = string.Empty;
 
         static ReflectionQueryEngine()
-            => AppDomain.CurrentDomain.AssemblyLoad += static (_, args) => AddLoadedAssembly(args.LoadedAssembly);
+            => AssemblyLoads.Subscribe(AddLoadedAssembly);
 
         static void AddLoadedAssembly(Assembly assembly)
         {

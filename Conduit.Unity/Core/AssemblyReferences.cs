@@ -26,7 +26,7 @@ namespace Conduit
         static int manifestGeneration;
 
         static AssemblyReferences()
-            => AppDomain.CurrentDomain.AssemblyLoad += static (_, args) => InvalidateManifest(args.LoadedAssembly);
+            => AssemblyLoads.Subscribe(InvalidateManifest);
 
         internal static BridgeCommandResult GetManifest(bool preserveSnippets = false)
         {
