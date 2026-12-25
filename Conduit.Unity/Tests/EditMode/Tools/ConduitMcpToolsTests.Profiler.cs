@@ -380,7 +380,7 @@ public sealed partial class ConduitMcpToolsTests
             {
                 "action=capture", "target=edit_mode", "frames=5", "delay_seconds=0",
             });
-            Assert.That(capture.outcome, Is.EqualTo(ToolOutcome.Success), capture.diagnostic);
+            Assert.That(capture.outcome, Is.EqualTo(ToolOutcome.Success), capture.return_value);
         }
         finally
         {
@@ -416,9 +416,9 @@ public sealed partial class ConduitMcpToolsTests
         try
         {
             var saved = await ProfilerTool.RecordAsync(new[] { "action=save", $"file_name={path}" });
-            Assert.That(saved.outcome, Is.EqualTo(ToolOutcome.Success), saved.diagnostic);
+            Assert.That(saved.outcome, Is.EqualTo(ToolOutcome.Success), saved.return_value);
             var loaded = await ProfilerTool.RecordAsync(new[] { "action=load", $"file_name={path}" });
-            Assert.That(loaded.outcome, Is.EqualTo(ToolOutcome.Success), loaded.diagnostic);
+            Assert.That(loaded.outcome, Is.EqualTo(ToolOutcome.Success), loaded.return_value);
             Assert.That(Browse(row), Is.EqualTo(selected));
             Assert.That(Browse(invocations[0]), Does.Contain(markerName));
             UnityEditorInternal.ProfilerDriver.ClearAllFrames();
@@ -426,7 +426,7 @@ public sealed partial class ConduitMcpToolsTests
             Assert.That(RequireText(ProfilerTool.Overview(new[] { $"root={markerName}" })), Does.Not.Contain(markerName));
 
             var replaced = await ProfilerTool.RecordAsync(new[] { "action=capture", "target=edit_mode", "frames=5", "delay_seconds=0" });
-            Assert.That(replaced.outcome, Is.EqualTo(ToolOutcome.Success), replaced.diagnostic ?? replaced.exception?.message);
+            Assert.That(replaced.outcome, Is.EqualTo(ToolOutcome.Success), replaced.return_value);
             Assert.That(ProfilerTool.Browse(new[] { $"root={row}" }).return_value, Does.Contain("Stale"));
         }
         finally

@@ -55,15 +55,15 @@ namespace Conduit
                 try
                 {
                     ProfilerUserSettings.ReplaceForCapture(target == "edit_mode", frames);
+                    await StopRecordingAsync();
                     ProfilerDriver.ClearAllFrames();
-                    await Task.Yield(); // Unity records nothing when enabled in the same update that loaded a capture.
                     ProfilerDriver.enabled = true;
 
                     var deadlineUtc = DateTime.UtcNow + BuildCaptureTimeout(frames);
                     while (CountAvailableFrames() < frames && DateTime.UtcNow < deadlineUtc)
                         await Task.Delay(50);
 
-                    ProfilerDriver.enabled = false;
+                    await StopRecordingAsync();
                     capturedFrames = CountAvailableFrames();
                     saved = capturedFrames >= frames && SaveProfile(boundedCapturePath);
                 }
@@ -133,5 +133,16 @@ namespace Conduit
         static TimeSpan BuildCaptureTimeout(int frames)
             => TimeSpan.FromSeconds(Math.Min(120, Math.Max(10, frames / 5.0 + 10)));
 
+        /// <summary>Waits until Unity has ended the recording. Only then can its frames be cleared, saved or replaced.</summary>
+        /// <remarks>
+        /// Unity applies <see cref="ProfilerDriver.enabled"/> once per pass of its main loop, and each pass has at most one update.
+        /// If the Profiler is on again before that, no new recording starts and all frames are lost.
+        /// </remarks>
+        static async Task StopRecordingAsync()
+        {
+            ProfilerDriver.enabled = false;
+            await EditorWake.NextUpdateAsync(); // can still belong to the current pass
+            await EditorWake.NextUpdateAsync();
+        }
     }
 }
