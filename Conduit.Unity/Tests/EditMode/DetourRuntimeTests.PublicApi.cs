@@ -346,6 +346,21 @@ public sealed partial class DetourRuntimeTests
     static unsafe void SameCallbackList(List<delegate* unmanaged[Cdecl]<int, void>[]> callbacks) { }
     static unsafe void StdcallCallbackList(List<delegate* unmanaged[Stdcall]<int, void>[]> callbacks) { }
 
+    [Test]
+    public void NamedDetour_SelectsTheMatchingCallbackConvention()
+    {
+        var type = typeof(DetourRuntimeTests);
+        var (target, replacement) = DetourRuntime.ResolveMethods(type, nameof(OutCallback), type, nameof(CallbackOverload), null);
+        MethodDetourSupport.ValidateReplacement(target, replacement);
+    }
+
+    static unsafe void CallbackOverload(delegate* unmanaged[Cdecl]<out int, void> callback) { }
+    static unsafe void CallbackOverload(delegate* unmanaged[Stdcall]<out int, void> callback) { }
+
+    [Test]
+    public void MethodDetour_DistinguishesVectorsFromArraysWithLowerBounds()
+        => Assert.That(SignatureType.Matches(typeof(int[]), typeof(int).MakeArrayType(1)), Is.False);
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static int OverloadedTarget(int value) => value + 1;
 

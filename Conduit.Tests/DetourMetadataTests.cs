@@ -45,6 +45,18 @@ public sealed class DetourMetadataTests
     }
 
     [Test]
+    public async Task ReflectedNullableCallbackSelectsOnlyTheNullableOverload()
+    {
+        var catalog = MethodCatalog.Create([typeof(DetourMetadataTests).Assembly.Location]);
+        const string method = "Conduit.DetourMetadataTests.DetourSignatureFixture::OptionalCallbacks";
+        const string type = "System.ValueTuple<int, delegate* unmanaged[Stdcall]<int, void>[]>";
+        var canonical = catalog.Resolve($"{method}(System.Nullable<{type}>) -> void").Target;
+        await Assert.That(canonical).IsNotNull();
+        await Assert.That(catalog.Resolve($"{method}({type}?) -> void").Target).IsSameReferenceAs(canonical);
+        await Assert.That(catalog.Resolve($"{method}({type}) -> void").Target).IsNull();
+    }
+
+    [Test]
     public async Task CatalogEscapesKeywordTypeAndMethodIdentifiers()
     {
         var catalog = MethodCatalog.Create([typeof(DetourMetadataTests).Assembly.Location]);
@@ -284,6 +296,7 @@ public sealed class DetourMetadataTests
         public static ref readonly int RefReadonly(int arg) => ref value;
         public static Span<int> EchoSpan(Span<int> arg) => arg;
         public static int* EchoPointer(int* arg) => arg;
+        public static void OptionalCallbacks((int, delegate* unmanaged[Stdcall]<int, void>[])? callbacks) { }
         public static delegate* unmanaged[Cdecl]<int, int> EchoFunctionPointer(
             delegate* unmanaged[Cdecl]<int, int> arg) => arg;
         public static delegate*<ref int, in int, out int, ref readonly int, ref readonly int> EchoFunctionPointerModifiers(

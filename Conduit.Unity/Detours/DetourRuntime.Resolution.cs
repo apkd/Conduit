@@ -25,7 +25,7 @@ namespace Conduit
                 replacementParameters[0] = receiver.IsValueType ? receiver.MakeByRefType() : receiver;
             }
             foreach (var parameter in parameters)
-                replacementParameters[parameter.Position + offset] = parameter.ParameterType;
+                replacementParameters[parameter.Position + offset] = SignatureType.Of(parameter);
             return (target, FindMethod(replacementType, replacementMethodName, replacementParameters));
         }
 
@@ -89,9 +89,15 @@ namespace Conduit
                 if (parameters.Length != types.Length)
                     return false;
                 foreach (var parameter in parameters)
-                    if (types[parameter.Position] == null
-                        || !MethodDetourSupport.TypesMatch(parameter.ParameterType, types[parameter.Position]))
+                {
+                    if (types[parameter.Position] is not { } expected)
                         return false;
+                    // A caller's typeof expression has no modifiers. Inferred signatures have them on CoreCLR.
+                    var actual = ReferenceEquals(expected, expected.UnderlyingSystemType)
+                        ? parameter.ParameterType : SignatureType.Of(parameter);
+                    if (!SignatureType.Matches(actual, expected))
+                        return false;
+                }
                 return true;
             }
         }

@@ -56,7 +56,7 @@ namespace Conduit
             if (parameters == null || member is PropertyInfo && parameters.Length == 0)
                 return name;
             return name + "(" + string.Join(", ", parameters.Select(parameter =>
-                (parameter.ParameterType.IsByRef ? parameter.IsOut ? "out " : parameter.IsIn ? "in " : "ref " : "")
+                (parameter.ParameterType.IsByRef ? ByRefPrefix(parameter) : "")
                 + ReflectionTypeFormatter.FormatType(SignatureType.Of(parameter), format == TypeNameFormat.Qualified))) + ")";
         }
 

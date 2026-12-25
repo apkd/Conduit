@@ -15,6 +15,8 @@ class ConduitReflectBaseFixture
     protected string ReflectBaseOnlyMethod() => string.Empty;
 
     public virtual string ReflectVirtualMethod() => string.Empty;
+
+    public unsafe void Visit(delegate* unmanaged[Cdecl]<int, int> callback) { }
 }
 
 sealed class ConduitReflectDerivedFixture : ConduitReflectBaseFixture, ConduitReflectInterfaceFixture
@@ -35,6 +37,8 @@ sealed class ConduitReflectDerivedFixture : ConduitReflectBaseFixture, ConduitRe
     }
 
     public override string ReflectVirtualMethod() => DerivedProperty;
+
+    public unsafe void Visit(delegate* unmanaged[Stdcall]<int, int> callback) { }
 
     public void ReflectInterfaceMethod() { }
 }

@@ -136,9 +136,7 @@ namespace Conduit
                 throw new InvalidOperationException("Mono returned a null signature type.");
 
             if (api.TypeIsByRef(monoType) != 0)
-                builder.Append(HasReadOnlyModifier(monoType, api)
-                    ? position == SignaturePosition.Return ? "ref readonly " : "in "
-                    : "ref ");
+                builder.Append(ByRefPrefix(monoType, position, api));
 
             if (api.TypeGetType(monoType) == FunctionPointerTypeCode)
             {
@@ -149,23 +147,44 @@ namespace Conduit
             builder.Append(FormatManagedTypeName(api.GetTypeName(monoType)));
         }
 
-        static bool HasReadOnlyModifier(IntPtr monoType, Exports api)
+        static string ByRefPrefix(IntPtr monoType, SignaturePosition position, Exports api)
         {
-            var iterator = IntPtr.Zero;
-            while (true)
-            {
-                int required = 0;
-                var modifier = api.TypeGetModifiers(monoType, ref required, ref iterator);
-                if (modifier == IntPtr.Zero)
-                    return false;
+            // mono_type_get_modifiers is a stub. Read MonoTypeWithModifiers (metadata-internals.h):
+            // the first flag after the type code is has_cmods, followed by the aligned aggregate flag and union.
+            int word = IntPtr.Size;
+            if ((Marshal.ReadByte(monoType, word + 3) & 1) == 0)
+                return "ref ";
 
-                var @namespace = Marshal.PtrToStringAnsi(api.ClassGetNamespace(modifier)) ?? string.Empty;
-                var name = Marshal.PtrToStringAnsi(api.ClassGetName(modifier)) ?? string.Empty;
-                var fullName = @namespace.Length == 0 ? name : @namespace + "." + name;
-                if (fullName is "System.Runtime.CompilerServices.IsReadOnlyAttribute"
-                    or "System.Runtime.InteropServices.InAttribute"
-                    or "System.Runtime.CompilerServices.RequiresLocationAttribute")
-                    return true;
+            var aggregate = Marshal.ReadInt32(monoType, 2 * word) != 0;
+            var mods = monoType + 3 * word;
+            if (aggregate)
+                mods = Marshal.ReadIntPtr(mods);
+            int count = Marshal.ReadByte(mods);
+            for (int index = 0; index < count; index++)
+            {
+                switch (ModifierName(index))
+                {
+                    case "System.Runtime.InteropServices.OutAttribute":
+                        return "out ";
+                    case "System.Runtime.CompilerServices.RequiresLocationAttribute":
+                        return "ref readonly ";
+                    case "System.Runtime.CompilerServices.IsReadOnlyAttribute":
+                    case "System.Runtime.InteropServices.InAttribute":
+                        return position == SignaturePosition.Return ? "ref readonly " : "in ";
+                }
+            }
+            return "ref ";
+
+            string? ModifierName(int index)
+            {
+                // Inflated generic signatures store resolved types. Ordinary signatures store image
+                // tokens with the low bit reserved for the required/optional flag (metadata.h).
+                if (aggregate)
+                    return api.GetTypeName(Marshal.ReadIntPtr(mods, (2 + 2 * index) * word));
+                var token = Marshal.ReadInt32(mods, 2 * word + index * sizeof(int)) >> 1;
+                var modifier = api.ClassGet(Marshal.ReadIntPtr(mods, word), token);
+                return modifier == IntPtr.Zero ? null
+                    : Marshal.PtrToStringAnsi(api.ClassGetNamespace(modifier)) + "." + Marshal.PtrToStringAnsi(api.ClassGetName(modifier));
             }
         }
 
@@ -177,29 +196,11 @@ namespace Conduit
             string ParseType()
             {
                 int start = index;
-                while (index < name.Length && name[index] is not ('[' or ']' or ','))
+                while (index < name.Length && name[index] is not ('[' or ']' or ',' or '*' or '&'))
                     index++;
 
                 var token = name.Substring(start, index - start).Replace('+', '.');
                 int tick = token.LastIndexOf('`');
-                var suffix = string.Empty;
-                while (token.EndsWith("[]", StringComparison.Ordinal)
-                       || token.EndsWith("*", StringComparison.Ordinal)
-                       || token.EndsWith("&", StringComparison.Ordinal))
-                {
-                    if (token.EndsWith("[]", StringComparison.Ordinal))
-                    {
-                        suffix = "[]" + suffix;
-                        token = token.Substring(0, token.Length - 2);
-                    }
-                    else
-                    {
-                        if (token[token.Length - 1] == '*')
-                            suffix = "*" + suffix;
-                        token = token.Substring(0, token.Length - 1);
-                    }
-                }
-
                 // mono writes constructed types with metadata arity and bracketed arguments.
                 // parse recursively so nested generic arguments become valid C# rather than string replacements.
                 var bareToken = tick < 0 ? token : token.Substring(0, tick);
@@ -208,20 +209,13 @@ namespace Conduit
                 {
                     index++;
                     builder.Append('<');
-                    bool first = true;
-                    while (index < name.Length && name[index] != ']')
+                    builder.Append(ParseType());
+                    while (index < name.Length && name[index] == ',')
                     {
-                        if (!first)
-                        {
-                            if (name[index] == ',')
-                                index++;
-                            while (index < name.Length && char.IsWhiteSpace(name[index]))
-                                index++;
-                            builder.Append(", ");
-                        }
-
-                        builder.Append(ParseType());
-                        first = false;
+                        index++;
+                        while (index < name.Length && char.IsWhiteSpace(name[index]))
+                            index++;
+                        builder.Append(", ").Append(ParseType());
                     }
 
                     if (index < name.Length && name[index] == ']')
@@ -229,7 +223,22 @@ namespace Conduit
                     builder.Append('>');
                 }
 
-                return builder.Append(suffix).ToString();
+                // Array ranks and pointers follow the whole type, including its generic arguments.
+                while (index < name.Length && name[index] is '[' or '*' or '&')
+                {
+                    if (name[index] == '*')
+                        builder.Append('*');
+                    else if (name[index] == '[')
+                    {
+                        int end = name.IndexOf(']', index);
+                        if (end < 0)
+                            break;
+                        builder.Append(name, index, end - index + 1);
+                        index = end;
+                    }
+                    index++;
+                }
+                return builder.ToString();
             }
         }
 
@@ -268,7 +277,7 @@ namespace Conduit
                 NativeSymbols.Resolve<MonoTypeGetType>("mono_type_get_type"),
                 NativeSymbols.Resolve<MonoTypeIsByRef>("mono_type_is_byref"),
                 NativeSymbols.Resolve<MonoTypeGetNameFull>("mono_type_get_name_full"),
-                NativeSymbols.Resolve<MonoTypeGetModifiers>("mono_type_get_modifiers"),
+                NativeSymbols.Resolve<MonoClassGet>("mono_class_get"),
                 NativeSymbols.Resolve<MonoClassGetName>("mono_class_get_name"),
                 NativeSymbols.Resolve<MonoClassGetNamespace>("mono_class_get_namespace"),
                 NativeSymbols.Resolve<MonoFree>("mono_free")
@@ -302,7 +311,7 @@ namespace Conduit
         delegate IntPtr MonoTypeGetNameFull(IntPtr type, int format);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        delegate IntPtr MonoTypeGetModifiers(IntPtr type, ref int isRequired, ref IntPtr iterator);
+        delegate IntPtr MonoClassGet(IntPtr image, int token);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         delegate IntPtr MonoClassGetName(IntPtr @class);
@@ -328,7 +337,7 @@ namespace Conduit
                 MonoTypeGetType typeGetType,
                 MonoTypeIsByRef typeIsByRef,
                 MonoTypeGetNameFull typeGetNameFull,
-                MonoTypeGetModifiers typeGetModifiers,
+                MonoClassGet classGet,
                 MonoClassGetName classGetName,
                 MonoClassGetNamespace classGetNamespace,
                 MonoFree free)
@@ -342,7 +351,7 @@ namespace Conduit
                 TypeGetType = typeGetType;
                 TypeIsByRef = typeIsByRef;
                 this.typeGetNameFull = typeGetNameFull;
-                TypeGetModifiers = typeGetModifiers;
+                ClassGet = classGet;
                 ClassGetName = classGetName;
                 ClassGetNamespace = classGetNamespace;
                 this.free = free;
@@ -356,7 +365,7 @@ namespace Conduit
             internal MonoSignatureGetCallConvention SignatureGetCallConvention { get; }
             internal MonoTypeGetType TypeGetType { get; }
             internal MonoTypeIsByRef TypeIsByRef { get; }
-            internal MonoTypeGetModifiers TypeGetModifiers { get; }
+            internal MonoClassGet ClassGet { get; }
             internal MonoClassGetName ClassGetName { get; }
             internal MonoClassGetNamespace ClassGetNamespace { get; }
 

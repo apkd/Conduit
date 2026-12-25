@@ -205,6 +205,12 @@ namespace Conduit
             return builder.ToString();
         }
 
+        static string ByRefPrefix(ParameterInfo parameter)
+            => HasAttribute(parameter, "System.Runtime.CompilerServices.RequiresLocationAttribute") ? "ref readonly "
+                : parameter.IsOut ? "out "
+                : parameter.IsIn || IsReadOnly(parameter) ? "in "
+                : "ref ";
+
         static void AppendParameter(StringBuilder builder, ParameterInfo parameter, Func<Type, string> formatType)
         {
             if (parameter.GetCustomAttribute<ParamArrayAttribute>() != null)
@@ -213,15 +219,7 @@ namespace Conduit
             var parameterType = SignatureType.Of(parameter);
             if (parameterType.IsByRef)
             {
-                if (HasAttribute(parameter, "System.Runtime.CompilerServices.RequiresLocationAttribute"))
-                    builder.Append("ref readonly ");
-                else if (parameter.IsOut)
-                    builder.Append("out ");
-                else if (parameter.IsIn || IsReadOnly(parameter))
-                    builder.Append("in ");
-                else
-                    builder.Append("ref ");
-
+                builder.Append(ByRefPrefix(parameter));
                 parameterType = parameterType.GetElementType() ?? parameterType;
             }
 

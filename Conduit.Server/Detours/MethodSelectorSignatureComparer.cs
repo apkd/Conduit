@@ -7,8 +7,8 @@ static class MethodSelectorSignatureComparer
 {
     internal static bool Equals(ReadOnlySpan<char> selector, ReadOnlySpan<char> canonical)
     {
-        var selectorTokens = SyntaxFactory.ParseTokens(selector.ToString()).ToArray();
-        var canonicalTokens = SyntaxFactory.ParseTokens(canonical.ToString()).ToArray();
+        var selectorTokens = Tokenize(selector);
+        var canonicalTokens = Tokenize(canonical);
         var selectorIndex = 0;
         var canonicalIndex = 0;
 
@@ -43,9 +43,38 @@ static class MethodSelectorSignatureComparer
         return selectorIndex == selectorTokens.Length && canonicalIndex == canonicalTokens.Length;
     }
 
+    // Reflection prints T? where metadata names System.Nullable<T>. The argument can itself
+    // contain angle brackets, for example a tuple with a function-pointer array.
+    static SyntaxToken[] Tokenize(ReadOnlySpan<char> signature)
+    {
+        var tokens = SyntaxFactory.ParseTokens(signature.ToString()).ToArray();
+        if (!signature.Contains("Nullable", StringComparison.Ordinal))
+            return tokens;
+
+        var nullable = new Stack<bool>();
+        var result = new List<SyntaxToken>(tokens.Length);
+        foreach (var token in tokens)
+        {
+            if (token.IsKind(SyntaxKind.LessThanToken))
+            {
+                var wrapper = result is [.., { ValueText: "System" }, { Text: "." }, { ValueText: "Nullable" }]
+                              && (result.Count == 3 || !result[^4].IsKind(SyntaxKind.DotToken));
+                nullable.Push(wrapper);
+                if (wrapper)
+                {
+                    result.RemoveRange(result.Count - 3, 3);
+                    continue;
+                }
+            }
+            result.Add(token.IsKind(SyntaxKind.GreaterThanToken) && nullable.TryPop(out var wrapperClosed) && wrapperClosed
+                ? SyntaxFactory.Token(SyntaxKind.QuestionToken) : token);
+        }
+        return result.ToArray();
+    }
+
     static void SkipGlobalQualifier(SyntaxToken[] tokens, ref int index)
     {
-        if (index + 1 < tokens.Length
+        while (index + 1 < tokens.Length
             && tokens[index].Text == "global"
             && tokens[index + 1].IsKind(SyntaxKind.ColonColonToken))
             index += 2;

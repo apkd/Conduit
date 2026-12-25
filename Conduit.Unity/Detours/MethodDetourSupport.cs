@@ -142,7 +142,7 @@ namespace Conduit
                 var receiver = target.DeclaringType!;
                 if (receiver.IsValueType)
                     receiver = receiver.MakeByRefType();
-                if (!TypesMatch(receiver, actual[0].ParameterType) || actual[0].IsIn || actual[0].IsOut
+                if (!SignatureType.Matches(receiver, actual[0].ParameterType) || actual[0].IsIn || actual[0].IsOut
                     || actual[0].GetRequiredCustomModifiers().Length != 0)
                     throw Mismatch();
             }
@@ -157,7 +157,7 @@ namespace Conduit
 
             // int& alone cannot distinguish ref, out, in, or a readonly return.
             bool Matches(ParameterInfo left, ParameterInfo right)
-                => TypesMatch(SignatureType.Of(left), SignatureType.Of(right))
+                => SignatureType.Matches(SignatureType.Of(left), SignatureType.Of(right))
                    && left.IsIn == right.IsIn
                    && left.IsOut == right.IsOut
                    && Modifiers(left).SequenceEqual(Modifiers(right));
@@ -166,30 +166,6 @@ namespace Conduit
             IEnumerable<Type> Modifiers(ParameterInfo parameter)
                 => parameter.GetRequiredCustomModifiers().Where(modifier => !delegateSignature || !parameter.IsIn
                     || modifier.FullName != "System.Runtime.InteropServices.InAttribute");
-        }
-
-        internal static bool TypesMatch(Type left, Type right)
-        {
-            if (left.HasElementType || right.HasElementType)
-                return left.HasElementType && right.HasElementType
-                       && left.IsByRef == right.IsByRef
-                       && left.IsPointer == right.IsPointer
-                       && left.IsArray == right.IsArray
-                       && (!left.IsArray || left.GetArrayRank() == right.GetArrayRank())
-                       && TypesMatch(left.GetElementType()!, right.GetElementType()!);
-
-            // mono reports different function-pointer signatures through the same fake managed class.
-            if (FunctionPointers.IsFunctionPointer(left) || FunctionPointers.IsFunctionPointer(right))
-                return FunctionPointers.IsFunctionPointer(left) && FunctionPointers.IsFunctionPointer(right)
-                       && FunctionPointers.Match(left, right);
-
-            var (leftType, rightType) = (left.UnderlyingSystemType, right.UnderlyingSystemType);
-            if (!leftType.IsConstructedGenericType || !rightType.IsConstructedGenericType)
-                return leftType == rightType;
-
-            // mono can have several objects for the same generic type, if its arguments contain function pointers.
-            return leftType.GetGenericTypeDefinition() == rightType.GetGenericTypeDefinition()
-                   && left.GenericTypeArguments.Zip(right.GenericTypeArguments, TypesMatch).All(static matches => matches);
         }
 
         static bool HasManagedBody(MethodBase method)

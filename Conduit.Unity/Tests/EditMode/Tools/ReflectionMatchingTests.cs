@@ -10,6 +10,36 @@ using UnityEngine;
 
 public sealed class ReflectionMatchingTests
 {
+    [Test]
+    public void CallbackSelectorsRetainNestedArrayRanks()
+    {
+        var method = typeof(ReflectionMatchingTests).GetMethod(nameof(ArrayCallback), BindingFlags.Static | BindingFlags.NonPublic)!;
+        var selector = ReflectionMemberFormatter.Selector(method);
+        Assert.That(selector, Does.Contain("List<int[]>, int[,], void>"));
+        Assert.That(ReflectionQueryEngine.ResolveTarget(selector), Is.EqualTo(new[] { method }));
+    }
+
+    static unsafe void ArrayCallback(delegate*<System.Collections.Generic.List<int[]>, int[,], void> callback) { }
+
+#if ENABLE_CORECLR
+    [Test]
+    public void RefReadonlyOverloadsUseTheDeclarationPrefixInSelectors()
+    {
+        var method = typeof(System.Numerics.Vector2).GetMethods().Single(m => m.Name == "LoadUnsafe" && m.GetParameters().Length == 1);
+        var selector = ReflectionMemberFormatter.Selector(method);
+        Assert.That(selector, Does.Contain("ref readonly float"));
+        Assert.That(ReflectionQueryEngine.ResolveTarget(selector), Is.EqualTo(new[] { method }));
+    }
+#endif
+
+    [Test]
+    public void InheritedCallbackOverloadsKeepTheirCallingConventions()
+    {
+        var visits = ConduitReflect.Methods(nameof(ConduitReflectDerivedFixture), "Visit");
+        Assert.That(visits.Select(method => method.DeclaringType),
+            Is.EquivalentTo(new[] { typeof(ConduitReflectBaseFixture), typeof(ConduitReflectDerivedFixture) }));
+    }
+
     [TestCase("Update")]
     [TestCase("uPdAtE")]
     public void SingularLookupsPreferExactNamesAndPluralSearchesKeepPartialMatches(string query)

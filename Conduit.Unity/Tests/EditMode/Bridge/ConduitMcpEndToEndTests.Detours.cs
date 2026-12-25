@@ -194,7 +194,10 @@ public sealed partial class ConduitMcpEndToEndTests
     [Order(22)]
     public async Task Detour_AcceptsItsOwnSignatureForFunctionPointers()
     {
-        var tested = await CallDetourAsync("ConduitMcpEndToEndTests.DetourCallbackProbe", "test");
+        var method = typeof(ConduitMcpEndToEndTests).GetMethod(nameof(DetourCallbackProbe),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var signature = ReflectionMemberFormatter.MemberName(method, TypeNameFormat.Qualified);
+        var tested = await CallDetourAsync(nameof(ConduitMcpEndToEndTests) + "." + signature, "test");
         AssertSuccessful(tested, "Detourable: yes", "delegate* unmanaged[Cdecl]<ref int, in int, out int, void>");
     }
 
