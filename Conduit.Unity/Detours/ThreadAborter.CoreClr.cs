@@ -63,9 +63,11 @@ namespace Conduit
             return now >= due && Interlocked.CompareExchange(ref next, now + pause, due) == due;
         }
 
-        internal void Allow()
+        internal void Allow(bool resume = false)
         {
-            Interlocked.Exchange(ref next, 0);
+            // An await in a snippet's finally block must not shorten its time for cleanup.
+            if (!resume)
+                Interlocked.Exchange(ref next, 0);
             Volatile.Write(ref allowed, 1);
         }
 

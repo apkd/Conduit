@@ -55,7 +55,7 @@ namespace Conduit
             }
         }
 
-        internal void Allow() => Volatile.Write(ref allowed, 1);
+        internal void Allow(bool resume = false) => Volatile.Write(ref allowed, 1);
 
         /// <summary>
         /// Called by the thread itself. Afterwards, the exception neither arrives nor continues.

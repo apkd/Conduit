@@ -102,8 +102,14 @@ public sealed class SnippetWatchdogTests
         }
     }
 
-    [Test]
-    public async Task StoppedSnippetFinishesItsCleanup([Values] bool startsWithLoop, [Values] bool cleanupWaits)
+    [TestCase(true, true, false)]
+    [TestCase(true, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(false, false, false)]
+#if ENABLE_CORECLR
+    [TestCase(false, true, true)]
+#endif
+    public async Task StoppedSnippetFinishesItsCleanup(bool startsWithLoop, bool cleanupWaits, bool resumes)
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -124,7 +130,12 @@ public sealed class SnippetWatchdogTests
                 finally
                 {
                     // the watchdog looks at the thread several times in the meantime
-                    Work(TimeSpan.FromSeconds(1), cleanupWaits);
+#if ENABLE_CORECLR
+                    // An await turns finally into a catch, which Mono leaves before cleanup on Thread.Abort.
+                    if (resumes)
+                        await Task.Yield();
+#endif
+                    Work(TimeSpan.FromSeconds(resumes ? 3 : 1), cleanupWaits);
                     cleanedUp = true;
                 }
                 watchdog.Finish();

@@ -3,7 +3,6 @@
 using System;
 using System.Diagnostics;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace Conduit
 {
@@ -16,12 +15,18 @@ namespace Conduit
         static readonly TimeSpan grace = TimeSpan.FromSeconds(2);
         static readonly TimeSpan pollInterval = TimeSpan.FromMilliseconds(250);
         static readonly AsyncLocal<SnippetWatchdog?> context = new(OnContextChanged);
+        // Only the main thread needs watching. A pending delay per suspended snippet would keep
+        // abandoned snippets and their entire Unity 7 script load context alive across reloads.
+        static readonly Timer poll = new(static _ => Volatile.Read(ref running)?.Check());
         static SnippetWatchdog? running;
 
         readonly Thread thread = Thread.CurrentThread;
         readonly ThreadAborter aborter = new();
-        long since;
+        readonly CancellationToken cancellation;
+        long cancelledSince;
         volatile bool finished;
+
+        SnippetWatchdog(CancellationToken cancellation) => this.cancellation = cancellation;
 
         /// <summary>Whether code of a snippet currently runs on the main thread. Safe to read from any thread.</summary>
         internal static bool IsSnippetRunning => Volatile.Read(ref running) != null;
@@ -32,9 +37,8 @@ namespace Conduit
         /// </summary>
         internal static SnippetWatchdog Start(CancellationToken ct)
         {
-            var watchdog = new SnippetWatchdog();
+            var watchdog = new SnippetWatchdog(ct);
             context.Value = watchdog;
-            _ = watchdog.WatchAsync(ct);
             return watchdog;
         }
 
@@ -45,23 +49,15 @@ namespace Conduit
             Leave();
         }
 
-        async Task WatchAsync(CancellationToken ct)
+        void Check()
         {
-            long cancelled = 0;
-            while (true)
-            {
-                await Task.Delay(pollInterval).ConfigureAwait(false);
-                if (finished)
-                    return;
-                if (!ct.IsCancellationRequested)
-                    continue;
+            if (!cancellation.IsCancellationRequested)
+                return;
 
-                var now = Stopwatch.GetTimestamp();
-                if (cancelled == 0)
-                    cancelled = now;
-                if ((now - Math.Max(cancelled, Volatile.Read(ref since))) / (double)Stopwatch.Frequency >= grace.TotalSeconds)
-                    aborter.Send();
-            }
+            var now = Stopwatch.GetTimestamp();
+            var since = Interlocked.CompareExchange(ref cancelledSince, now, 0);
+            if (since != 0 && (now - since) / (double)Stopwatch.Frequency >= grace.TotalSeconds)
+                aborter.Send();
         }
 
         static void OnContextChanged(AsyncLocalValueChangedArgs<SnippetWatchdog?> change)
@@ -74,15 +70,17 @@ namespace Conduit
 
         void Enter()
         {
-            Volatile.Write(ref since, Stopwatch.GetTimestamp());
+            Interlocked.Exchange(ref cancelledSince, 0);
+            aborter.Allow(resume: true);
             Volatile.Write(ref running, this);
-            aborter.Allow();
+            poll.Change(pollInterval, pollInterval);
         }
 
         void Leave()
         {
             aborter.Disallow();
             Volatile.Write(ref running, null);
+            poll.Change(Timeout.Infinite, Timeout.Infinite);
         }
     }
 }
