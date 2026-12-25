@@ -549,6 +549,25 @@ public sealed class SnippetCompilerTests
         await Assert.That(exception.InnerException!.StackTrace!).Contains("test.cs:line 2");
     }
 
+    [Test]
+    [Arguments("foreach (var p in new[] { 1, 2 }) var text = p.ToString();")]
+    [Arguments("while (true) label: goto label;")]
+    public async Task LoopChecksDoNotMakeInvalidLoopBodiesLegal(string source)
+    {
+        const string library = "namespace Conduit { public static class SnippetLoop { public static void Check() { } } }";
+        var output = CompileWithLibrary(source, library);
+        await Assert.That(output.AssemblyBytes).IsNull();
+        await Assert.That(output.Errors).Contains("CS1023");
+    }
+
+    [Test]
+    public async Task MissingLoopCheckReportsTheCompilerError()
+    {
+        var output = CompileWithLibrary("while (true) { }", "namespace Conduit { public static class SnippetLoop { } }");
+        await Assert.That(output.AssemblyBytes).IsNull();
+        await Assert.That(output.Errors).Contains("Check");
+    }
+
     static MethodInfo CompileWithLoopChecks(string source)
     {
         const string library = """

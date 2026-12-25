@@ -19,7 +19,9 @@ static class SnippetLoopChecks
         var repeated = root.DescendantNodes()
             .OfType<StatementSyntax>()
             .Where(static statement => statement is GotoStatementSyntax
-                || statement.Parent is WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax)
+                // A block would turn an invalid embedded declaration or label into legal C#.
+                || statement.Parent is WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax
+                && statement is not (LocalDeclarationStatementSyntax or LocalFunctionStatementSyntax or LabeledStatementSyntax))
             .ToArray();
         if (repeated.Length == 0)
             return null;
