@@ -25,6 +25,17 @@ public sealed class UnityDialogsTests
     }
 
     [Test]
+    public async Task TermsWindowCannotBeAnsweredThroughAnotherTitle()
+    {
+        var terms = UnityWindowTitleClassifier.TermsTitle;
+        var dialogs = UnityDialogs.AnswerableDialogs([
+            new(terms + " <2>", true, "x11", true, 1),
+            new(terms, true, "x11", true, 1),
+        ]);
+        await Assert.That(dialogs).IsEmpty();
+    }
+
+    [Test]
     public async Task ScriptUpdatesAreAccepted()
     {
         var accepted = new TaskCompletionSource();

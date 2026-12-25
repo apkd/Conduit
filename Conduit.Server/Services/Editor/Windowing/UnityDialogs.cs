@@ -33,12 +33,14 @@ sealed class UnityDialogs(Func<IEnumerable<UnityWindowTitleSignal>> find, Action
     static string DescribeAnswered(IGrouping<string, string> dialogs)
         => $"Responded \"{(dialogs.Key == ScriptUpdateTitle ? "Yes" : "Cancel")}\" to the Unity \"{dialogs.Key}\" dialog{(dialogs.Count() > 1 ? $" {dialogs.Count()} times" : "")}.";
 
-    /// <summary>Finds open dialogs. The Safe Mode prompt is reported as compile errors instead, and only the user may answer legal terms.</summary>
+    /// <summary>Finds open dialogs. The Safe Mode prompt is reported as compile errors instead.</summary>
     internal static IEnumerable<UnityWindowTitleSignal> Find(int? processId)
-        => processId is not { } id ? []
-            : UnityWindowTitleProbe.ReadProcessWindowTitles(id)
-                .Where(window => window is { IsDialog: true, Title: not UnityWindowTitleClassifier.TermsTitle }
-                    && !UnityWindowTitleClassifier.IsSafeModeTitle(window.Title));
+        => processId is { } id ? AnswerableDialogs(UnityWindowTitleProbe.ReadProcessWindowTitles(id)) : [];
+
+    // X11 can give one dialog several titles. Leave the Editor to the user while it shows the terms.
+    internal static IEnumerable<UnityWindowTitleSignal> AnswerableDialogs(IReadOnlyList<UnityWindowTitleSignal> windows)
+        => windows.Any(window => window.Title == UnityWindowTitleClassifier.TermsTitle) ? []
+            : windows.Where(window => window.IsDialog && !UnityWindowTitleClassifier.IsSafeModeTitle(window.Title));
 
     /// <summary>Answers an open dialog. Returns whether there was one.</summary>
     internal bool Answer()
