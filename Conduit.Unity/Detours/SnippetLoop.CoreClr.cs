@@ -15,6 +15,7 @@ namespace Conduit
     {
         internal static volatile ThreadAborter? Stopped;
 
+        [Preserve]
         public static void Check()
         {
             if (Stopped is { } aborter && aborter.TryStopLoop())

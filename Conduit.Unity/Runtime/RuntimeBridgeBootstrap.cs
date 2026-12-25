@@ -1,5 +1,8 @@
 #nullable enable
 
+#if ENABLE_CORECLR
+using System.Diagnostics.CodeAnalysis;
+#endif
 #if MODULE_SCREENCAPTURE
 using System;
 using System.Threading;
@@ -7,12 +10,21 @@ using System.Threading.Tasks;
 #endif
 using UnityEngine;
 
+// No scene references this assembly. The linker must still process its startup method.
+[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]
+
 namespace Conduit.Runtime
 {
     static class RuntimeBridgeBootstrap
     {
         static RuntimeBridgeBehaviour? behaviour;
 
+#if ENABLE_CORECLR
+        // The player has no static calls to the API of snippets compiled after the build.
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(ConduitReflect))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(ConduitRuntimeSearch))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicConstructors, typeof(MethodDetour))]
+#endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize()
         {

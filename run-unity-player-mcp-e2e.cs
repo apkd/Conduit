@@ -139,8 +139,8 @@ try
         new()
         {
             ["projectPath"] = endpoint.Selector,
-            ["snippet"] =
-                "return Application.productName + \"-\" + (2 + 3);",
+            // Loop checks must survive managed code stripping in CoreCLR players.
+            ["snippet"] = "int i = 0; while (i < 5) i++; return Application.productName + \"-\" + i;",
         },
         TimeSpan.FromMinutes(5)
     );

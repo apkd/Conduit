@@ -1,5 +1,10 @@
 namespace Conduit
 {
+    // Unity's linker recognizes this name without a UnityEngine reference. Only code the server
+    // compiles after the player was built calls these methods.
+    [System.AttributeUsage(System.AttributeTargets.Method)]
+    sealed class PreserveAttribute : System.Attribute { }
+
     /// <summary>Checks that a generated detour assembly can access private members before it is installed.</summary>
     /// <remarks>
     /// MCP replacements may refer to private members of the target type. Compiling those references does
@@ -13,6 +18,6 @@ namespace Conduit
     static class DetourAccessProbe
     {
         internal const int ExpectedValue = 0x43d72a1;
-        static int Value => ExpectedValue;
+        static int Value { [Preserve] get => ExpectedValue; }
     }
 }
