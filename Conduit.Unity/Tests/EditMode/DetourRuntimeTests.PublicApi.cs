@@ -6,6 +6,9 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+#if ENABLE_CORECLR
+using System.Runtime.Loader;
+#endif
 using System.Threading;
 using System.Threading.Tasks;
 using Conduit;
@@ -162,6 +165,51 @@ public sealed partial class DetourRuntimeTests
     }
 
 #if ENABLE_CORECLR
+    [Test]
+    public void MethodDetour_RetainsTheAssemblyCalledByAForwarder()
+    {
+        var (detour, replacement) = Install();
+        using (detour)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.That(replacement.IsAlive, Is.True);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (MethodDetour, WeakReference) Install()
+        {
+            var image = EmittedAssembly.Build("ConduitDetour_" + Guid.NewGuid().ToString("N"), module =>
+            {
+                var type = module.DefineType("Replacement");
+                var il = type.DefineMethod("Scale", MethodAttributes.Public | MethodAttributes.Static,
+                    typeof(Matrix4x4), new[] { typeof(ReferenceReceiver), typeof(float) }).GetILGenerator();
+                il.Emit(System.Reflection.Emit.OpCodes.Call, typeof(Matrix4x4).GetProperty(nameof(Matrix4x4.identity))!.GetMethod!);
+                il.Emit(System.Reflection.Emit.OpCodes.Ret);
+                type.CreateType();
+            });
+            var context = new AssemblyLoadContext(null, isCollectible: true);
+            context.Resolving += Resolve;
+            try
+            {
+                using var stream = new System.IO.MemoryStream(image);
+                var assembly = context.LoadFromStream(stream);
+                var detour = new MethodDetour(typeof(ReferenceReceiver).GetMethod(nameof(ReferenceReceiver.Scale))!,
+                    assembly.GetType("Replacement")!.GetMethod("Scale")!);
+                return (detour, new WeakReference(assembly));
+            }
+            finally
+            {
+                context.Resolving -= Resolve;
+                context.Unload();
+            }
+
+            static Assembly? Resolve(AssemblyLoadContext _, AssemblyName name)
+                => name.Name == typeof(ReferenceReceiver).Assembly.GetName().Name ? typeof(ReferenceReceiver).Assembly : null;
+        }
+    }
+
     [Test]
     public void MethodDetour_RejectsMethodsThatNativeCodeCalls()
         => Assert.Throws<NotSupportedException>(() => new MethodDetour(Method(nameof(NativeCallback)), Method(nameof(Replacement))));

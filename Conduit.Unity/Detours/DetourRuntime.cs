@@ -224,6 +224,7 @@ namespace Conduit
                 (Guid ModuleVersionId, int MetadataToken) key,
                 MethodInfo target,
                 MethodInfo replacementMethod,
+                MethodInfo destination,
                 PatchPlan patch,
                 bool canMove,
                 string canonicalName,
@@ -232,7 +233,8 @@ namespace Conduit
             {
                 Key = key;
                 Target = target;
-                ReplacementMethod = replacementMethod; // keeps the generated JIT body alive
+                ReplacementMethod = replacementMethod; // a forwarder holds only its address, which cannot prevent unloading
+                Destination = destination;
                 Patch = patch;
                 CanMove = canMove;
                 CanonicalName = canonicalName;
@@ -242,6 +244,7 @@ namespace Conduit
 
             internal (Guid ModuleVersionId, int MetadataToken) Key { get; }
             MethodInfo Target { get; }
+            MethodInfo Destination { get; }
             internal MethodInfo ReplacementMethod { get; }
             internal PatchPlan Patch { get; private set; }
             internal bool CanMove { get; }
@@ -256,7 +259,7 @@ namespace Conduit
                 if (!HasMoved)
                     return;
                 var previous = Patch;
-                Patch = NativePatch.Install(JitCompiler.GetCode(Target), ReplacementMethod);
+                Patch = NativePatch.Install(JitCompiler.GetCode(Target), Destination);
                 NativePatch.Restore(previous);
             }
         }

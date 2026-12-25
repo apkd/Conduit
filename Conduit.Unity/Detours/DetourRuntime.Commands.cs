@@ -96,11 +96,11 @@ namespace Conduit
         {
             installer = SynchronizationContext.Current ?? installer;
             existing?.Follow();
-            replacement = DetourForwarder.MatchTarget(target, replacement);
+            var destination = DetourForwarder.MatchTarget(target, replacement);
             var code = JitCompiler.GetCode(target);
-            var patch = NativePatch.Install(code, replacement, existing?.Patch);
+            var patch = NativePatch.Install(code, destination, existing?.Patch);
             var key = (target.Module.ModuleVersionId, target.MetadataToken);
-            var detour = new ActiveDetour(key, target, replacement, patch, code.CanMove, canonicalName, displayName, snapshot);
+            var detour = new ActiveDetour(key, target, replacement, destination, patch, code.CanMove, canonicalName, displayName, snapshot);
             active[key] = detour;
             OnActiveChanged();
             return detour;
@@ -133,7 +133,7 @@ namespace Conduit
                 return string.Empty;
 
             return "\nWarning: Unity may inline this method into direct callers, including code compiled after the detour. "
-                   + "Calls through reflection, delegates or virtual dispatch still reach it. If callers ignore the detour, detour them instead.";
+                   + "If callers ignore the detour, detour them instead.";
         }
 
         static string Restore(

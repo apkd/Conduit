@@ -33,7 +33,8 @@ namespace Conduit
     /// locations. Generic methods, generic declaring types, and some small JIT bodies are unsupported.
     /// Apply and dispose only while no other thread can invoke the target. Already-inlined calls can bypass
     /// a detour; mark targets <see cref="System.Runtime.CompilerServices.MethodImplOptions.NoInlining"/>
-    /// where possible.
+    /// where possible. On CoreCLR, install detours on Unity's main thread. If CoreCLR recompiles
+    /// a Unity or .NET method, calls can reach the original until the next Unity update.
     /// </para>
     /// </remarks>
     /// <example>

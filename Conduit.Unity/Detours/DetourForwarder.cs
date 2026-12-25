@@ -25,6 +25,10 @@ namespace Conduit
             if (target.IsStatic || !result.IsValueType || result.IsPrimitive || result == typeof(void))
                 return replacement;
 
+#if ENABLE_CORECLR
+            // GetFunctionPointer can return a lazy stub. Fail here, not on the first forwarded call.
+            System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(replacement.MethodHandle);
+#endif
             result = GetEmittedType(result);
             var parameters = replacement.GetParameters().Select(static parameter => GetEmittedType(parameter.ParameterType)).ToArray();
             var type = module.Value.DefineType(
