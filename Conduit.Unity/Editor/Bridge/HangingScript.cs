@@ -77,8 +77,11 @@ namespace Conduit
                 var silence = Elapsed(Volatile.Read(ref current.Progress));
                 if (silence >= giveUpDelay)
                     return BridgeCommandResult.Error(
-                        $"{current.Describe()}Unity is still busy, but not with C# code that MCP can stop. It may wait for a Burst job. "
-                        + "The script stops when that ends. If it does not end, call `restart` to close the Editor.");
+                        $"{current.Describe()}Unity is still busy, but not with C# code that MCP can stop. "
+                        + (ThreadAborter.StopsLoops
+                            ? "It may wait for a Burst job. The script stops when that ends. "
+                            : "In Unity 7, MCP can only stop scripts that wait, not endless loops. ")
+                        + "If it does not end, call `restart` to close the Editor.");
                 if (current.Scripts.Count == 0 || silence >= nextScriptDelay)
                     aborter.Send();
                 await Task.WhenAny(current.Finished.Task, Task.Delay(retryInterval)).ConfigureAwait(false);
@@ -93,11 +96,19 @@ namespace Conduit
             if (interruption is not { } current)
                 return;
 
-            if (aborter.Disallow() && current.Scripts.Count == 0)
+            var unknown = aborter.Disallow() && current.Scripts.Count == 0;
+            if (unknown && !current.IsTest && EditorApplication.isPlaying && !EditorApplication.isPaused)
+            {
+                // .NET raises the exception of an async void method after this update. the method must not hang again before that.
+                EditorApplication.isPaused = true;
+                current.WaitsForLog = true;
+                return;
+            }
+            if (unknown || current.WaitsForLog && current.Scripts.Count == 0)
                 current.Scripts.Add("a script"); // a test framework or a job can catch the exception
 
             // Unity runs some scripts even while paused, for example OnGUI. they can hang again until it has left Play Mode.
-            if (EditorApplication.isPlaying && EditorApplication.isPaused)
+            if (EditorApplication.isPlaying && EditorApplication.isPaused && !current.WaitsForLog)
             {
                 EditorApplication.isPlaying = false;
                 current.LeavesPlayMode = true;
@@ -125,7 +136,7 @@ namespace Conduit
         // Unity logs the exception when it arrives at native code. that is the earliest point at which other scripts are safe from it.
         static void OnLog(string message, string stackTrace, LogType type)
         {
-            if (interruption is not { } current || type != LogType.Exception || !message.StartsWith(nameof(ThreadAbortException), StringComparison.Ordinal))
+            if (interruption is not { } current || type != LogType.Exception || !IsAbort())
                 return;
 
             aborter.Disallow();
@@ -135,6 +146,10 @@ namespace Conduit
             current.Scripts.Add(Regex.Replace(frame, @"^(\S+)(?= \(|$)", "`$1`"));
             Volatile.Write(ref current.Progress, Stopwatch.GetTimestamp());
             aborter.Allow();
+
+            bool IsAbort()
+                => message.StartsWith(nameof(ThreadAbortException), StringComparison.Ordinal)
+                   || message.StartsWith(nameof(ThreadInterruptedException), StringComparison.Ordinal);
         }
 
         static TimeSpan Elapsed(long since) => TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - since) / (double)Stopwatch.Frequency);
@@ -147,6 +162,7 @@ namespace Conduit
             internal readonly bool IsTest = BridgeCommandKinds.IsTest(ActiveCommand);
             internal long Progress = Stopwatch.GetTimestamp();
             internal bool LeavesPlayMode;
+            internal bool WaitsForLog;
 
             internal string Describe()
                 => string.Concat(Scripts

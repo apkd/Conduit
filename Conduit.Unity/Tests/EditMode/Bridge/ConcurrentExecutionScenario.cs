@@ -105,20 +105,30 @@ namespace Conduit
 
         public static async Task CancelSynchronousAsync(Func<string, CancellationToken, Task<string>> execute)
         {
-            using var probe = new Probe();
-            using var cancellation = new CancellationTokenSource();
-            var victim = execute(mainThread + $@"
-                {probe.Connect(asynchronous: false)}
-                bool woke = false;
-                try {{
-                    woke = ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(15));
-                    ct.ThrowIfCancellationRequested();
-                }} finally {{
-                    peer.GetStream().WriteByte((byte)(woke && ct.IsCancellationRequested && MainThread() == entryThread ? 1 : 0));
-                }}
-                return ""not cancelled"";", cancellation.Token);
-            using var peer = await probe.AcceptWhenRunningAsync(victim);
-            await CancelAndCheckFinallyAsync(victim, cancellation, peer);
+            await CancelAsync("if (ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(15))) ct.ThrowIfCancellationRequested();");
+            await CancelAsync("for (var time = System.Diagnostics.Stopwatch.StartNew(); time.Elapsed.TotalSeconds < 20;) { }");
+            Require(await execute("return \"after-cancellation\";", default), "after-cancellation");
+
+            async Task CancelAsync(string work)
+            {
+                using var probe = new Probe();
+                using var cancellation = new CancellationTokenSource();
+                var victim = execute(mainThread + $@"
+                    {probe.Connect(asynchronous: false)}
+                    bool stopped = true;
+                    try {{
+                        {work}
+                        stopped = false;
+                    }} finally {{
+                        // takes longer than the pause between two attempts to stop the snippet
+                        for (var cleanup = 0; cleanup < 3; cleanup++)
+                            System.Threading.Thread.Sleep(200);
+                        peer.GetStream().WriteByte((byte)(stopped && ct.IsCancellationRequested && MainThread() == entryThread ? 1 : 0));
+                    }}
+                    return ""not cancelled"";", cancellation.Token);
+                using var peer = await probe.AcceptWhenRunningAsync(victim);
+                await CancelAndCheckFinallyAsync(victim, cancellation, peer);
+            }
         }
 
         static async Task CancelAndCheckFinallyAsync(Task<string> victim, CancellationTokenSource cancellation, TcpClient peer)

@@ -101,7 +101,7 @@ namespace Conduit
                 if (exception is OperationCanceledException)
                     ct.ThrowIfCancellationRequested();
                 var result = BridgeCommandResult.FromException(exception);
-                if (exception is ThreadAbortException && ct.IsCancellationRequested)
+                if (ThreadAborter.IsAbort(exception) && ct.IsCancellationRequested)
                 {
                     result.outcome = ToolOutcome.Cancelled;
                     result.diagnostic = "MCP stopped the cancelled snippet, because it kept Unity's main thread busy. Its changes so far remain.";

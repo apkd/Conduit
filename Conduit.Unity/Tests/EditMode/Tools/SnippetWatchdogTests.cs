@@ -34,7 +34,10 @@ public sealed class SnippetWatchdogTests
 
     public enum Position { Start, AfterAwait, NestedAfterAwait }
 
-    static string[] HangNames => hangs.Select(static hang => hang.Name).ToArray();
+    static string[] HangNames => hangs
+        .Select(static hang => hang.Name)
+        .Where(static name => ThreadAborter.StopsLoops || !name.StartsWith("Loop"))
+        .ToArray();
 
     [Test]
     public async Task CancelledSnippetThatHangsIsStopped([ValueSource(nameof(HangNames))] string name, [Values] Position position)
@@ -50,7 +53,7 @@ public sealed class SnippetWatchdogTests
         // the main thread works normally again
         Assert.That(SnippetWatchdog.IsSnippetRunning, Is.False);
         await Task.Yield();
-        Assert.That(Thread.CurrentThread.ThreadState, Is.EqualTo(System.Threading.ThreadState.Running));
+        Assert.That(Thread.CurrentThread.ThreadState & ~System.Threading.ThreadState.Background, Is.EqualTo(System.Threading.ThreadState.Running));
         time.Restart();
         Thread.Sleep(200);
         Assert.That(time.ElapsedMilliseconds, Is.GreaterThan(150), "waits return immediately");
@@ -73,7 +76,7 @@ public sealed class SnippetWatchdogTests
             catch (Exception exception)
             {
                 watchdog.Finish();
-                return exception is ThreadAbortException;
+                return ThreadAborter.IsAbort(exception);
             }
         }
 
@@ -96,6 +99,54 @@ public sealed class SnippetWatchdogTests
             Thread.Sleep(3000);
             watchdog.Finish();
             return "finished";
+        }
+    }
+
+    [Test]
+    public async Task StoppedSnippetFinishesItsCleanup([Values] bool startsWithLoop, [Values] bool cleanupWaits)
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var cleanedUp = false;
+        await RunAsync();
+        Assert.That(cleanedUp, Is.True);
+
+        async Task RunAsync()
+        {
+            var watchdog = SnippetWatchdog.Start(cancellation.Token);
+            try
+            {
+                await Task.Yield();
+                try
+                {
+                    Work(limit, waits: !startsWithLoop);
+                }
+                finally
+                {
+                    // the watchdog looks at the thread several times in the meantime
+                    Work(TimeSpan.FromSeconds(1), cleanupWaits);
+                    cleanedUp = true;
+                }
+                watchdog.Finish();
+                Assert.Fail("The snippet was not stopped.");
+            }
+            catch (Exception exception) when (ThreadAborter.IsAbort(exception))
+            {
+                watchdog.Finish();
+            }
+        }
+
+        static void Work(TimeSpan duration, bool waits)
+        {
+            if (waits)
+                Thread.Sleep(duration);
+            else
+                for (var time = Stopwatch.StartNew(); time.Elapsed < duration;)
+                {
+#if ENABLE_CORECLR
+                    SnippetLoop.Check(); // the server adds this to the loops of snippets
+#endif
+                }
         }
     }
 }

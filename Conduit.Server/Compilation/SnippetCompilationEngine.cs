@@ -60,9 +60,14 @@ static class SnippetCompilationEngine
             using (timing?.Measure($"emit_{++attempt}"))
                 output = Emit(compilation, ct);
             if (output.AssemblyBytes is not null)
-                return CallsAssetDatabaseRefresh(compilation, tree, ct)
-                    ? new([], null, null, "Snippets should not call `AssetDatabase.Refresh`. Use `refresh_asset_database` instead.")
-                    : output;
+            {
+                if (CallsAssetDatabaseRefresh(compilation, tree, ct))
+                    return new([], null, null, "Snippets should not call `AssetDatabase.Refresh`. Use `refresh_asset_database` instead.");
+                if (SnippetLoopChecks.Add(compilation, tree, ct) is not { } withChecks)
+                    return output;
+                using (timing?.Measure("loop_checks"))
+                    return Emit(withChecks, ct) with { Diagnostics = output.Diagnostics };
+            }
 
             if (entry.AmbiguousAwait && output.Diagnostics.Any(SnippetEntryPoint.IsUnboundAwait))
                 entry = entry with { Async = true, AmbiguousAwait = false };

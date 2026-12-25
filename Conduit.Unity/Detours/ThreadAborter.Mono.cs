@@ -1,3 +1,4 @@
+#if !ENABLE_CORECLR
 #nullable enable
 
 using System;
@@ -14,6 +15,8 @@ namespace Conduit
     /// </summary>
     sealed class ThreadAborter
     {
+        internal static bool StopsLoops => true;
+
         delegate IntPtr ExchangeFlags(object internalThread, IntPtr value, IntPtr comparand);
 
         const BindingFlags AnyVisibility = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -27,6 +30,8 @@ namespace Conduit
         int allowed;
         int sending;
         int uncounted;
+
+        internal static bool IsAbort(Exception exception) => exception is ThreadAbortException;
 
         bool IsRequested => (thread.ThreadState & ThreadState.AbortRequested) != 0;
 
@@ -145,3 +150,4 @@ namespace Conduit
         }
     }
 }
+#endif

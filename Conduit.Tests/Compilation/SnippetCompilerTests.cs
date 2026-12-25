@@ -532,6 +532,44 @@ public sealed class SnippetCompilerTests
         await Assert.That(frame.GetFileLineNumber()).IsEqualTo(5);
     }
 
+    [Test]
+    [Arguments("while (true) ;")]
+    [Arguments("do Console.Out.Flush(); while (true);")]
+    [Arguments("for (;;) { }")]
+    [Arguments("while (true) try { throw new Exception(); } catch { }")]
+    [Arguments("spin: goto spin;")]
+    [Arguments("switch (Environment.ProcessId) { case 0: goto default; default: goto case 0; }")]
+    [Arguments("foreach (var _ in Endless()) { }\nstatic System.Collections.Generic.IEnumerable<int> Endless() { while (true) yield return 1; }")]
+    public async Task UnityCanStopEndlessLoops(string source)
+    {
+        var execute = CompileWithLoopChecks(source);
+        var run = Task.Run(() => execute.Invoke(null, [CancellationToken.None]));
+        var exception = await Assert.That(async () => await run.WaitAsync(TimeSpan.FromSeconds(30))).Throws<TargetInvocationException>();
+        await Assert.That(exception!.InnerException).IsTypeOf<OperationCanceledException>();
+        await Assert.That(exception.InnerException!.StackTrace!).Contains("test.cs:line 2");
+    }
+
+    static MethodInfo CompileWithLoopChecks(string source)
+    {
+        const string library = """
+            namespace Conduit
+            {
+                public static class SnippetLoop
+                {
+                    static int calls;
+                    public static void Check() { if (++calls == 1000) throw new System.OperationCanceledException(); }
+                }
+            }
+            """;
+        var output = CompileWithLibrary("using System;\n" + source, library);
+        // the snippet finds the library because both are in the same context
+        var context = new System.Runtime.Loader.AssemblyLoadContext(nameof(UnityCanStopEndlessLoops));
+        context.LoadFromStream(new MemoryStream(EmitLibrary(library)));
+        return context.LoadFromStream(new MemoryStream(output.AssemblyBytes!), new MemoryStream(output.PdbBytes!))
+            .GetType(SnippetSourceBuilder.Namespace + ".TestHost")!
+            .GetMethod("Execute")!;
+    }
+
     static async Task<MethodInfo> CompileEntryPoint(string source)
     {
         var output = CompileSnippet(source);
@@ -549,20 +587,27 @@ public sealed class SnippetCompilerTests
 
     static SnippetCompilationEngine.Output CompileWithLibrary(string source, string librarySource)
     {
-        var library = CSharpCompilation.Create(
-            "Library",
-            [CSharpSyntaxTree.ParseText(librarySource)],
-            platformReferences,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-        );
         return SnippetCompilationEngine.Compile(
             "TestHost",
             "test.cs",
             ConduitCodeParser.Parse(source),
-            [.. platformReferences, library.ToMetadataReference()],
+            [.. platformReferences, MetadataReference.CreateFromImage(EmitLibrary(librarySource))],
             [],
             []
         );
+    }
+
+    static byte[] EmitLibrary(string source)
+    {
+        using var image = new MemoryStream();
+        CSharpCompilation.Create(
+                "Library",
+                [CSharpSyntaxTree.ParseText(source)],
+                platformReferences,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            )
+            .Emit(image);
+        return image.ToArray();
     }
 
     static SnippetCompilationEngine.Output CompileSnippet(string source) =>

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Conduit;
 using NUnit.Framework;
 using Unity.Jobs;
 using UnityEngine;
@@ -16,7 +17,7 @@ public sealed class HangTestScript : MonoBehaviour
 {
     // an environment variable survives a script reload
     public static volatile string Where = Environment.GetEnvironmentVariable("CONDUIT_HANG_IN") ?? "";
-    public static volatile string How = "Loop";
+    public static volatile string How = ThreadAborter.StopsLoops ? "Loop" : "Sleep";
     public static volatile bool Hanging;
     // nothing depends on this script being stopped, so a failed scenario cannot block the Editor forever
     static readonly TimeSpan limit = TimeSpan.FromSeconds(75);
