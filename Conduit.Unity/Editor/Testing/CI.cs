@@ -15,11 +15,11 @@ namespace Conduit
         public static void RunFilteredEditModeTestsFromCommandLine()
             => CiTestRunner.RunFilteredEditMode();
 
-        /// <summary>Builds the development Mono player used by transport E2E jobs.</summary>
+        /// <summary>Builds the development player used by transport E2E jobs.</summary>
         public static void BuildPlayer()
             => CiPlayerBuilder.Build(includeRuntime: true);
 
-        /// <summary>Builds a production Mono player and verifies that the opt-in runtime bridge is excluded.</summary>
+        /// <summary>Builds a production player and verifies that the opt-in runtime bridge is excluded.</summary>
         public static void BuildConsumerPlayer()
             => CiPlayerBuilder.Build(includeRuntime: false);
 

@@ -12,6 +12,6 @@
   "defineConstraints": [
     "DEBUG",
     "CONDUIT_INCLUDE_IN_DEBUG_BUILDS",
-    "ENABLE_MONO"
+    "ENABLE_MONO || ENABLE_CORECLR"
   ]
 }

@@ -1352,7 +1352,7 @@ These inspect runtime performance and Burst output.
 Conduit supports local player builds on Linux and Windows, including Windows builds running under Wine or Proton on Linux.
 
 1. In Unity, navigate to **Edit → Preferences... → Conduit**, and enable **Enable Conduit in development player builds**. This sets `CONDUIT_INCLUDE_IN_DEBUG_BUILDS` for the active build target.
-2. Use the **Mono** scripting backend and enable **Development Build**, then build the player.
+2. Use the **Mono** (or **CoreCLR**) scripting backend and enable **Development Build**, then build the player. In Unity 7, set **Managed Code Variant** to **Debug**.
 3. Launch the player and run the MCP server on the same machine, under the same user account.
 4. When your agent calls `status` with the Unity project path, its output will list the matching build as `Live player detected: player:<id>`. The agent can use this ID to target the running build.
 

@@ -93,7 +93,7 @@ static class HelpTool
 
                 # `view_il`
 
-                Inspect managed method IL. Works in the Editor and Mono players.
+                Inspect managed method IL. Works in the Editor and in Mono and CoreCLR players.
                 - method: `view_il(projectPath, target: "Game.Agent.Update")`
                 - overload: `view_il(projectPath, target: "Game.Agent::Update(float)")`
                 - operator: `view_il(projectPath, target: "Game.Value::op_Implicit(Game.Value) -> int")`

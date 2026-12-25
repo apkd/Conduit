@@ -15,6 +15,14 @@ namespace Conduit
         const string CommandLinePlayerTargetArgument = "-conduitPlayerTarget";
         const string CommandLinePlayerOutputArgument = "-conduitPlayerOutput";
 
+        // the only scripting backend with a JIT compiler that this Unity version can build
+        const ScriptingImplementation JitBackend =
+#if ENABLE_CORECLR
+            ScriptingImplementation.CoreCLR;
+#else
+            ScriptingImplementation.Mono2x;
+#endif
+
         internal static void Build(bool includeRuntime)
         {
             var exitCode = 1;
@@ -22,6 +30,9 @@ namespace Conduit
                 NamedBuildTarget.Standalone
             );
             var previousSplash = PlayerSettings.SplashScreen.show;
+#if ENABLE_CORECLR
+            var previousVariant = PlayerSettings.GetManagedCodeVariant(NamedBuildTarget.Standalone);
+#endif
             try
             {
                 var targetName = CI.ResolveCommandLineValue(
@@ -48,9 +59,16 @@ namespace Conduit
 
                 PlayerSettings.SetScriptingBackend(
                     NamedBuildTarget.Standalone,
-                    ScriptingImplementation.Mono2x
+                    JitBackend
                 );
                 PlayerSettings.SplashScreen.show = false;
+#if ENABLE_CORECLR
+                // Unity 7 ignores BuildOptions.Development when it compiles scripts. the runtime bridge needs DEBUG.
+                PlayerSettings.SetManagedCodeVariant(
+                    NamedBuildTarget.Standalone,
+                    includeRuntime ? ManagedCodeVariant.Debug : ManagedCodeVariant.Release
+                );
+#endif
                 if (!includeRuntime)
                     EnsureRuntimeOptInDisabled();
 
@@ -95,6 +113,9 @@ namespace Conduit
                     previousBackend
                 );
                 PlayerSettings.SplashScreen.show = previousSplash;
+#if ENABLE_CORECLR
+                PlayerSettings.SetManagedCodeVariant(NamedBuildTarget.Standalone, previousVariant);
+#endif
                 EditorApplication.Exit(exitCode);
             }
         }

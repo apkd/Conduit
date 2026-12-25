@@ -406,7 +406,7 @@ public sealed class UnityTools
     [McpServerTool(Name = CMD.ViewIl, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         """
-        Inspects managed method IL in the Editor or Mono players.
+        Inspects managed method IL in the Editor or in Mono and CoreCLR players.
         """
     )]
     public static Task<CallToolResult> ViewIl(
