@@ -12,22 +12,22 @@ static partial class UnityEditorProcessProbe
     [GeneratedRegex("(?:^|\\s)(?:-adb2(?:\\s|$)|-parentPid(?:\\s|$)|-name\\s+\"?AssetImportWorker)", RegexOptions.IgnoreCase, "en-US")]
     private static partial Regex AuxiliaryUnityProcessArgumentRegex();
 
-    internal static string? TryReadSafeModeDiagnostic(UnityProjectEnvironmentSnapshot snapshot)
+    /// <summary>Describes the window that keeps Unity from starting, if there is one.</summary>
+    internal static string? TryReadStartupDiagnostic(UnityProjectEnvironmentSnapshot snapshot)
     {
-        if (snapshot.MatchedProcess is not { } matchedProcess)
+        if (snapshot.MatchedProcess is not { } process)
             return null;
 
-        var mainWindowTitle = UnityWindowTitleProbe.TryReadMainWindowTitle(matchedProcess.ProcessId) ?? "";
-        if (SafeModeWindowProbe.IsSafeModeWindowTitle(mainWindowTitle))
-            return UnityProjectEnvironmentProbe.SafeModeDiagnostic;
-
-        if (SafeModeWindowProbe.TryReadSafeModeWindowSignal(
-                matchedProcess.ProcessId,
-                mainWindowTitle
-            ) is not null)
-            return UnityProjectEnvironmentProbe.SafeModeDiagnostic;
-
-        return null;
+        var window = UnityWindowTitleProbe.TryFindMatchingProcessWindowTitle(
+            process.ProcessId,
+            static title => title == UnityWindowTitleClassifier.TermsTitle || UnityWindowTitleClassifier.IsSafeModeTitle(title)
+        );
+        return window?.Title switch
+        {
+            null                                  => null,
+            UnityWindowTitleClassifier.TermsTitle => UnityProjectEnvironmentProbe.TermsDiagnostic,
+            _                                     => UnityProjectEnvironmentProbe.SafeModeDiagnostic,
+        };
     }
 
     internal static int? ResolveEditorProcessId(UnityProjectEnvironmentSnapshot snapshot, BridgeProjectHandshake? handshake = null)

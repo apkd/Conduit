@@ -49,6 +49,7 @@ static class UnityStatusPolicy
         || diagnostic == UnityProjectOfflinePreflight.MissingPackageDiagnostic
         || diagnostic.StartsWith(UnityProjectOfflinePreflight.OfflineDiagnostic, StringComparison.Ordinal)
         || diagnostic == BridgeIdleCloseMarker.Diagnostic
+        || diagnostic == UnityProjectEnvironmentProbe.TermsDiagnostic
         || diagnostic == UnityProjectEnvironmentProbe.SafeModeDiagnostic
         || diagnostic == UnityProjectEnvironmentProbe.RefreshAssetDatabaseSafeModeDiagnostic;
 }

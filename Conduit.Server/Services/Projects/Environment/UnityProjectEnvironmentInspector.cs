@@ -112,8 +112,8 @@ public sealed class UnityProjectEnvironmentInspector
     internal bool HasConduitPackageSignal(string projectPath) =>
         UnityProjectPackageProbe.HasConduitPackageSignal(projectPath);
 
-    internal string? TryReadSafeModeDiagnostic(UnityProjectEnvironmentSnapshot snapshot) =>
-        UnityEditorProcessProbe.TryReadSafeModeDiagnostic(snapshot);
+    internal string? TryReadStartupDiagnostic(UnityProjectEnvironmentSnapshot snapshot) =>
+        UnityEditorProcessProbe.TryReadStartupDiagnostic(snapshot);
 
     internal EditorLogSnapshot GetEditorLogSnapshot(string? logPath) =>
         UnityEditorLogProbe.GetEditorLogSnapshot(logPath);

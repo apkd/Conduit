@@ -189,7 +189,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         var blockedDiagnostic = UnityProjectOfflinePreflight.ResolveBlockedDiagnostic(
             snapshot,
             connectTimeout,
-            safeModeDiagnostic: null,
+            startupDiagnostic: null,
             hasConduitPackageSignal
         );
 
@@ -218,7 +218,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         var blockedDiagnostic = UnityProjectOfflinePreflight.ResolveBlockedDiagnostic(
             snapshot,
             invalidHandshake,
-            safeModeDiagnostic: null,
+            startupDiagnostic: null,
             hasConduitPackageSignal: true
         );
 
@@ -250,7 +250,7 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
         var blockedDiagnostic = UnityProjectOfflinePreflight.ResolveBlockedDiagnostic(
             snapshot,
             mismatch,
-            safeModeDiagnostic: null,
+            startupDiagnostic: null,
             hasConduitPackageSignal: true
         );
 

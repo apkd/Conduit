@@ -33,11 +33,12 @@ sealed class UnityDialogs(Func<IEnumerable<UnityWindowTitleSignal>> find, Action
     static string DescribeAnswered(IGrouping<string, string> dialogs)
         => $"Responded \"{(dialogs.Key == ScriptUpdateTitle ? "Yes" : "Cancel")}\" to the Unity \"{dialogs.Key}\" dialog{(dialogs.Count() > 1 ? $" {dialogs.Count()} times" : "")}.";
 
-    /// <summary>Finds open dialogs. The Safe Mode prompt is reported as compile errors instead.</summary>
+    /// <summary>Finds open dialogs. The Safe Mode prompt is reported as compile errors instead, and only the user may answer legal terms.</summary>
     internal static IEnumerable<UnityWindowTitleSignal> Find(int? processId)
         => processId is not { } id ? []
             : UnityWindowTitleProbe.ReadProcessWindowTitles(id)
-                .Where(window => window.IsDialog && !UnityWindowTitleClassifier.IsSafeModeTitle(window.Title));
+                .Where(window => window is { IsDialog: true, Title: not UnityWindowTitleClassifier.TermsTitle }
+                    && !UnityWindowTitleClassifier.IsSafeModeTitle(window.Title));
 
     /// <summary>Answers an open dialog. Returns whether there was one.</summary>
     internal bool Answer()

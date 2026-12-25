@@ -5,6 +5,8 @@ static class UnityProjectEnvironmentProbe
     internal const string SafeModeDiagnostic = "The Unity Editor is in Safe Mode.";
     internal const string RefreshAssetDatabaseSafeModeDiagnostic =
         "The Unity Editor is in Safe Mode. To compile the scripts again, call `restart`.";
+    internal const string TermsDiagnostic =
+        $"Unity shows the \"{UnityWindowTitleClassifier.TermsTitle}\" window. Ask the user to answer it.";
 
     internal static UnityProjectEnvironmentSnapshot Inspect(string projectPath)
     {

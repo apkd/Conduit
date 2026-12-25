@@ -54,7 +54,7 @@ static class UnityProjectOfflinePreflight
         var blockedDiagnostic = ResolveBlockedDiagnostic(
             snapshot,
             probeExecution,
-            snapshot.MatchedProcess is null ? null : environmentInspector.TryReadSafeModeDiagnostic(snapshot),
+            environmentInspector.TryReadStartupDiagnostic(snapshot),
             environmentInspector.HasConduitPackageSignal(normalizedProjectPath)
         );
 
@@ -76,7 +76,7 @@ static class UnityProjectOfflinePreflight
         return ResolveBlockedDiagnostic(
             currentSnapshot,
             probeExecution,
-            currentSnapshot.MatchedProcess is null ? null : environmentInspector.TryReadSafeModeDiagnostic(currentSnapshot),
+            environmentInspector.TryReadStartupDiagnostic(currentSnapshot),
             environmentInspector.HasConduitPackageSignal(normalizedProjectPath)
         );
     }
@@ -84,7 +84,7 @@ static class UnityProjectOfflinePreflight
     internal static string? ResolveBlockedDiagnostic(
         UnityProjectEnvironmentSnapshot snapshot,
         BridgeClientResult probeExecution,
-        string? safeModeDiagnostic,
+        string? startupDiagnostic,
         bool hasConduitPackageSignal
     )
     {
@@ -94,8 +94,8 @@ static class UnityProjectOfflinePreflight
         if (snapshot.WasClosedAfterIdle)
             return BridgeIdleCloseMarker.Diagnostic;
 
-        if (!string.IsNullOrWhiteSpace(safeModeDiagnostic))
-            return safeModeDiagnostic;
+        if (!string.IsNullOrWhiteSpace(startupDiagnostic))
+            return startupDiagnostic;
 
         if (probeExecution.FailureKind is BridgeRuntimeFailureKind.InvalidHandshake
             or BridgeRuntimeFailureKind.ProtocolMismatch

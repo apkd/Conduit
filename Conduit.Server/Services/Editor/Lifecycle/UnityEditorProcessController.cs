@@ -94,6 +94,8 @@ public sealed partial class UnityEditorProcessController(
             var responsive = checkedSession != null;
             if (responsive)
                 restartLock.Clear(); // its startup is over
+            else if (environmentInspector.TryReadStartupDiagnostic(snapshot) == UnityProjectEnvironmentProbe.TermsDiagnostic)
+                return ToolExecutionResult.NotConnected(projectPath, UnityProjectEnvironmentProbe.TermsDiagnostic);
             if (timing != null)
                 timing.Category = offline ? "offline" : "existing";
             if (dirtySceneResult is not null)
@@ -367,15 +369,22 @@ public sealed partial class UnityEditorProcessController(
                 return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
             }
 
-            // unity asks whether to enter Safe Mode and loads no scripts until someone answers
-            var safeModeDiagnostic = environmentInspector.TryReadSafeModeDiagnostic(currentSnapshot);
-            var failedCompilation = !string.IsNullOrWhiteSpace(restartCompilationDiagnostics.ErrorText)
-                                    && (safeModeDiagnostic != null || !restartCompilationDiagnostics.HasUpgradableErrors || log.FinishedLoading());
-            if (safeModeDiagnostic != null || failedCompilation)
+            // unity loads no scripts until someone answers these windows
+            var startupDiagnostic = environmentInspector.TryReadStartupDiagnostic(currentSnapshot);
+            if (startupDiagnostic == UnityProjectEnvironmentProbe.TermsDiagnostic)
             {
                 AppendEvents();
-                if (safeModeDiagnostic != null)
-                    builder.AppendLine(safeModeDiagnostic);
+                builder.AppendLine(startupDiagnostic);
+                return ToolExecutionResult.NotConnected(projectPath, builder.ToTrimmedString());
+            }
+
+            var failedCompilation = !string.IsNullOrWhiteSpace(restartCompilationDiagnostics.ErrorText)
+                                    && (startupDiagnostic != null || !restartCompilationDiagnostics.HasUpgradableErrors || log.FinishedLoading());
+            if (startupDiagnostic != null || failedCompilation)
+            {
+                AppendEvents();
+                if (startupDiagnostic != null)
+                    builder.AppendLine(startupDiagnostic);
                 AppendLatestCompilationDiagnostics(builder, restartCompilationDiagnostics);
                 builder.AppendLine().AppendLine("Fix the errors, then call `restart`. It closes this Editor, which cannot finish starting.");
                 restartLock.AnnounceReplacement();
@@ -433,7 +442,7 @@ public sealed partial class UnityEditorProcessController(
     /// <summary>Finds what a starting Editor waits for that only the user could answer in its window.</summary>
     string? FindStartupBlocker(UnityProjectEnvironmentSnapshot snapshot, EditorLogProgress log)
         => log.ReadPackageError() != null ? "a package error"
-            : environmentInspector.TryReadSafeModeDiagnostic(snapshot) != null ? "compile errors"
+            : environmentInspector.TryReadStartupDiagnostic(snapshot) == UnityProjectEnvironmentProbe.SafeModeDiagnostic ? "compile errors"
             : log.FinishedLoading() ? null // the user may have worked in it since
             : !string.IsNullOrWhiteSpace(environmentInspector.ReadLatestCompilationDiagnostics(log.Path).ErrorText) ? "compile errors"
             : UnityDialogs.Find(snapshot.MatchedProcess?.ProcessId).Any() ? "a dialog" : null;
