@@ -347,6 +347,21 @@ public sealed partial class DetourRuntimeTests
     static unsafe void StdcallCallbackList(List<delegate* unmanaged[Stdcall]<int, void>[]> callbacks) { }
 
     [Test]
+    public void MethodDetour_RejectsAnInheritedAliasOfTheTarget()
+    {
+        var (target, replacement) = DetourRuntime.ResolveMethods(
+            typeof(AliasBase), nameof(AliasBase.Echo), typeof(AliasChild), nameof(AliasChild.Echo), null);
+        Assert.Throws<ArgumentException>(() => MethodDetourSupport.ValidateReplacement(target, replacement));
+    }
+
+    class AliasBase
+    {
+        public static int Echo(int input) => input;
+    }
+
+    sealed class AliasChild : AliasBase { }
+
+    [Test]
     public void NamedDetour_SelectsTheMatchingCallbackConvention()
     {
         var type = typeof(DetourRuntimeTests);

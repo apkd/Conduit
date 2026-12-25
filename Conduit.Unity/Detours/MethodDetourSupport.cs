@@ -118,13 +118,14 @@ namespace Conduit
         {
             if (replacement == null)
                 throw new ArgumentNullException(nameof(replacement));
-            if (target.Equals(replacement))
-                throw new ArgumentException("A method cannot replace itself.", nameof(replacement));
             if (!replacement.IsStatic)
                 throw new ArgumentException("The replacement must be static, with an explicit receiver for instance targets.", nameof(replacement));
             // generated MCP replacements are loaded from verified assembly bytes and have no file location.
             if (GetUnsupportedReason(replacement, MethodRole.Replacement) is { } reason)
                 throw new NotSupportedException(reason);
+            // Inherited methods can have different ReflectedTypes but share the same implementation.
+            if (target.MethodHandle.Equals(replacement.MethodHandle))
+                throw new ArgumentException("A method cannot replace itself.", nameof(replacement));
 
             ValidateSignature(target, replacement);
         }
