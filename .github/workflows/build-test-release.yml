@@ -412,6 +412,8 @@ jobs:
       fail-fast: false
       matrix:
         UNITY_VERSION: [
+          # 7.0 beta
+          &unity-coreclr 7000.0.0b2,
           # 6.7 LTS
           &unity-platform 6000.7.0f1,
           # 6.6
@@ -449,7 +451,7 @@ jobs:
           published as check annotations even when the Unity command fails; the original command
           outcome or missing reports then fail the job.
 
-          This is one entry in the Unity 6 matrix. Standalone player behavior is tested
+          This is one entry in the matrix of Unity versions. Standalone player behavior is tested
           by the player jobs; native Windows Editor behavior runs in a separate job.
 
           > The version-scoped GHCR BuildKit cache shortens image construction. It is disposable
@@ -677,10 +679,15 @@ jobs:
 
   test-unity-editor-windows:
     needs: build
+    name: test-unity-editor-windows (${{ matrix.UNITY_VERSION }})
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
     env:
-      UNITY_VERSION: *unity-platform
+      UNITY_VERSION: ${{ matrix.UNITY_VERSION }}
 
     steps:
       - name: Describe job
@@ -810,7 +817,7 @@ jobs:
       - uses: dorny/test-reporter@v3
         if: ${{ !cancelled() && steps.windows-unity-test-results.outputs.found == 'true' }}
         with:
-          name: Unity EditMode Test Results (Windows)
+          name: Unity EditMode Test Results (Windows, ${{ env.UNITY_VERSION }})
           reporter: dotnet-nunit
           path: test-results/unity-editmode-windows.xml
           fail-on-error: false
@@ -841,11 +848,16 @@ jobs:
 
   build-player-linux:
     needs: version
+    name: build-player-linux (${{ matrix.UNITY_VERSION }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
     env:
       PROJECT: /ConduitPlayerCI
-      UNITY_VERSION: *unity-platform
+      UNITY_VERSION: ${{ matrix.UNITY_VERSION }}
 
     steps:
       - name: Describe job
@@ -858,9 +870,9 @@ jobs:
           current package + player manifest
                     ↓
           Unity ${{ env.UNITY_VERSION }} in Docker
-          development · StandaloneLinux64 · Mono · runtime bridge enabled
+          development · StandaloneLinux64 · Mono, or CoreCLR in Unity 7 · runtime bridge enabled
                     ↓
-          complete test-player-linux workflow artifact
+          complete test-player-linux-${{ env.UNITY_VERSION }} workflow artifact
                     ↓
           test-player-linux (launch and MCP E2E)
           ```
@@ -940,15 +952,20 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: test-player-linux
+          name: test-player-linux-${{ env.UNITY_VERSION }}
           path: ${{ runner.temp }}/player-linux
 
   build-player-windows:
     needs: version
+    name: build-player-windows (${{ matrix.UNITY_VERSION }})
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
     env:
-      UNITY_VERSION: *unity-platform
+      UNITY_VERSION: ${{ matrix.UNITY_VERSION }}
 
     steps:
       - name: Describe job
@@ -958,11 +975,11 @@ jobs:
           ### One Windows build, two runtime environments
 
           Unity ${{ env.UNITY_VERSION }} builds the fixture scene on a Windows runner using these settings:
-          development player, `StandaloneWindows64`, Mono, embedded package, and
+          development player, `StandaloneWindows64`, Mono (CoreCLR in Unity 7), embedded package, and
           `CONDUIT_INCLUDE_IN_DEBUG_BUILDS` enabled.
 
           ```text
-          test-player-windows artifact
+          test-player-windows-${{ env.UNITY_VERSION }} artifact
           ├─ native Windows player E2E
           └─ Ubuntu + UMU-Proton player E2E
           ```
@@ -1052,13 +1069,18 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: test-player-windows
+          name: test-player-windows-${{ env.UNITY_VERSION }}
           path: ${{ runner.temp }}/player-windows
 
   test-player-linux:
     needs: [build, build-player-linux]
+    name: test-player-linux (${{ matrix.UNITY_VERSION }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
 
     steps:
       - name: Describe job
@@ -1095,7 +1117,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: test-player-linux
+          name: test-player-linux-${{ matrix.UNITY_VERSION }}
           path: ${{ runner.temp }}/conduit-player
 
       - name: Run Linux player E2E
@@ -1113,8 +1135,13 @@ jobs:
 
   test-player-windows:
     needs: [build, build-player-windows]
+    name: test-player-windows (${{ matrix.UNITY_VERSION }})
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
 
     steps:
       - name: Describe job
@@ -1127,7 +1154,7 @@ jobs:
           | ------------ | -------------------------------------------------- |
           | E2E driver   | .NET on the Windows hosted runner                  |
           | MCP server   | downloaded `conduit-win-x64.exe`                   |
-          | Unity player | downloaded `test-player-windows` development build |
+          | Unity player | downloaded Unity ${{ matrix.UNITY_VERSION }} development build |
 
           The shared player scenario covers endpoint discovery and project association, status/help,
           scene reads and mutation, reflection, compiled `execute_code`, screenshot and Editor-only
@@ -1152,7 +1179,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: test-player-windows
+          name: test-player-windows-${{ matrix.UNITY_VERSION }}
           path: ${{ runner.temp }}/conduit-player
 
       - name: Run Windows player E2E
@@ -1164,8 +1191,13 @@ jobs:
 
   test-player-proton:
     needs: [build, build-player-windows]
+    name: test-player-proton (${{ matrix.UNITY_VERSION }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        UNITY_VERSION: [*unity-platform, *unity-coreclr]
 
     steps:
       - name: Describe job
@@ -1237,7 +1269,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: test-player-windows
+          name: test-player-windows-${{ matrix.UNITY_VERSION }}
           path: ${{ runner.temp }}/conduit-player
 
       - name: Run Proton player E2E

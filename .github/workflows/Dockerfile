@@ -14,7 +14,6 @@ ENV INSTALL_ROOT=/opt/unity \
     UNITY_HOME=/opt/unity \
     UNITY_VERSION=${UNITY_VERSION} \
     PROJECT=${PROJECT} \
-    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
     UNITY_THISISABUILDMACHINE=1 \
     PATH="/usr/local/bin:${PATH}"
 
@@ -138,7 +137,7 @@ download_and_extract "$EDITOR_URL" "/tmp/unity_editor.tar.xz"
 # Xvfb needs the OpenGL fallback that HDRP disables on Linux.
 # Unity renamed the cross-platform 3D template to urp-blank in 6000.6.
 TEMPLATES="$DEST/Editor/Data/Resources/PackageManager/ProjectTemplates"
-for PROJECT_TEMPLATE in "$TEMPLATES"/com.unity.template.urp-blank-*.tgz "$TEMPLATES"/com.unity.template.3d-cross-platform-*.tgz; do
+for PROJECT_TEMPLATE in "$TEMPLATES"/com.unity.template.urp-blank*.tgz "$TEMPLATES"/com.unity.template.3d-cross-platform-*.tgz; do
   [ -f "$PROJECT_TEMPLATE" ] && break
 done
 if [ ! -f "$PROJECT_TEMPLATE" ]; then
@@ -369,7 +368,6 @@ ENV INSTALL_ROOT=/opt/unity \
     UNITY_HOME=/opt/unity \
     UNITY_VERSION=${UNITY_VERSION} \
     PROJECT=${PROJECT} \
-    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
     UNITY_THISISABUILDMACHINE=1 \
     PATH="/usr/local/bin:${PATH}"
 

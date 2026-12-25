@@ -27,6 +27,10 @@ nupkg/
 *.userosscache
 *.sln.docstates
 
+# Unity 7 writes these next to each asmdef
+*.gen.csproj
+*.gen.csproj.meta
+
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/
