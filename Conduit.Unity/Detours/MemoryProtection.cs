@@ -23,7 +23,7 @@ namespace Conduit
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 if (!VirtualProtect(address, (UIntPtr)(uint)length, PageExecuteReadWrite, out var oldProtection))
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualProtect could not make Mono JIT code writable.");
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualProtect could not make JIT code writable.");
                 try
                 {
                     write();
@@ -50,7 +50,7 @@ namespace Conduit
             long end = (address.ToInt64() + length + pageSize - 1) & -pageSize;
             ulong size = checked((ulong)(end - start));
             if (mprotect((IntPtr)start, (UIntPtr)size, ProtRead | ProtWrite | ProtExecute) != 0)
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "mprotect could not make Mono JIT code writable.");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "mprotect could not make JIT code writable.");
             try
             {
                 write();
@@ -92,7 +92,7 @@ namespace Conduit
                        | (permissions.Length > 2 && permissions[2] == 'x' ? ProtExecute : 0);
             }
 
-            throw new InvalidOperationException("The Mono JIT memory mapping was not found in /proc/self/maps.");
+            throw new InvalidOperationException("The JIT memory mapping was not found in /proc/self/maps.");
         }
 
         [DllImport("libc", SetLastError = true)]

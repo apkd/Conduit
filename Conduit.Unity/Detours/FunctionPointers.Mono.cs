@@ -1,3 +1,4 @@
+#if !ENABLE_CORECLR
 #nullable enable
 
 using System;
@@ -12,7 +13,7 @@ namespace Conduit
     /// needed for generated C# and detour validation. Read the native MonoType signature to retain parameter
     /// types, calling conventions, and by-reference modifiers. Native access stays in this helper.
     /// </remarks>
-    static class MonoSignature
+    static class FunctionPointers
     {
         enum SignaturePosition { Parameter, Return }
 
@@ -22,17 +23,18 @@ namespace Conduit
         public static bool IsFunctionPointer(Type type)
             => type.FullName == "System.MonoFNPtrFakeClass";
 
-        internal static bool FunctionPointersMatch(Type left, Type right)
+        internal static bool Match(Type left, Type right)
         {
             var api = exports.Value;
             // compare native metadata, not formatted names that could hide distinct types from different assemblies.
-            return api.SignaturesEqual(
-                api.TypeGetSignature(left.TypeHandle.Value),
-                api.TypeGetSignature(right.TypeHandle.Value)
-            ) != 0;
+            var leftSignature = api.TypeGetSignature(left.TypeHandle.Value);
+            var rightSignature = api.TypeGetSignature(right.TypeHandle.Value);
+            return api.SignaturesEqual(leftSignature, rightSignature) != 0
+                   && api.SignatureGetCallConvention(leftSignature) == api.SignatureGetCallConvention(rightSignature);
         }
 
-        public static string FormatFunctionPointer(Type type)
+        /// <param name="formatType">Not used, because Mono does not provide the types in the signature as reflection objects.</param>
+        public static string Format(Type type, Func<Type, string> formatType)
         {
             var api = exports.Value;
             var monoType = type.TypeHandle.Value;
@@ -376,3 +378,4 @@ namespace Conduit
         }
     }
 }
+#endif

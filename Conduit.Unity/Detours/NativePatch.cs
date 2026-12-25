@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -52,14 +53,17 @@ namespace Conduit
             return new(target.Start, saved, desired, PatchKind.Absolute);
         }
 
-        internal static void Install(PatchPlan previous, PatchPlan next)
-            => Write(previous.Address, previous.Installed, next.Installed);
+        /// <param name="previous">An installed patch of the same body that this one replaces.</param>
+        internal static PatchPlan Install(JitCode target, MethodInfo replacement, PatchPlan? previous = null)
+        {
+            // a second patch must retain the first implementation's bytes, not save the jump being replaced
+            var plan = Plan(target, JitCompiler.GetCode(replacement).Start, previous?.Original);
+            Write(plan.Address, previous?.Installed ?? plan.Original, plan.Installed);
+            return plan;
+        }
 
         internal static void Restore(PatchPlan plan)
             => Write(plan.Address, plan.Installed, plan.Original);
-
-        internal static bool IsInstalled(PatchPlan plan)
-            => Read(plan.Address, plan.Installed.Length).AsSpan().SequenceEqual(plan.Installed);
 
         static void Write(IntPtr address, byte[] expected, byte[] desired)
         {

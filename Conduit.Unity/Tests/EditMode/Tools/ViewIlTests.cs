@@ -10,6 +10,17 @@ using NUnit.Framework;
 
 public sealed class ViewIlTests
 {
+#if ENABLE_CORECLR
+    [Test]
+    public void FunctionPointersShowConventionsInSignaturesAndCalls()
+    {
+        const string callbacks = "Dictionary<int,delegate* unmanaged[Stdcall, SuppressGCTransition]<out int, in int, void>[]>";
+        Assert.That(Inspect(nameof(ConduitReflectSignatureFixture)), Does.Contain(callbacks));
+        var method = Inspect(nameof(ConduitReflectSignatureFixture) + ".Callbacks"); // calls itself
+        Assert.That(method.Split(callbacks), Has.Length.EqualTo(3), method);
+    }
+#endif
+
     [Test]
     public void TypeOutlineContainsDeclarationsAndLayoutWithoutBodies()
     {

@@ -2,13 +2,13 @@
 
 using System;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using Conduit;
 using NUnit.Framework;
+using UnityEngine;
 
 public sealed partial class DetourRuntimeTests
 {
@@ -16,7 +16,7 @@ public sealed partial class DetourRuntimeTests
     static int replacementStorage = 29;
 
     [Test]
-    public void NativePatch_ReplacesAndRestoresMonoMethodEntry()
+    public void NativePatch_ReplacesAndRestoresMethodEntry()
     {
         Assert.That(Target(1), Is.EqualTo(2));
         WithPatch(nameof(Target), nameof(Replacement), () =>
@@ -56,7 +56,7 @@ public sealed partial class DetourRuntimeTests
     }
 
     [Test]
-    public void MonoAssemblyAccess_EnablesPrivateMemberBindingForGeneratedAssembly()
+    public void PrivateAccess_EnablesPrivateMemberBindingForGeneratedAssembly()
     {
         var assembly = AssemblyBuilder.DefineDynamicAssembly(
             new("ConduitDetourAccessTest_" + Guid.NewGuid().ToString("N")),
@@ -77,7 +77,7 @@ public sealed partial class DetourRuntimeTests
         method.GetILGenerator().Emit(OpCodes.Ret);
         var generated = type.CreateType();
 
-        MonoAssemblyAccess.EnablePrivateAccess(assembly);
+        PrivateAccess.Enable(assembly, typeof(DetourAccessProbe).Assembly);
         Assert.That(generated.GetMethod("Read")!.Invoke(null, null), Is.EqualTo(DetourAccessProbe.ExpectedValue));
     }
 
@@ -86,50 +86,38 @@ public sealed partial class DetourRuntimeTests
     {
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
         var target = typeof(DetourRuntimeTests).GetMethod(nameof(Target), flags)!;
-        var assemblyName = new AssemblyName("ConduitDetourRuntimeTest_" + Guid.NewGuid().ToString("N"));
-        var fileName = assemblyName.Name + ".dll";
-        var directory = Path.Combine(Path.GetTempPath(), assemblyName.Name);
-        Directory.CreateDirectory(directory);
-
-#pragma warning disable 618
-        var assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(
-            assemblyName,
-            AssemblyBuilderAccess.RunAndSave,
-            directory
-        );
-#pragma warning restore 618
-        var module = assembly.DefineDynamicModule("main", fileName);
-        var generatedTypeName = "ConduitGenerated.Detours.RuntimeTest";
-        var type = module.DefineType(
-            generatedTypeName,
-            TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed
-        );
-        var replacement = type.DefineMethod(
-            "Replace",
-            MethodAttributes.Public | MethodAttributes.Static,
-            typeof(int),
-            new[] { typeof(int) }
-        );
-        replacement.SetImplementationFlags(MethodImplAttributes.NoInlining);
-        replacement.GetILGenerator().Emit(OpCodes.Ldarg_0);
-        replacement.GetILGenerator().Emit(OpCodes.Ldc_I4, 200);
-        replacement.GetILGenerator().Emit(OpCodes.Add);
-        replacement.GetILGenerator().Emit(OpCodes.Ret);
-        var accessProbe = type.DefineMethod(
-            "AccessProbe",
-            MethodAttributes.Public | MethodAttributes.Static,
-            typeof(int),
-            Type.EmptyTypes
-        );
-        accessProbe.GetILGenerator().Emit(
-            OpCodes.Call,
-            typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod
-        );
-        accessProbe.GetILGenerator().Emit(OpCodes.Ret);
-        type.CreateType();
-        assembly.Save(fileName);
-
-        var image = File.ReadAllBytes(Path.Combine(directory, fileName));
+        const string generatedTypeName = "ConduitGenerated.Detours.RuntimeTest";
+        var name = "ConduitDetourRuntimeTest_" + Guid.NewGuid().ToString("N");
+        var image = EmittedAssembly.Build(name, module =>
+        {
+            var type = module.DefineType(
+                generatedTypeName,
+                TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed
+            );
+            var replacement = type.DefineMethod(
+                "Replace",
+                MethodAttributes.Public | MethodAttributes.Static,
+                typeof(int),
+                new[] { typeof(int) }
+            );
+            replacement.SetImplementationFlags(MethodImplAttributes.NoInlining);
+            replacement.GetILGenerator().Emit(OpCodes.Ldarg_0);
+            replacement.GetILGenerator().Emit(OpCodes.Ldc_I4, 200);
+            replacement.GetILGenerator().Emit(OpCodes.Add);
+            replacement.GetILGenerator().Emit(OpCodes.Ret);
+            var accessProbe = type.DefineMethod(
+                "AccessProbe",
+                MethodAttributes.Public | MethodAttributes.Static,
+                typeof(int),
+                Type.EmptyTypes
+            );
+            accessProbe.GetILGenerator().Emit(
+                OpCodes.Call,
+                typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod
+            );
+            accessProbe.GetILGenerator().Emit(OpCodes.Ret);
+            type.CreateType();
+        });
         var mvid = target.Module.ModuleVersionId.ToString("N");
         var token = target.MetadataToken.ToString(CultureInfo.InvariantCulture);
 
@@ -143,7 +131,7 @@ public sealed partial class DetourRuntimeTests
             image,
             null,
             generatedTypeName,
-            fileName
+            name + ".dll"
         );
 
         try
@@ -191,8 +179,6 @@ public sealed partial class DetourRuntimeTests
         finally
         {
             Execute("restore");
-            File.Delete(Path.Combine(directory, fileName));
-            Directory.Delete(directory);
         }
 
         Assert.That(Target(1), Is.EqualTo(2));
@@ -338,19 +324,15 @@ public sealed partial class DetourRuntimeTests
                                                      | System.Reflection.BindingFlags.Instance
                                                      | System.Reflection.BindingFlags.Public
                                                      | System.Reflection.BindingFlags.NonPublic;
-        var target = MonoJit.GetCode(targetType.GetMethod(targetName, flags)!);
-        var replacement = MonoJit.GetCode(typeof(DetourRuntimeTests).GetMethod(replacementName, flags)!);
-        var plan = NativePatch.Plan(target, replacement.Start);
-        var original = new PatchPlan(plan.Address, plan.Original, plan.Original, plan.Kind);
+        var target = JitCompiler.GetCode(targetType.GetMethod(targetName, flags)!);
+        var patch = NativePatch.Install(target, typeof(DetourRuntimeTests).GetMethod(replacementName, flags)!);
         try
         {
-            NativePatch.Install(original, plan);
             assertion();
         }
         finally
         {
-            if (NativePatch.IsInstalled(plan))
-                NativePatch.Restore(plan);
+            NativePatch.Restore(patch);
         }
     }
 
@@ -362,6 +344,18 @@ public sealed partial class DetourRuntimeTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public int Target(int value) => Offset + value;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public Matrix4x4 Scale(float factor) => Matrix4x4.Scale(Vector3.one * (Offset + factor));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public Vector3 Move(Vector3 delta, string axis) => delta + Vector3.one * Offset;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public unsafe Vector3 Apply(delegate*<int, int> first, ref delegate*<int, int> second, int* third, Func<delegate*<int, int>[]> more)
+            => Vector3.zero;
+
+        public unsafe Vector3 Combine((int, delegate*<int, int>[]) pair) => Vector3.zero;
     }
 
     struct ValueReceiver
@@ -372,5 +366,8 @@ public sealed partial class DetourRuntimeTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public int Target(int value) => Offset + value;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public Matrix4x4 Scale(float factor) => Matrix4x4.Scale(Vector3.one * (Offset + factor));
     }
 }

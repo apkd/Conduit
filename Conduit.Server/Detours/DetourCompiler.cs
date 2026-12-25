@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Conduit;
 
-/// <summary>Resolves a loaded Mono method and compiles an ABI-identical replacement.</summary>
+/// <summary>Resolves a loaded method and compiles an ABI-identical replacement.</summary>
 public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
 {
     internal async Task<PreparedDetour> PrepareAsync(
@@ -172,16 +172,7 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
         SnippetCompilationEngine.Output CompileWithReferences(
             MetadataReference[] activeReferences)
         {
-            var compilation = Compile(
-                method,
-                typeName,
-                artifact.FileName,
-                parsed,
-                activeReferences,
-                defaultUsings,
-                inferredNamespaces,
-                asyncMode
-            );
+            var compilation = Compile();
             if (SnippetCompilationEngine.HasAnyError(
                     compilation.Diagnostics,
                     "CS4032",
@@ -189,16 +180,7 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
                 ))
             {
                 asyncMode = true;
-                compilation = Compile(
-                    method,
-                    typeName,
-                    artifact.FileName,
-                    parsed,
-                    activeReferences,
-                    defaultUsings,
-                    inferredNamespaces,
-                    asyncMode
-                );
+                compilation = Compile();
             }
 
             for (var attempt = 0;
@@ -215,19 +197,28 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
                     break;
 
                 inferredNamespaces.AddRange(inferred);
-                compilation = Compile(
-                    method,
-                    typeName,
-                    artifact.FileName,
-                    parsed,
-                    activeReferences,
-                    defaultUsings,
-                    inferredNamespaces,
-                    asyncMode
-                );
+                compilation = Compile();
             }
 
             return compilation;
+
+            SnippetCompilationEngine.Output Compile()
+                => SnippetCompilationEngine.Emit(
+                    "ConduitDetour_",
+                    DetourSourceBuilder.BuildSource(
+                        method,
+                        typeName,
+                        artifact.FileName,
+                        parsed,
+                        defaultUsings,
+                        inferredNamespaces,
+                        asyncMode
+                    ),
+                    artifact.FileName,
+                    activeReferences,
+                    OptimizationLevel.Release,
+                    sessionCache.PrivateAccessAttributes
+                );
         }
     }
 
@@ -267,31 +258,6 @@ public sealed class DetourCompiler(SnippetCompiler snippetCompiler)
                 method.ReplacementDeclaration,
             ],
         };
-
-    static SnippetCompilationEngine.Output Compile(
-        MethodTarget method,
-        string typeName,
-        string sourceFileName,
-        SnippetParseResult parsed,
-        MetadataReference[] references,
-        IReadOnlyList<string> defaultUsings,
-        IReadOnlyCollection<string> inferredNamespaces,
-        bool async)
-        => SnippetCompilationEngine.Emit(
-            "ConduitDetour_",
-            DetourSourceBuilder.BuildSource(
-                method,
-                typeName,
-                sourceFileName,
-                parsed,
-                defaultUsings,
-                inferredNamespaces,
-                async
-            ),
-            sourceFileName,
-            references,
-            OptimizationLevel.Release
-        );
 
     static ToolExecutionResult ExceptionResult(string diagnostic) =>
         new() { Outcome = ToolOutcome.Exception, Diagnostic = diagnostic };

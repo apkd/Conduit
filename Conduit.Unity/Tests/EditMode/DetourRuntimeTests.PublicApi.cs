@@ -1,10 +1,17 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Conduit;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
 
 public sealed partial class DetourRuntimeTests
 {
@@ -70,6 +77,102 @@ public sealed partial class DetourRuntimeTests
             Assert.That(receiver.Target(7), Is.EqualTo(ReferenceReceiverReplacement(receiver, 7)));
         }
     }
+
+    // .NET compiles these methods again while the test calls them, because they are not part of a script or package
+    [Test]
+    public async Task MethodDetour_StaysWhenAMethodIsCompiledAgain()
+    {
+        object bounds = new Bounds(Vector3.one, Vector3.one);
+        object content = new GUIContent("content");
+        Func<long, string> format = EditorUtility.FormatBytes; // a direct call can be inlined
+        var calls = new Func<string>[] { bounds.ToString, content.ToString, () => format(5000L) };
+        var originals = calls.Select(static call => call()).ToArray();
+        using (new MethodDetour(typeof(Bounds).GetMethod(nameof(ToString), Type.EmptyTypes)!, Method(nameof(BoundsReplacement))))
+        using (new MethodDetour(typeof(GUIContent).GetMethod(nameof(ToString))!, Method(nameof(ContentReplacement))))
+        using (new MethodDetour(typeof(EditorUtility).GetMethod(nameof(EditorUtility.FormatBytes), new[] { typeof(long) })!, Method(nameof(FormatReplacement))))
+        {
+            for (var time = Stopwatch.StartNew(); time.ElapsedMilliseconds < 1000; await Task.Delay(5))
+                for (var count = 0; count < 40; count++)
+                    foreach (var call in calls)
+                        call();
+            await Task.Delay(500);
+            Assert.That(calls.Select(static call => call()), Is.All.EqualTo("replaced"));
+        }
+        Assert.That(calls.Select(static call => call()), Is.EqualTo(originals));
+    }
+
+    // both runtimes pass the address for a large result after the receiver, but before the parameters of a static method
+    [Test]
+    public void MethodDetour_ReturnsStructsFromInstanceMethods()
+    {
+        var receiver = new ReferenceReceiver(4);
+        var value = new ValueReceiver(5);
+        var original = receiver.Scale(2);
+        using (new MethodDetour(typeof(ReferenceReceiver).GetMethod(nameof(ReferenceReceiver.Scale))!, Method(nameof(ReferenceScaleReplacement))))
+        using (new MethodDetour(typeof(ReferenceReceiver).GetMethod(nameof(ReferenceReceiver.Move))!, Method(nameof(MoveReplacement))))
+        using (new MethodDetour(typeof(ValueReceiver).GetMethod(nameof(ValueReceiver.Scale))!, Method(nameof(ValueScaleReplacement))))
+        {
+            Assert.That(receiver.Scale(2), Is.EqualTo(ReferenceScaleReplacement(receiver, 2)));
+            Assert.That(receiver.Move(Vector3.up, "axis"), Is.EqualTo(MoveReplacement(receiver, Vector3.up, "axis")));
+            Assert.That(value.Scale(2), Is.EqualTo(ValueScaleReplacement(ref value, 2)));
+            Assert.That((receiver.Offset, value.Offset), Is.EqualTo((4, 5)));
+        }
+        Assert.That(receiver.Scale(2), Is.EqualTo(original));
+    }
+
+    static Matrix4x4 ReferenceScaleReplacement(ReferenceReceiver @this, float factor) => Matrix4x4.Translate(Vector3.one * (@this.Offset * factor));
+    static Matrix4x4 ValueScaleReplacement(ref ValueReceiver @this, float factor) => Matrix4x4.Translate(Vector3.right * (@this.Offset * factor));
+    static Vector3 MoveReplacement(ReferenceReceiver @this, Vector3 delta, string axis) => delta * (@this.Offset + axis.Length);
+
+    [Test]
+    public unsafe void MethodDetour_ReturnsStructsFromMethodsWithPointers()
+    {
+        var receiver = new ReferenceReceiver(4);
+        delegate*<int, int> increment = &Increment;
+        var number = 7;
+        Func<delegate*<int, int>[]> more = static () => new delegate*<int, int>[] { &Increment };
+        var types = ReflectionQueryEngine.LoadIndexForHelpers().Count;
+        using (new MethodDetour(typeof(ReferenceReceiver).GetMethod(nameof(ReferenceReceiver.Apply))!, Method(nameof(ApplyReplacement))))
+            Assert.That(receiver.Apply(increment, ref increment, &number, more), Is.EqualTo(new Vector3(5, 6, 8)));
+        Assert.That(ReflectionQueryEngine.LoadIndexForHelpers().Count, Is.EqualTo(types), "Agents find the types that detours need.");
+    }
+
+    static unsafe Vector3 ApplyReplacement(
+        ReferenceReceiver @this, delegate*<int, int> first, ref delegate*<int, int> second, int* third, Func<delegate*<int, int>[]> more)
+        => new(first(@this.Offset), second(5), more()[0](*third));
+
+    [Test]
+    public void MethodDetour_RejectsStructsThatContainFunctionPointers()
+        => Assert.Throws<NotSupportedException>(() =>
+            new MethodDetour(typeof(ReferenceReceiver).GetMethod(nameof(ReferenceReceiver.Combine))!, Method(nameof(CombineReplacement))));
+
+    static unsafe Vector3 CombineReplacement(ReferenceReceiver @this, (int, delegate*<int, int>[]) pair) => Vector3.one;
+
+    [Test]
+    public void VirtualEngineMethodsNeedNoCallBeforeTheirFirstDetour()
+    {
+        var methods = typeof(Transform).Assembly.GetTypes()
+            .Where(static type => type is { IsClass: true, ContainsGenericParameters: false })
+            .SelectMany(static type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            .Where(static method => method is { IsVirtual: true, IsAbstract: false, ContainsGenericParameters: false } && method.GetMethodBody() != null)
+            .ToArray();
+        Assert.That(methods, Is.Not.Empty);
+        foreach (var method in methods)
+            Assert.DoesNotThrow(() => JitCompiler.GetCode(method));
+    }
+
+#if ENABLE_CORECLR
+    [Test]
+    public void MethodDetour_RejectsMethodsThatNativeCodeCalls()
+        => Assert.Throws<NotSupportedException>(() => new MethodDetour(Method(nameof(NativeCallback)), Method(nameof(Replacement))));
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    static int NativeCallback(int value) => value;
+#endif
+
+    static string BoundsReplacement(ref Bounds @this) => "replaced";
+    static string ContentReplacement(GUIContent @this) => "replaced";
+    static string FormatReplacement(long bytes) => "replaced";
 
     [Test]
     public void MethodDetour_ReportsMissingNamesWithoutChangingTheTarget()
@@ -173,6 +276,27 @@ public sealed partial class DetourRuntimeTests
 
     static MethodInfo Method(string name)
         => typeof(DetourRuntimeTests).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    [TestCase(nameof(OutCallback), nameof(SameCallback), true)]
+    [TestCase(nameof(OutCallback), nameof(StdcallCallback), false)]
+    [TestCase(nameof(OutCallback), nameof(InCallback), false)]
+    [TestCase(nameof(OutCallback), nameof(RefCallback), false)]
+    [TestCase(nameof(CallbackList), nameof(SameCallbackList), true)]
+    [TestCase(nameof(CallbackList), nameof(StdcallCallbackList), false)]
+    public void MethodDetour_ComparesConventionsAndModifiersOfFunctionPointers(string target, string replacement, bool matches)
+        => Assert.That(
+            () => MethodDetourSupport.ValidateReplacement(Method(target), Method(replacement)),
+            matches ? Throws.Nothing : Throws.ArgumentException
+        );
+
+    static unsafe void OutCallback(delegate* unmanaged[Cdecl]<out int, void> callback) { }
+    static unsafe void SameCallback(delegate* unmanaged[Cdecl]<out int, void> callback) { }
+    static unsafe void StdcallCallback(delegate* unmanaged[Stdcall]<out int, void> callback) { }
+    static unsafe void InCallback(delegate* unmanaged[Cdecl]<in int, void> callback) { }
+    static unsafe void RefCallback(delegate* unmanaged[Cdecl]<ref int, void> callback) { }
+    static unsafe void CallbackList(List<delegate* unmanaged[Cdecl]<int, void>[]> callbacks) { }
+    static unsafe void SameCallbackList(List<delegate* unmanaged[Cdecl]<int, void>[]> callbacks) { }
+    static unsafe void StdcallCallbackList(List<delegate* unmanaged[Stdcall]<int, void>[]> callbacks) { }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static int OverloadedTarget(int value) => value + 1;

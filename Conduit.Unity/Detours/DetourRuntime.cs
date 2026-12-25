@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 
 namespace Conduit
 {
@@ -21,6 +22,9 @@ namespace Conduit
         // tokens identify methods within a module; the MVID keeps separately compiled modules distinct.
         static readonly Dictionary<(Guid ModuleVersionId, int MetadataToken), ActiveDetour> active = new();
         static string[] activeMethodNames = Array.Empty<string>();
+        static readonly TimeSpan moveCheckInterval = TimeSpan.FromMilliseconds(10);
+        static readonly Timer moveCheck = new(static _ => CheckMovedTargets());
+        static SynchronizationContext? installer;
 
         internal static int ActiveCount
         {
@@ -137,7 +141,7 @@ namespace Conduit
                     }
                 }
 
-                RebuildActiveMethodNames();
+                OnActiveChanged();
 
                 if (failures is { Count: > 0 })
                     throw new AggregateException("One or more method detours could not be restored.", failures);
@@ -145,8 +149,10 @@ namespace Conduit
             }
         }
 
-        static void RebuildActiveMethodNames()
+        static void OnActiveChanged()
         {
+            ScheduleCheck();
+
             if (active.Count == 0)
             {
                 activeMethodNames = Array.Empty<string>();
@@ -168,32 +174,91 @@ namespace Conduit
                 return active.TryGetValue(key, out var detour) ? detour : null;
         }
 
+        /// <summary>
+        /// Looks for methods of Unity or .NET that .NET has compiled again. That happens up to twice for a method that is called often.
+        /// Only the thread that installs detours moves the jumps, because it cannot be inside of such a method at the same time.
+        /// Until then, calls reach the original.
+        /// </summary>
+        static void CheckMovedTargets()
+        {
+            lock (gate)
+                try
+                {
+                    if (active.Values.Any(static detour => detour.HasMoved))
+                    {
+                        (installer ?? new()).Post(static _ => FollowMovedTargets(), null);
+                        return;
+                    }
+                }
+                catch (Exception) { } // it would end the process here. the next check tries again.
+            ScheduleCheck();
+        }
+
+        static void FollowMovedTargets()
+        {
+            lock (gate)
+                try
+                {
+                    foreach (var detour in active.Values)
+                        detour.Follow();
+                }
+                finally
+                {
+                    ScheduleCheck();
+                }
+        }
+
+        static void ScheduleCheck()
+        {
+            lock (gate)
+                moveCheck.Change(
+                    active.Values.Any(static detour => detour.CanMove) ? moveCheckInterval : Timeout.InfiniteTimeSpan,
+                    Timeout.InfiniteTimeSpan
+                );
+        }
+
         /// <summary>Retains the installed code and acts as the ownership token held by a disposable handle.</summary>
         internal sealed class ActiveDetour
         {
             internal ActiveDetour(
                 (Guid ModuleVersionId, int MetadataToken) key,
+                MethodInfo target,
                 MethodInfo replacementMethod,
                 PatchPlan patch,
+                bool canMove,
                 string canonicalName,
                 string displayName,
                 DetourSnapshot? snapshot = null)
             {
                 Key = key;
+                Target = target;
                 ReplacementMethod = replacementMethod; // keeps the generated JIT body alive
                 Patch = patch;
+                CanMove = canMove;
                 CanonicalName = canonicalName;
                 DisplayName = displayName;
                 Snapshot = snapshot;
             }
 
             internal (Guid ModuleVersionId, int MetadataToken) Key { get; }
+            MethodInfo Target { get; }
             internal MethodInfo ReplacementMethod { get; }
-            internal PatchPlan Patch { get; }
+            internal PatchPlan Patch { get; private set; }
+            internal bool CanMove { get; }
+            internal bool HasMoved => CanMove && JitCompiler.GetCode(Target).Start != Patch.Address;
             internal string CanonicalName { get; }
             internal string DisplayName { get; }
             internal DetourSnapshot? Snapshot { get; }
             internal bool IsCallerOwned => Snapshot == null;
+
+            internal void Follow()
+            {
+                if (!HasMoved)
+                    return;
+                var previous = Patch;
+                Patch = NativePatch.Install(JitCompiler.GetCode(Target), ReplacementMethod);
+                NativePatch.Restore(previous);
+            }
         }
     }
 }

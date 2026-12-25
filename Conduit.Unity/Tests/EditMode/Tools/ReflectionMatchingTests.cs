@@ -1,7 +1,6 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -164,26 +163,13 @@ public sealed class ReflectionMatchingTests
         Assert.Throws<InvalidOperationException>(() => ConduitReflect.Type(displayName));
 
         static Type LoadNested(string outerName)
-        {
-            string name = "ConduitShadow_" + Guid.NewGuid().ToString("N");
-            string path = Path.Combine(Path.GetTempPath(), name + ".dll");
-            try
+            => CompiledAssembly.Load(EmittedAssembly.Build("ConduitShadow_" + Guid.NewGuid().ToString("N"), module =>
             {
-                var assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(
-                    new AssemblyName(name), AssemblyBuilderAccess.RunAndSave, Path.GetTempPath());
-                var outer = assembly.DefineDynamicModule(name, name + ".dll")
-                    .DefineType(outerName, TypeAttributes.Public | TypeAttributes.Sealed);
+                var outer = module.DefineType(outerName, TypeAttributes.Public | TypeAttributes.Sealed);
                 var inner = outer.DefineNestedType("Inner", TypeAttributes.NestedPublic | TypeAttributes.Sealed);
                 outer.CreateType();
                 inner.CreateType();
-                assembly.Save(name + ".dll");
-                return Assembly.Load(File.ReadAllBytes(path)).GetType(outerName + "+Inner")!;
-            }
-            finally
-            {
-                File.Delete(path);
-            }
-        }
+            }), null).GetType(outerName + "+Inner")!;
     }
 
     [Test]

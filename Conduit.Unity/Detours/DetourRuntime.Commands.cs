@@ -3,6 +3,7 @@
 using System;
 using System.Globalization;
 using System.Reflection;
+using System.Threading;
 
 namespace Conduit
 {
@@ -17,8 +18,8 @@ namespace Conduit
         {
             MethodDetourSupport.ValidateReplacement(target, replacement);
             // planning compiles both bodies and checks jump reach without writing into the target.
-            var targetCode = MonoJit.GetCode(target);
-            var replacementCode = MonoJit.GetCode(replacement);
+            var targetCode = JitCompiler.GetCode(target);
+            var replacementCode = JitCompiler.GetCode(DetourForwarder.MatchTarget(target, replacement));
             var existing = GetActive(key);
             NativePatch.Plan(targetCode, replacementCode.Start, existing?.Patch.Original); // validates without changing the target
             var result = $"Method: {canonicalName}\n"
@@ -93,15 +94,15 @@ namespace Conduit
             ActiveDetour? existing = null,
             DetourSnapshot? snapshot = null)
         {
-            var targetCode = MonoJit.GetCode(target);
-            var replacementCode = MonoJit.GetCode(replacement);
-            // updates must retain the first implementation's bytes, not save the jump being replaced.
-            var plan = NativePatch.Plan(targetCode, replacementCode.Start, existing?.Patch.Original);
+            installer = SynchronizationContext.Current ?? installer;
+            existing?.Follow();
+            replacement = DetourForwarder.MatchTarget(target, replacement);
+            var code = JitCompiler.GetCode(target);
+            var patch = NativePatch.Install(code, replacement, existing?.Patch);
             var key = (target.Module.ModuleVersionId, target.MetadataToken);
-            var detour = new ActiveDetour(key, replacement, plan, canonicalName, displayName, snapshot);
-            NativePatch.Install(existing?.Patch ?? new(plan.Address, plan.Original, plan.Original, plan.Kind), plan);
+            var detour = new ActiveDetour(key, target, replacement, patch, code.CanMove, canonicalName, displayName, snapshot);
             active[key] = detour;
-            RebuildActiveMethodNames();
+            OnActiveChanged();
             return detour;
         }
 
@@ -114,7 +115,7 @@ namespace Conduit
                     return;
                 NativePatch.Restore(detour.Patch);
                 active.Remove(detour.Key);
-                RebuildActiveMethodNames();
+                OnActiveChanged();
             }
         }
 
@@ -124,14 +125,14 @@ namespace Conduit
             if ((implementation & MethodImplAttributes.NoInlining) != 0)
                 return string.Empty;
 
-            // Mono inlines the original IL, so even callers compiled after the patch bypass the entry point.
-            // the IL size is only a warning heuristic; Mono's actual inlining decisions are not available here.
+            // the runtime inlines the original IL, so even callers compiled after the patch bypass the entry point.
+            // the IL size is only a warning heuristic; the actual inlining decisions are not available here.
             bool aggressive = (implementation & MethodImplAttributes.AggressiveInlining) != 0;
-            bool triviallyInlineable = target.GetMethodBody()?.GetILAsByteArray() is { Length: <= 16 };
-            if (!aggressive && !triviallyInlineable)
+            bool smallEnough = target.GetMethodBody()?.GetILAsByteArray() is { Length: <= JitCompiler.MaxInlinedSize };
+            if (!aggressive && !smallEnough)
                 return string.Empty;
 
-            return "\nWarning: Mono may inline this method into direct callers, including code compiled after the detour. "
+            return "\nWarning: Unity may inline this method into direct callers, including code compiled after the detour. "
                    + "Calls through reflection, delegates or virtual dispatch still reach it. If callers ignore the detour, detour them instead.";
         }
 
@@ -145,7 +146,7 @@ namespace Conduit
                     return $"`{canonicalName}` has no detour.";
                 NativePatch.Restore(detour.Patch);
                 active.Remove(key);
-                RebuildActiveMethodNames();
+                OnActiveChanged();
                 return $"Restored the original implementation of `{canonicalName}`. Removed `{detour.DisplayName}`.";
             }
         }

@@ -137,7 +137,8 @@ static class SnippetCompilationEngine
         string source,
         string sourceFileName,
         IEnumerable<MetadataReference> references,
-        OptimizationLevel optimizationLevel)
+        OptimizationLevel optimizationLevel,
+        SyntaxTree? attributes = null)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(
             source,
@@ -153,6 +154,8 @@ static class SnippetCompilationEngine
                 ? releaseCompilationOptions
                 : debugCompilationOptions
         );
+        if (attributes != null)
+            compilation = compilation.AddSyntaxTrees(attributes);
         return Emit(compilation, default);
     }
 
@@ -172,6 +175,31 @@ static class SnippetCompilationEngine
             polyfills
                 .Where(polyfill => compilation.GetTypeByMetadataName(polyfill.TypeName) is not { DeclaredAccessibility: Accessibility.Public })
                 .Select(static polyfill => polyfill.Tree)
+        );
+    }
+
+    /// <summary>
+    /// Declares that the compiled assembly can access private members of all given assemblies. .NET requires this.
+    /// Mono ignores it, and Unity grants the access after it has loaded the assembly.
+    /// </summary>
+    internal static SyntaxTree CreatePrivateAccessAttributes(IEnumerable<string> assemblyNames)
+    {
+        const string typeName = "IgnoresAccessChecksToAttribute";
+        var attributes = assemblyNames.Select(static name =>
+            $"[assembly: System.Runtime.CompilerServices.{typeName}({SymbolDisplay.FormatLiteral(name, quote: true)})]");
+        return CSharpSyntaxTree.ParseText(
+            $$"""
+              #pragma warning disable // the project and the Unity package can have the same attribute
+              {{string.Join('\n', attributes)}}
+              namespace System.Runtime.CompilerServices
+              {
+                  [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+                  sealed class {{typeName}}(string assemblyName) : Attribute;
+              }
+              """,
+            parseOptions,
+            typeName + ".cs",
+            Encoding.UTF8
         );
     }
 

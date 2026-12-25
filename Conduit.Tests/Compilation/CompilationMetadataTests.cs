@@ -6,6 +6,15 @@ namespace Conduit;
 public sealed class CompilationMetadataTests
 {
     [Test]
+    public async Task DownloadedAssembliesHaveTheirOwnName()
+    {
+        var assembly = typeof(CompilationMetadataTests).Assembly;
+        using var image = File.OpenRead(assembly.Location);
+        var reference = CompilationMetadata.CreateReference(image, "/cache/0f3a.dll");
+        await Assert.That(CompilationMetadata.GetAssemblyName(reference)).IsEqualTo(assembly.GetName().Name);
+    }
+
+    [Test]
     public async Task ReferencesKeepTheirSnapshotAfterAssemblyReplacement()
     {
         var path = Path.Combine(Path.GetTempPath(), $"conduit-metadata-{Guid.NewGuid():N}.dll");

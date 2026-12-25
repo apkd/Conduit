@@ -57,12 +57,12 @@ namespace Conduit
                 return name;
             return name + "(" + string.Join(", ", parameters.Select(parameter =>
                 (parameter.ParameterType.IsByRef ? parameter.IsOut ? "out " : parameter.IsIn ? "in " : "ref " : "")
-                + ReflectionTypeFormatter.FormatType(parameter.ParameterType, format == TypeNameFormat.Qualified))) + ")";
+                + ReflectionTypeFormatter.FormatType(SignatureType.Of(parameter), format == TypeNameFormat.Qualified))) + ")";
         }
 
         internal static string ReturnTypeName(MethodInfo method, TypeNameFormat format)
         {
-            var type = method.ReturnType;
+            var type = SignatureType.Of(method.ReturnParameter);
             return (type.IsByRef ? IsReadOnly(method.ReturnParameter) ? "ref readonly " : "ref " : "")
                    + ReflectionTypeFormatter.FormatType(type, format == TypeNameFormat.Qualified);
         }

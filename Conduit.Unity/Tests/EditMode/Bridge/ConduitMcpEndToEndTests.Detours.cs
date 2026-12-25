@@ -190,5 +190,29 @@ public sealed partial class ConduitMcpEndToEndTests
         return input > 0;
     }
 
+    [Test]
+    [Order(22)]
+    public async Task Detour_AcceptsItsOwnSignatureForFunctionPointers()
+    {
+        var tested = await CallDetourAsync("ConduitMcpEndToEndTests.DetourCallbackProbe", "test");
+        AssertSuccessful(tested, "Detourable: yes", "delegate* unmanaged[Cdecl]<ref int, in int, out int, void>");
+    }
+
+    static unsafe void DetourCallbackProbe(delegate* unmanaged[Cdecl]<ref int, in int, out int, void> callback) { }
+
+#if ENABLE_CORECLR
+    [Test]
+    [Order(22)]
+    public async Task Detour_AcceptsItsOwnSignatureForSeveralCallingConventions()
+    {
+        const string callback = "delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int>";
+        var tested = await CallDetourAsync("ConduitMcpEndToEndTests.DetourConventionsProbe", "test");
+        AssertSuccessful(tested, "Detourable: yes", callback + " arg0", $"List<{callback}[]> arg1");
+    }
+
+    static unsafe void DetourConventionsProbe(
+        delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int> callback,
+        System.Collections.Generic.List<delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int>[]> callbacks) { }
+#endif
 }
 #endif

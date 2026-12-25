@@ -81,6 +81,14 @@ sealed class ConduitReflectSignatureFixture
         delegate* unmanaged[Cdecl]<int, int> native)
         => values;
 
+#if ENABLE_CORECLR
+    static unsafe void Callbacks(
+        System.Collections.Generic.Dictionary<int, delegate* unmanaged[Stdcall, SuppressGCTransition]<out int, in int, void>[]> callbacks)
+        => Callbacks(callbacks);
+
+    static unsafe void OptionalCallbacks((int, delegate* unmanaged[Stdcall]<int, void>[])? callbacks) { }
+#endif
+
     static @class @event(@class @this) => @this;
 
     static T Generic<T>() => default!;

@@ -49,7 +49,7 @@ namespace Conduit
             using var pooledBuilder = BridgeStringBuilderPool.Rent(out var builder);
             AppendFieldAccess(builder, field);
             AppendFieldModifiers(builder, field);
-            builder.Append(formatType(field.FieldType));
+            builder.Append(formatType(SignatureType.Of(field)));
             builder.Append(' ');
             builder.Append(CSharpIdentifier.Escape(field.Name));
             return builder.ToString();
@@ -73,7 +73,7 @@ namespace Conduit
                 ))
                 builder.Append("unsafe ");
 
-            var propertyType = property.PropertyType;
+            var propertyType = SignatureType.Of(property);
             if (propertyType.IsByRef)
             {
                 builder.Append(property.GetMethod is { } getter && IsReadOnly(getter.ReturnParameter)
@@ -181,7 +181,7 @@ namespace Conduit
 
         static void AppendReturnType(StringBuilder builder, MethodInfo method, Func<Type, string> formatType)
         {
-            var returnType = method.ReturnType;
+            var returnType = SignatureType.Of(method.ReturnParameter);
             if (returnType.IsByRef)
             {
                 builder.Append(IsReadOnly(method.ReturnParameter) ? "ref readonly " : "ref ");
@@ -210,7 +210,7 @@ namespace Conduit
             if (parameter.GetCustomAttribute<ParamArrayAttribute>() != null)
                 builder.Append("params ");
 
-            var parameterType = parameter.ParameterType;
+            var parameterType = SignatureType.Of(parameter);
             if (parameterType.IsByRef)
             {
                 if (HasAttribute(parameter, "System.Runtime.CompilerServices.RequiresLocationAttribute"))

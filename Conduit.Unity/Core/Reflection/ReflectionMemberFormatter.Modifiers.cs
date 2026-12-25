@@ -196,7 +196,7 @@ namespace Conduit
         {
             if (type.IsByRef || type.IsArray)
                 return RequiresUnsafe(type.GetElementType() ?? type);
-            if (type.IsPointer || MonoSignature.IsFunctionPointer(type))
+            if (type.IsPointer || FunctionPointers.IsFunctionPointer(type))
                 return true;
             if (!type.IsGenericType)
                 return false;

@@ -21,11 +21,11 @@ namespace Conduit
 
         public static string? GetUnsupportedReason(MethodBase method, MethodRole role = MethodRole.Target)
         {
-            if (Type.GetType("Mono.Runtime") == null
+            if (!JitCompiler.IsSupported
                 || RuntimeInformation.ProcessArchitecture != Architecture.X64
                 || !RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
                 && !RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return "runtime method detouring supports Unity Mono on Windows/Linux x64 only";
+                return "runtime method detouring supports Mono and CoreCLR on Windows/Linux x64 only";
             if (method is ConstructorInfo)
                 return "constructors are not supported";
             // closed generic instantiations can share native code and the same module/token identity.
@@ -33,6 +33,11 @@ namespace Conduit
                 return "generic methods and methods declared on generic types are not supported";
             if ((method.Attributes & MethodAttributes.PinvokeImpl) != 0)
                 return "P/Invoke methods are not supported";
+#if ENABLE_CORECLR
+            // native code enters these methods without the usual switch to managed code. a jump there ends the process.
+            if (method.IsDefined(typeof(UnmanagedCallersOnlyAttribute), inherit: false))
+                return "methods with `UnmanagedCallersOnly` are not supported";
+#endif
 
             var implementation = method.GetMethodImplementationFlags();
             if ((implementation & (MethodImplAttributes.InternalCall | MethodImplAttributes.Runtime | MethodImplAttributes.Native)) != 0)
@@ -76,8 +81,8 @@ namespace Conduit
                 return "the declaring type is unavailable";
             if (type.IsByRef || type.IsPointer || type.IsArray)
                 return FindUnsupportedType(type.GetElementType());
-            if (MonoSignature.IsFunctionPointer(type))
-                return MonoSignature.GetUnsupportedReason(type);
+            if (FunctionPointers.IsFunctionPointer(type))
+                return FunctionPointers.GetUnsupportedReason(type);
 
             for (var current = type; current != null; current = current.DeclaringType)
             {
@@ -152,7 +157,7 @@ namespace Conduit
 
             // int& alone cannot distinguish ref, out, in, or a readonly return.
             bool Matches(ParameterInfo left, ParameterInfo right)
-                => TypesMatch(left.ParameterType, right.ParameterType)
+                => TypesMatch(SignatureType.Of(left), SignatureType.Of(right))
                    && left.IsIn == right.IsIn
                    && left.IsOut == right.IsOut
                    && Modifiers(left).SequenceEqual(Modifiers(right));
@@ -170,14 +175,21 @@ namespace Conduit
                        && left.IsByRef == right.IsByRef
                        && left.IsPointer == right.IsPointer
                        && left.IsArray == right.IsArray
-                       && (!left.IsArray || left == right)
+                       && (!left.IsArray || left.GetArrayRank() == right.GetArrayRank())
                        && TypesMatch(left.GetElementType()!, right.GetElementType()!);
 
             // mono reports different function-pointer signatures through the same fake managed class.
-            if (MonoSignature.IsFunctionPointer(left) || MonoSignature.IsFunctionPointer(right))
-                return MonoSignature.IsFunctionPointer(left) && MonoSignature.IsFunctionPointer(right)
-                       && MonoSignature.FunctionPointersMatch(left, right);
-            return left == right;
+            if (FunctionPointers.IsFunctionPointer(left) || FunctionPointers.IsFunctionPointer(right))
+                return FunctionPointers.IsFunctionPointer(left) && FunctionPointers.IsFunctionPointer(right)
+                       && FunctionPointers.Match(left, right);
+
+            var (leftType, rightType) = (left.UnderlyingSystemType, right.UnderlyingSystemType);
+            if (!leftType.IsConstructedGenericType || !rightType.IsConstructedGenericType)
+                return leftType == rightType;
+
+            // mono can have several objects for the same generic type, if its arguments contain function pointers.
+            return leftType.GetGenericTypeDefinition() == rightType.GetGenericTypeDefinition()
+                   && left.GenericTypeArguments.Zip(right.GenericTypeArguments, TypesMatch).All(static matches => matches);
         }
 
         static bool HasManagedBody(MethodBase method)

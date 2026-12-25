@@ -60,6 +60,7 @@ sealed class CSharpSignatureProvider(MetadataReader reader) : ISignatureTypeProv
             : signature.ReturnType.Modifiers
                 .Where(static modifier => modifier.StartsWith("System.Runtime.CompilerServices.CallConv", StringComparison.Ordinal))
                 .Select(static modifier => modifier["System.Runtime.CompilerServices.CallConv".Length..])
+                .Reverse() // the last one in the metadata is the first one in C#
                 .ToArray();
         var convention = signature.Header.CallingConvention switch
         {
@@ -73,15 +74,18 @@ sealed class CSharpSignatureProvider(MetadataReader reader) : ISignatureTypeProv
             _ => string.Empty,
         };
         var arguments = signature.ParameterTypes
-            .Select(RenderFunctionPointerType)
+            .Select(static type => type.IsByRef ? GetParameterPrefix(type) + type.Source : type.Source)
             .Append(signature.ReturnType.ReturnDeclaration);
         var source = "delegate*" + convention + "<" + string.Join(", ", arguments) + ">";
         return new(source, source, UnsupportedReason: signature.Header.CallingConvention == SignatureCallingConvention.VarArgs
             ? "varargs function pointers are not supported"
             : null);
 
-        static string RenderFunctionPointerType(CSharpType type) =>
-            type.IsByRef ? (type.IsReadOnly ? "in " : "ref ") + type.Source : type.Source;
+        static string GetParameterPrefix(CSharpType type) =>
+            type.HasModifier("System.Runtime.CompilerServices.RequiresLocationAttribute") ? "ref readonly "
+            : type.HasModifier("System.Runtime.InteropServices.OutAttribute") ? "out "
+            : type.IsReadOnly ? "in "
+            : "ref ";
     }
 
     public CSharpType GetGenericInstantiation(CSharpType genericType, ImmutableArray<CSharpType> typeArguments)

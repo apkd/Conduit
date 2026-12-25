@@ -1,3 +1,4 @@
+#if !ENABLE_CORECLR
 #nullable enable
 
 using System;
@@ -12,11 +13,12 @@ namespace Conduit
     /// setter, so its address depends on Unity's native MonoAssembly layout. DetourAccessProbe verifies the
     /// resulting access before DetourRuntime installs any replacement from the assembly.
     /// </remarks>
-    static unsafe class MonoAssemblyAccess
+    static unsafe class PrivateAccess
     {
         static readonly bool assemblyNameHasArchitecture = HasAssemblyNameArchitecture();
 
-        internal static void EnablePrivateAccess(Assembly assembly)
+        /// <summary>Mono grants access to every assembly, not only to the target.</summary>
+        internal static void Enable(Assembly assembly, Assembly target)
         {
             if (Type.GetType("Mono.Runtime") == null)
                 throw new PlatformNotSupportedException("Runtime method detouring requires the Unity Mono runtime.");
@@ -75,3 +77,4 @@ namespace Conduit
         }
     }
 }
+#endif

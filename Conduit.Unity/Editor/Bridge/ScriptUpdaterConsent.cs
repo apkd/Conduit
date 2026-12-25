@@ -33,8 +33,8 @@ namespace Conduit
                     ?? throw new MissingMethodException(type.Name, "AskThroughDialog");
                 askUser = (Func<string[], int>)dialog.CreateDelegate(typeof(Func<string[], int>));
                 var replacement = typeof(ScriptUpdaterConsent).GetMethod(nameof(AskFor), anyStatic)!;
-                var patch = NativePatch.Plan(MonoJit.GetCode(target), MonoJit.GetCode(replacement).Start);
-                NativePatch.Install(new(patch.Address, patch.Original, patch.Original, patch.Kind), patch);
+                // Unity rarely calls the target between two script reloads, so .NET never compiles it again
+                var patch = NativePatch.Install(JitCompiler.GetCode(target), replacement);
                 // the replacement's code is gone after a reload
                 AssemblyReloadEvents.beforeAssemblyReload += () => NativePatch.Restore(patch);
                 EditorApplication.quitting += () => NativePatch.Restore(patch);

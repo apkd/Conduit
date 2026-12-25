@@ -1,3 +1,4 @@
+#if !ENABLE_CORECLR
 #nullable enable
 
 using System;
@@ -10,9 +11,15 @@ namespace Conduit
     /// <summary>Obtains the actual compiled Mono method body and its native extent.</summary>
     /// <remarks>A MethodHandle pointer can refer to an entry thunk. Mono's JIT table must identify it as the
     /// start of the method body before NativePatch may overwrite it.</remarks>
-    static class MonoJit
+    static class JitCompiler
     {
         static readonly Lazy<Exports> exports = new(CreateExports);
+
+        /// <summary>Mono inlines the IL of methods up to about this size without AggressiveInlining.</summary>
+        internal const int MaxInlinedSize = 16;
+
+        // IL2CPP has no JIT compiler
+        internal static bool IsSupported => Type.GetType("Mono.Runtime") != null;
 
         internal static JitCode GetCode(MethodBase method)
         {
@@ -83,3 +90,4 @@ namespace Conduit
         }
     }
 }
+#endif

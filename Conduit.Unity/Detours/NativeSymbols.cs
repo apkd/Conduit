@@ -1,3 +1,4 @@
+#if !ENABLE_CORECLR
 #nullable enable
 
 using System;
@@ -51,3 +52,4 @@ namespace Conduit
         static extern IntPtr GetProcAddress(IntPtr module, string procedureName);
     }
 }
+#endif

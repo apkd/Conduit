@@ -17,6 +17,13 @@ sealed class DetourSessionCache(
 
     internal string SessionInstanceId { get; } = sessionInstanceId;
 
+    /// <summary>Null for Mono, which needs no attributes.</summary>
+    internal SyntaxTree? PrivateAccessAttributes { get; } =
+        standardReferences.Select(CompilationMetadata.GetAssemblyName).OfType<string>().ToArray() is var names
+        && names.Contains("System.Private.CoreLib")
+            ? SnippetCompilationEngine.CreatePrivateAccessAttributes(names)
+            : null;
+
     internal MethodCatalog GetMethodCatalog()
     {
         lock (catalogGate)

@@ -187,12 +187,12 @@ namespace Conduit
                 byte[] signature => $"sig(0x{instruction.Operand:x8}:" + BitConverter.ToString(signature).Replace("-", "") + ")",
                 int[] targets => string.Join(",", targets.Select(target => target.ToString("x"))),
                 Type type => names.Format(type),
-                FieldInfo field => names.Format(field.FieldType) + " " + names.Format(field.DeclaringType!) + "." + field.Name,
+                FieldInfo field => names.Format(SignatureType.Of(field)) + " " + names.Format(field.DeclaringType!) + "." + field.Name,
                 MethodBase called => (called.IsStatic ? "static " : "instance ")
-                    + (called is MethodInfo info ? names.Format(info.ReturnType) : "void") + " "
+                    + (called is MethodInfo info ? names.Format(SignatureType.Of(info.ReturnParameter)) : "void") + " "
                     + names.Format(called.DeclaringType!) + "." + called.Name
                     + (called.IsGenericMethod ? "<" + string.Join(",", called.GetGenericArguments().Select(names.Format)) + ">" : "")
-                    + "(" + string.Join(",", called.GetParameters().Select(parameter => names.Format(parameter.ParameterType))) + ")",
+                    + "(" + string.Join(",", called.GetParameters().Select(parameter => names.Format(SignatureType.Of(parameter)))) + ")",
                 _ => Literal(operand),
             };
         }

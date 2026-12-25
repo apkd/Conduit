@@ -15,29 +15,32 @@ namespace Conduit
             if (type.IsByRef)
                 type = type.GetElementType() ?? type;
 
-            if (MonoSignature.IsFunctionPointer(type))
-                return MonoSignature.FormatFunctionPointer(type);
+            if (FunctionPointers.IsFunctionPointer(type))
+                return FunctionPointers.Format(type, part => FormatType(part, includeNamespace));
 
             if (type.IsPointer)
                 return FormatType(type.GetElementType() ?? typeof(void), includeNamespace) + "*";
 
-            if (ReflectionTypeAliases.TryGetName(type, out var alias))
-                return alias;
-
             if (type.IsArray)
                 return FormatType(type.GetElementType() ?? typeof(object), includeNamespace) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
 
-            if (Nullable.GetUnderlyingType(type) is { } underlying)
-                return FormatType(underlying, includeNamespace) + "?";
+            var unmodified = type.UnderlyingSystemType; // the parts of a function pointer can have custom modifiers
+            if (ReflectionTypeAliases.TryGetName(unmodified, out var alias))
+                return alias;
 
-            if (type.IsGenericParameter)
-                return type.Name;
+            if (Nullable.GetUnderlyingType(unmodified) != null)
+                return FormatType(type.GetGenericArguments()[0], includeNamespace) + "?";
+
+            if (unmodified.IsGenericParameter)
+                return unmodified.Name;
 
             return DisplayTypeName(type, includeNamespace);
         }
 
         internal static string DisplayTypeName(Type type, bool includeNamespace)
         {
+            var arguments = type.IsGenericType ? type.GetGenericArguments() : Type.EmptyTypes;
+            type = type.UnderlyingSystemType;
             if (!includeNamespace && !type.IsNested && !type.IsGenericType)
                 return CSharpIdentifier.Escape(type.Name);
 
@@ -45,7 +48,6 @@ namespace Conduit
             for (var current = type; current != null; current = current.DeclaringType)
                 hierarchy.Push(current);
 
-            var arguments = type.IsGenericType ? type.GetGenericArguments() : Type.EmptyTypes;
             var argumentIndex = 0;
             using var pooledBuilder = BridgeStringBuilderPool.Rent(out var builder);
             while (hierarchy.Count > 0)

@@ -29,7 +29,7 @@ namespace Conduit
     /// even if another detour has since replaced the same method.
     /// </para>
     /// <para>
-    /// Supports Unity Mono on Windows/Linux x64. Targets must have managed bodies in assemblies with file
+    /// Supports Mono and CoreCLR on Windows/Linux x64. Targets must have managed bodies in assemblies with file
     /// locations. Generic methods, generic declaring types, and some small JIT bodies are unsupported.
     /// Apply and dispose only while no other thread can invoke the target. Already-inlined calls can bypass
     /// a detour; mark targets <see cref="System.Runtime.CompilerServices.MethodImplOptions.NoInlining"/>

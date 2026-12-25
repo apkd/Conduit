@@ -30,6 +30,18 @@ public sealed class DetourMetadataTests
         var functionPointer = catalog.Resolve("DetourSignatureFixture.EchoFunctionPointer").Target;
         await Assert.That(functionPointer).IsNotNull();
         await Assert.That(functionPointer!.ReplacementDeclaration).Contains("delegate* unmanaged[Cdecl]<int, int>");
+
+        var modifiers = catalog.Resolve("DetourSignatureFixture.EchoFunctionPointerModifiers").Target;
+        await Assert.That(modifiers).IsNotNull();
+        await Assert.That(modifiers!.ReplacementDeclaration).Contains(
+            "delegate*<ref int, in int, out int, ref readonly int, ref readonly int> Replace("
+            + "delegate*<ref int, in int, out int, ref readonly int, ref readonly int> arg0)"
+        );
+
+        var conventions = catalog.Resolve("DetourSignatureFixture.EchoFunctionPointerConventions").Target;
+        await Assert.That(conventions).IsNotNull();
+        await Assert.That(conventions!.ReplacementDeclaration)
+            .Contains("Replace(delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int> arg0)");
     }
 
     [Test]
@@ -196,6 +208,8 @@ public sealed class DetourMetadataTests
                      "EchoSpan",
                      "EchoPointer",
                      "EchoFunctionPointer",
+                     "EchoFunctionPointerModifiers",
+                     "EchoFunctionPointerConventions",
                      "event",
                      "Instance",
                      "RefParameters",
@@ -272,6 +286,10 @@ public sealed class DetourMetadataTests
         public static int* EchoPointer(int* arg) => arg;
         public static delegate* unmanaged[Cdecl]<int, int> EchoFunctionPointer(
             delegate* unmanaged[Cdecl]<int, int> arg) => arg;
+        public static delegate*<ref int, in int, out int, ref readonly int, ref readonly int> EchoFunctionPointerModifiers(
+            delegate*<ref int, in int, out int, ref readonly int, ref readonly int> arg) => arg;
+        public static delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int> EchoFunctionPointerConventions(
+            delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int> arg) => arg;
         public static @class @event(@class value) => value;
         public static void RefParameters(ref int byRef, in int byIn, out int byOut) =>
             byOut = byRef + byIn;

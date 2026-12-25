@@ -113,9 +113,9 @@ namespace Conduit
                          ?? throw new MissingMethodException(type.FullName, "Replace");
             var accessProbe = type.GetMethod("AccessProbe", BindingFlags.Public | BindingFlags.Static)
                               ?? throw new MissingMethodException(type.FullName, "AccessProbe");
-            // generated code can reference private game members; verify that Mono will permit those calls
+            // generated code can reference private game members; verify that the runtime will permit those calls
             // before installing a jump that could expose a failing replacement to unrelated callers.
-            MonoAssemblyAccess.EnablePrivateAccess(assembly);
+            PrivateAccess.Enable(assembly, target.Module.Assembly);
             var probeValue = accessProbe.Invoke(null, null);
             if (!Equals(probeValue, DetourAccessProbe.ExpectedValue))
                 throw new MethodAccessException("The generated detour assembly failed its private-access probe.");

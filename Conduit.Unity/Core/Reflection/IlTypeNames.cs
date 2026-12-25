@@ -48,19 +48,23 @@ namespace Conduit
                 return Format(type.GetElementType()!, format) + "*";
             if (type.IsArray)
                 return Format(type.GetElementType()!, format) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+            if (FunctionPointers.IsFunctionPointer(type))
+                return ReflectionTypeFormatter.FormatType(type);
+
+            var arguments = type.IsGenericType ? type.GetGenericArguments() : Type.EmptyTypes; // includes enclosing types' arguments before the nested type's own
+            type = type.UnderlyingSystemType; // only the arguments can have custom modifiers
             if (type == typeof(IntPtr))
                 return "nint";
             if (type == typeof(UIntPtr))
                 return "nuint";
             if (type.IsGenericParameter || type.IsPrimitive || type == typeof(void) || type == typeof(object)
-                || type == typeof(string) || type == typeof(decimal) || MonoSignature.IsFunctionPointer(type))
+                || type == typeof(string) || type == typeof(decimal))
                 return ReflectionTypeFormatter.FormatType(type);
 
             var definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
             var hierarchy = new Stack<Type>();
             for (var current = type; current != null; current = current.DeclaringType)
                 hierarchy.Push(current);
-            var arguments = type.GetGenericArguments(); // includes enclosing types' arguments before the nested type's own
             int argumentIndex = 0;
             var builder = new StringBuilder();
             if (assemblyQualified.Contains(definition))

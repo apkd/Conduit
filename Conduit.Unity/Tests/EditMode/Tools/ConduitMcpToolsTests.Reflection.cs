@@ -118,6 +118,10 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(result.return_value, Does.Contain("int* pointer"));
         Assert.That(result.return_value, Does.Contain("delegate*<int, int> managed"));
         Assert.That(result.return_value, Does.Contain("delegate* unmanaged[Cdecl]<int, int> native"));
+#if ENABLE_CORECLR
+        Assert.That(result.return_value, Does.Contain("<int, delegate* unmanaged[Stdcall, SuppressGCTransition]<out int, in int, void>[]> callbacks"));
+        Assert.That(result.return_value, Does.Contain("<int, delegate* unmanaged[Stdcall]<int, void>[]>? callbacks"));
+#endif
         Assert.That(result.return_value, Does.Contain("in int input"));
         Assert.That(result.return_value, Does.Contain("ref int reference"));
         Assert.That(result.return_value, Does.Contain("out int output"));

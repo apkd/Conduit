@@ -1,7 +1,6 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -14,12 +13,8 @@ public sealed partial class DetourRuntimeTests
     public void OriginalCloneRunsFaultHandlersOnlyOnException()
     {
         string name = "ConduitOriginalFault_" + Guid.NewGuid().ToString("N");
-        string path = Path.Combine(Path.GetTempPath(), name + ".dll");
-        try
+        var image = EmittedAssembly.Build(name, static module =>
         {
-            var assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(
-                new AssemblyName(name), AssemblyBuilderAccess.RunAndSave, Path.GetTempPath());
-            var module = assembly.DefineDynamicModule(name, name + ".dll");
             var type = module.DefineType("Fixture", TypeAttributes.Public);
             var count = type.DefineField("Faults", typeof(int), FieldAttributes.Public | FieldAttributes.Static);
             var method = type.DefineMethod("Fault", MethodAttributes.Public | MethodAttributes.Static, typeof(int), new[] { typeof(int) });
@@ -45,24 +40,19 @@ public sealed partial class DetourRuntimeTests
             il.Emit(OpCodes.Ldloc, result);
             il.Emit(OpCodes.Ret);
             type.CreateType();
-            assembly.Save(name + ".dll");
-            var loaded = Assembly.Load(File.ReadAllBytes(path)).GetType("Fixture")!;
-            var target = loaded.GetMethod("Fault")!;
-            var direct = (Func<int, int>)target.CreateDelegate(typeof(Func<int, int>));
-            var original = (Func<int, int>)OriginalMethod.CreateDelegate(target, typeof(Func<int, int>));
-            Assert.That(original(7), Is.EqualTo(direct(7)));
-            var faults = loaded.GetField("Faults")!;
-            Assert.That(faults.GetValue(null), Is.EqualTo(0));
-            Assert.Throws<InvalidOperationException>(() => direct(-1));
-            int expected = (int)faults.GetValue(null)!;
-            faults.SetValue(null, 0);
-            Assert.Throws<InvalidOperationException>(() => original(-1));
-            Assert.That(faults.GetValue(null), Is.EqualTo(expected));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        });
+        var loaded = CompiledAssembly.Load(image, null).GetType("Fixture")!;
+        var target = loaded.GetMethod("Fault")!;
+        var direct = (Func<int, int>)target.CreateDelegate(typeof(Func<int, int>));
+        var original = (Func<int, int>)OriginalMethod.CreateDelegate(target, typeof(Func<int, int>));
+        Assert.That(original(7), Is.EqualTo(direct(7)));
+        var faults = loaded.GetField("Faults")!;
+        Assert.That(faults.GetValue(null), Is.EqualTo(0));
+        Assert.Throws<InvalidOperationException>(() => direct(-1));
+        int expected = (int)faults.GetValue(null)!;
+        faults.SetValue(null, 0);
+        Assert.Throws<InvalidOperationException>(() => original(-1));
+        Assert.That(faults.GetValue(null), Is.EqualTo(expected));
     }
 
     [Test]

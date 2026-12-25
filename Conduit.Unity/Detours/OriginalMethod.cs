@@ -13,7 +13,7 @@ namespace Conduit
     static class OriginalMethod
     {
         static readonly Dictionary<(Guid, int), Lazy<MethodInfo>> methods = new();
-        static readonly Lazy<ModuleBuilder> module = new(CreateModule);
+        static readonly Dictionary<Assembly, ModuleBuilder> modules = new();
 
         internal static Delegate CreateDelegate(MethodInfo target, Type delegateType)
         {
@@ -30,12 +30,15 @@ namespace Conduit
             }
         }
 
-        static ModuleBuilder CreateModule()
+        static ModuleBuilder GetModule(Assembly target)
         {
+            if (modules.TryGetValue(target, out var module))
+                return module;
+
             var assembly = AssemblyBuilder.DefineDynamicAssembly(
-                new AssemblyName("Conduit.OriginalMethods"), AssemblyBuilderAccess.Run);
-            MonoAssemblyAccess.EnablePrivateAccess(assembly);
-            return assembly.DefineDynamicModule("OriginalMethods");
+                new AssemblyName("ConduitDetour_OriginalMethods"), AssemblyBuilderAccess.Run);
+            PrivateAccess.Enable(assembly, target);
+            return modules[target] = assembly.DefineDynamicModule("OriginalMethods");
         }
 
         static MethodInfo Clone(MethodInfo target)
@@ -56,8 +59,8 @@ namespace Conduit
                 var instructions = OriginalMethodIL.Read(target, body);
                 var exceptions = new OriginalMethodExceptions(body, instructions);
 
-                // finish validation before allocating a type; emitted Mono assemblies live until domain reload.
-                var type = module.Value.DefineType("Original" + methods.Count,
+                // finish validation before allocating a type; emitted assemblies live until domain reload.
+                var type = GetModule(target.Module.Assembly).DefineType("Original" + methods.Count,
                     TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
                 var method = type.DefineMethod("Invoke", MethodAttributes.Public | MethodAttributes.Static);
                 var receiver = target.IsStatic ? Type.EmptyTypes : new[]
@@ -104,12 +107,8 @@ namespace Conduit
 
         internal static void ValidateType(Type type)
         {
-            if (MonoSignature.IsFunctionPointer(type))
+            if (SignatureType.HasFunctionPointer(type))
                 throw new NotSupportedException("function-pointer signatures and locals");
-            if (type.HasElementType)
-                ValidateType(type.GetElementType()!);
-            foreach (var argument in type.GetGenericArguments())
-                ValidateType(argument);
         }
     }
 }
