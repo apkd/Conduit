@@ -231,7 +231,7 @@ public sealed partial class UnityBridgeClientTests
     }
 
     [Test]
-    public async Task PlayerHandshakeHasNoTimeForItsScripts()
+    public async Task PlayerHandshakeHasNoTimeForItsScripts(CancellationToken ct)
     {
         // a player leaves the fields empty that only an Editor fills
         const string payload =
