@@ -10,6 +10,9 @@ using System.Runtime.CompilerServices;
 namespace Conduit
 {
     /// <summary>Preserves managed method bodies independently of their patched native entry points.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class OriginalMethod
     {
         static readonly Dictionary<(Guid, int), Lazy<MethodInfo>> methods = new();

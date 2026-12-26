@@ -4,6 +4,9 @@ using System;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class ClientWorkSnapshot
     {
         internal static readonly ClientWorkSnapshot Empty = new(new(), 0);

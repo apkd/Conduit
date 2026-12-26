@@ -7,6 +7,9 @@ using Object = UnityEngine.Object;
 namespace Conduit
 {
     /// <summary>Saves chosen assets while the user's other unsaved edits stay in memory.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class SelectiveAssetSave : AssetModificationProcessor
     {
         static Predicate<string>? isSelected;

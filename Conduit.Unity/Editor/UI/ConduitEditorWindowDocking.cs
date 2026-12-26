@@ -9,6 +9,9 @@ using UnityEngine;
 namespace Conduit
 {
     // attaches feature-created tabs to the existing editor layout without creating auxiliary containers
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ConduitEditorWindowDocking
     {
         const int MainWindowShowMode = 4;

@@ -14,6 +14,9 @@ namespace Conduit
     /// Loads open scenes again when their files change on disk. When Unity imports a scene that is loaded, it asks
     /// whether to reload it in a modal prompt, which would stop Conduit. The scene is therefore unloaded during its import.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ConduitOpenSceneDiskChangeGuard
     {
         const double SettleSeconds = 0.5;

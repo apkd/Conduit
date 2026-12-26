@@ -16,6 +16,9 @@ using UnityEngine;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class AssetImportMonitor
     {
         // imports and compiler callbacks can finish a few updates after a synchronous refresh returns

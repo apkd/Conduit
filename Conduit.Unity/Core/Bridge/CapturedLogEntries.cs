@@ -7,6 +7,9 @@ using UnityEngine;
 namespace Conduit
 {
     // command captures share exact deduplication; test ownership is maintained by the Editor adapter
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class CapturedLogEntries
     {
         static readonly Stack<CapturedLogEntries> pool = new();

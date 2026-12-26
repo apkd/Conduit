@@ -60,6 +60,9 @@ enum ConduitReflectEnumFixture
 
 delegate void ConduitReflectDelegateFixture();
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 sealed class ConduitReflectSignatureFixture
 {
     static int storage;

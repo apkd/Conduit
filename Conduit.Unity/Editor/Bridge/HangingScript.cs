@@ -16,6 +16,9 @@ namespace Conduit
     /// Finds and stops project code that keeps Unity's main thread busy in Play Mode, for example with an endless loop.
     /// The main thread cannot answer then, so the bridge threads ask here.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class HangingScript
     {
         static readonly TimeSpan minimumDuration = TimeSpan.FromSeconds(2.5);

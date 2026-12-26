@@ -10,6 +10,9 @@ using Object = UnityEngine.Object;
 namespace Conduit
 {
     /// <summary>Formats execute-code values consistently in the Editor and player.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class BridgeValueFormatter
     {
         const int MaxDepth = 8;

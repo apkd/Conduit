@@ -7,6 +7,9 @@ using UnityEngine;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ServerExecutableLocator
     {
         internal static bool TryFindServerExecutableOnPath(out string executablePath)

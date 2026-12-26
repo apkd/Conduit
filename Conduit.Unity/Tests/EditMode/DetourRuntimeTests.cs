@@ -10,6 +10,9 @@ using Conduit;
 using NUnit.Framework;
 using UnityEngine;
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 public sealed partial class DetourRuntimeTests
 {
     static int targetStorage = 11;

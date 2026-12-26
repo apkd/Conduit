@@ -4,6 +4,9 @@ using System;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class EditorClientCatalog
     {
         // each spec describes the client's published schema while the shared writer preserves unrelated entries

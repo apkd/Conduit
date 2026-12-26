@@ -9,6 +9,9 @@ using UnityEditorInternal;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class ProfilerTool
     {
         /// <summary>Accumulates present observations; absent samples contribute zero over available frames.</summary>

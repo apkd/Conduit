@@ -181,6 +181,9 @@ namespace Conduit
             internal string Stack;
         }
 
+#if UNITY_7000_0_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
         sealed class GroupComparer : System.Collections.Generic.IComparer<Group>
         {
             internal static readonly GroupComparer Instance = new();

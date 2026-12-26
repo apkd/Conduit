@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 using Conduit;
 using NUnit.Framework;
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 public sealed class SnippetWatchdogTests
 {
     static readonly TimeSpan limit = TimeSpan.FromSeconds(8);

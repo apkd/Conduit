@@ -6,6 +6,9 @@ using System.Linq;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ProjectSettingsTypeResolver
     {
         static readonly object resolvedTypeCacheGate = new();

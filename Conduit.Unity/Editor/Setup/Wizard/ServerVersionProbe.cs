@@ -8,6 +8,9 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ServerVersionProbe
     {
         internal static Func<string>? GetCurrentPackageVersionOverride;

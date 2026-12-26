@@ -9,6 +9,9 @@ using UnityEngine;
 namespace Conduit
 {
     /// <summary>Reports the managed assemblies available to server-side snippet compilation.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class AssemblyReferences
     {
         const int MaximumArtifactReadWorkers = 16;

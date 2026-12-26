@@ -10,6 +10,9 @@ using UnityEngine;
 namespace Conduit
 {
     /// <summary>Loads and invokes server-compiled execute-code artifacts.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class CompiledSnippetRunner
     {
         const int MaxNestedAwaitables = 16;

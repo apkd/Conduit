@@ -14,6 +14,9 @@ using Object = UnityEngine.Object;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class ConduitSearchUtility
     {
         internal const int MaxResults = 25;

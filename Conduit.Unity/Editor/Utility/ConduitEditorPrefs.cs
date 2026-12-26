@@ -6,6 +6,9 @@ using UnityEditor;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ConduitEditorPrefs
     {
         static readonly Action? sync = typeof(EditorPrefs)

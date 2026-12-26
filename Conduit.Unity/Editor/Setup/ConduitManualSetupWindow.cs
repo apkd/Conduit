@@ -11,6 +11,9 @@ using UnityEngine.Networking;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class ConduitManualSetupWindow : EditorWindow
     {
         // release documentation tracks current client schemas independently of the installed Unity package

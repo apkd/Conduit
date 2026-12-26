@@ -9,6 +9,9 @@ using UnityEditor;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class EditorWake
     {
         static readonly Action? signalTick = FindSignalTick();

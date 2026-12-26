@@ -11,6 +11,9 @@ using PrefabStageUtility = UnityEditor.SceneManagement.PrefabStageUtility;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class UnityObjectJsonOverwrite
     {
         internal const string UndoName = "Conduit From Json Overwrite";

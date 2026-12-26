@@ -6,6 +6,9 @@ using UnityEngine.Pool;
 
 namespace Conduit.Runtime
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class RuntimeObjectJsonUtility
     {
         static string FormatChanges(string before, string after, HashSet<string> requestedPaths)

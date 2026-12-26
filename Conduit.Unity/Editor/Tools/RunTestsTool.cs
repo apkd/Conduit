@@ -7,6 +7,9 @@ using UnityEditor.TestTools.TestRunner.Api;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class RunTestsTool
     {
         const string UserStoppedPlayModeTestRunSignal = "Playmode tests were aborted because the player was stopped.";

@@ -12,6 +12,9 @@ using Object = UnityEngine.Object;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class ShowTool
     {
         const int MaxStringLength = 256;
@@ -288,6 +291,9 @@ namespace Conduit
             return builder.ToTrimmedString();
         }
 
+#if UNITY_7000_0_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
         readonly struct IndexableAccess
         {
             internal static readonly IndexableAccess Unavailable = new(

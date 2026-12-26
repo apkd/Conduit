@@ -7,6 +7,9 @@ using UnityEditor;
 namespace Conduit
 {
     /// <summary>Reads compilation state that Unity does not make public.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ScriptCompilation
     {
         static readonly Func<bool>? isPending = Bind(

@@ -9,6 +9,9 @@ using System.Reflection.Emit;
 namespace Conduit
 {
     /// <summary>Reads original IL without applying the restrictions or rewrites needed for cloning.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class MethodIL
     {
         internal static readonly Dictionary<short, OpCode> Opcodes = typeof(OpCodes)

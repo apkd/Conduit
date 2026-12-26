@@ -14,6 +14,9 @@ using Object = UnityEngine.Object;
 namespace Conduit
 {
     // serialized access keeps built-in and package settings version-tolerant without compiling against optional APIs.
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class SerializedProjectSettingsProvider
     {
         const string ArrayElementMarker = ".Array.data[";

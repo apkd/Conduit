@@ -9,6 +9,9 @@ namespace Conduit
 {
     // Projects can put a static Conduit.RecordingProvider directly in Assembly-CSharp.
     // Bind once since game assemblies need not (and generally cannot) reference this Editor assembly.
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class RecordingHooks
     {
         const string ProviderName = "Conduit.RecordingProvider";

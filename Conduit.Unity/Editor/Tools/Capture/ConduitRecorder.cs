@@ -9,6 +9,9 @@ using UnityEngine;
 namespace Conduit
 {
     /// <summary>Controls the single Editor recording shared with MCP. Call on the Unity main thread.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     public static class ConduitRecorder
     {
         const string LastResultKey = "Conduit.Record.LastResult";

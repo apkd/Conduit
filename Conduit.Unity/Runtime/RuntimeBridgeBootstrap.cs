@@ -15,6 +15,9 @@ using UnityEngine;
 
 namespace Conduit.Runtime
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class RuntimeBridgeBootstrap
     {
         static RuntimeBridgeBehaviour? behaviour;

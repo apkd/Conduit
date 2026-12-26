@@ -12,6 +12,9 @@ namespace Conduit
     /// does nothing until someone answers it. If no agent works, Unity asks the user.
     /// The patch is not a <see cref="MethodDetour"/>, because it stays when all detours are restored.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ScriptUpdaterConsent
     {
         const int ConsentForRestOfCompilation = 1; // the first button of the dialog

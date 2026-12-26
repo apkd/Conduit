@@ -10,6 +10,9 @@ namespace Conduit
     /// Stops a cancelled snippet that does not return from Unity's main thread, for example because of an endless loop.
     /// The execution context follows a snippet through its awaits, so it shows when code of the snippet runs on the thread.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class SnippetWatchdog
     {
         static readonly TimeSpan grace = TimeSpan.FromSeconds(2);

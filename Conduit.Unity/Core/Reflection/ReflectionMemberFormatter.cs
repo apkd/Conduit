@@ -8,6 +8,9 @@ using System.Text;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class ReflectionMemberFormatter
     {
         static readonly ConcurrentDictionary<MemberInfo, string> memberSignatureCache = new();

@@ -13,6 +13,9 @@ using Unity.Jobs;
 using UnityEngine;
 
 /// <summary>Hangs in the callback that HangingScriptScenarios selects. Lives here because scripts of Editor assemblies cannot be attached.</summary>
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 public sealed class HangTestScript : MonoBehaviour
 {
     // an environment variable survives a script reload

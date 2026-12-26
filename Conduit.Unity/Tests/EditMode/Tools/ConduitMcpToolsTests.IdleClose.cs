@@ -354,6 +354,9 @@ public sealed partial class ConduitMcpToolsTests
 
 enum IdleInputBackend { Imgui, UiToolkit }
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 sealed class ConduitIdleSaveVeto : AssetModificationProcessor
 {
     internal static string? AssetPath;

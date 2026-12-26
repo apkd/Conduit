@@ -11,6 +11,9 @@ using UnityEngine;
 namespace Conduit
 {
     // Unity stores a Game View's selection as an index per build-target group.
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class GameViewPresets
     {
         const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;

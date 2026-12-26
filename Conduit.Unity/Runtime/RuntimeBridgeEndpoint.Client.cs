@@ -8,6 +8,9 @@ using Debug = UnityEngine.Debug;
 
 namespace Conduit.Runtime
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed partial class RuntimeBridgeEndpoint : IDisposable
     {
         async Task RunClientAsync(RuntimeDuplexConnection connection, CancellationToken endpointToken)

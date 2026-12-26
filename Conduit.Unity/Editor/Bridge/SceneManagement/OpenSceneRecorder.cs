@@ -11,6 +11,9 @@ using UnityEngine.SceneManagement;
 namespace Conduit
 {
     /// <summary>Records the user's open scenes and cleans up after interrupted Play Mode test runs.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class OpenSceneRecorder
     {
         static readonly string projectPath = ConduitAssetPathUtility.GetProjectRootPath();

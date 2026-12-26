@@ -12,6 +12,7 @@ namespace Conduit
     /// <summary>Allows generated code to access private members in other assemblies.</summary>
     /// <remarks>.NET skips its access checks for the assemblies that the calling assembly names in this attribute.
     /// The server already adds the attributes to the replacements that it compiles.</remarks>
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     static class PrivateAccess
     {
         static readonly ConstructorInfo constructor = typeof(IgnoresAccessChecksToAttribute).GetConstructors()[0];

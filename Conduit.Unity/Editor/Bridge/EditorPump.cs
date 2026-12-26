@@ -11,6 +11,9 @@ namespace Conduit
     /// Drives all recurring Conduit work from one Editor update handler.
     /// Unity stops at the first handler that throws, so this one stays ahead of the others.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class EditorPump
     {
         static readonly List<Action> handlers = new();

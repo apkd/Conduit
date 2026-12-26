@@ -12,6 +12,9 @@ public sealed partial class ConduitMcpToolsTests
         static bool ShouldCaptureFrame() => false;
     }
 
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class RecordingMix
     {
         internal static int Position;
@@ -30,6 +33,9 @@ public sealed partial class ConduitMcpToolsTests
         static void EndAudio() => Position = -1;
     }
 
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class SometimesSilent
     {
         internal static bool Silent;

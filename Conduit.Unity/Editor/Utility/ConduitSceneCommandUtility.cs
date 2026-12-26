@@ -12,6 +12,9 @@ using UnityEngine.SceneManagement;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ConduitSceneCommandUtility
     {
         const string RecoveryDirectoryPath = "Assets/_Recovery";

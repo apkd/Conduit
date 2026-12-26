@@ -6,6 +6,9 @@ using System.Runtime.CompilerServices;
 using Conduit;
 using NUnit.Framework;
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 public sealed class DetourPlayModeTests
 {
     static int targetStorage = 11;

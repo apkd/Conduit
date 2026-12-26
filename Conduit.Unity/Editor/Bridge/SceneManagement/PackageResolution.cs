@@ -12,6 +12,9 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 namespace Conduit
 {
     /// <summary>Unity looks for changed packages only when its window gets focus. An asset refresh does not include them.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class PackageResolution
     {
         const string ResolvedKey = "Conduit.ResolvedPackages";

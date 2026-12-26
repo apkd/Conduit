@@ -72,6 +72,9 @@ public static class HangingScriptScenarios
         });
     }
 
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed class Run
     {
         static readonly Type script = Type.GetType("HangTestScript, Conduit.Tests.PlayMode", throwOnError: true)!;

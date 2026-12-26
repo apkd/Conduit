@@ -5,6 +5,9 @@ using UnityEditor.TestTools.TestRunner.Api;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed partial class UnityTestRunMonitor
     {
         sealed class TestRunCallbacks : IErrorCallbacks

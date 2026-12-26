@@ -12,6 +12,9 @@ using System.Threading.Tasks;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static partial class ReflectionQueryEngine
     {
         const int MaxTypeRows = 100;

@@ -12,6 +12,9 @@ namespace Conduit
     /// Mono and .NET can return a struct through a hidden pointer. It comes after the receiver of an instance method,
     /// but before all parameters of a static one. Only Mono makes an exception, if the first parameter is a class.
     /// </remarks>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class DetourForwarder
     {
         static readonly Lazy<ModuleBuilder> module = new(static () => AssemblyBuilder

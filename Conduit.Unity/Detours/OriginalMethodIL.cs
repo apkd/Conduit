@@ -9,6 +9,9 @@ using System.Reflection.Emit;
 namespace Conduit
 {
     /// <summary>Decodes IL in its source module before emitting equivalent instructions in another module.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class OriginalMethodIL
     {
         static readonly Dictionary<short, OpCode> longBranches = MethodIL.Opcodes.Values

@@ -7,6 +7,9 @@ using System.Text.RegularExpressions;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     sealed partial class BurstListing
     {
         static readonly Regex spacing = new(@"[ \t]{2,}", RegexOptions.CultureInvariant);

@@ -13,6 +13,9 @@ namespace Conduit
 {
     abstract partial class EditorCaptureSource : IDisposable
     {
+#if UNITY_7000_0_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
         sealed class EditorWindowSource : EditorCaptureSource
         {
             static readonly Material captureMaterial =

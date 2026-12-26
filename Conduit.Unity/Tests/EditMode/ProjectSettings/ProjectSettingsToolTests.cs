@@ -7,6 +7,9 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
+#if UNITY_7000_0_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 public sealed class ProjectSettingsToolTests
 {
     static string? emptyValue = "initial";

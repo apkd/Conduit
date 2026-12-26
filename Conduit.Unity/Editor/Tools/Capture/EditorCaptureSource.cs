@@ -12,6 +12,9 @@ using Object = UnityEngine.Object;
 namespace Conduit
 {
     /// <summary>A live Unity Editor view that can be copied without activating its OS window.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     abstract partial class EditorCaptureSource : IDisposable
     {
         const string HdrpAssetTypeName = "UnityEngine.Rendering.HighDefinition.HDRenderPipelineAsset";

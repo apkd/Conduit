@@ -10,6 +10,7 @@ namespace Conduit
     /// .NET cannot stop a running loop, so the server makes each loop of a snippet call <see cref="Check"/>.
     /// It does this whenever the project has this class.
     /// </summary>
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static class SnippetLoop
     {

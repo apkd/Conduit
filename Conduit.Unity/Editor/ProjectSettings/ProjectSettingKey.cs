@@ -12,6 +12,9 @@ using Object = UnityEngine.Object;
 namespace Conduit
 {
 
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ProjectSettingKey
     {
         static readonly char[] tokenSeparators = { '.', '_' };

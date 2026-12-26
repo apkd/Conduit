@@ -6,6 +6,9 @@ using System.Collections.Generic;
 namespace Conduit
 {
     /// <summary>Keeps C# type names consistent between formatting and lookup.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ReflectionTypeAliases
     {
         static readonly Dictionary<Type, string> names = new()

@@ -35,6 +35,9 @@ namespace Conduit
             internal string Value = string.Empty;
         }
 
+#if UNITY_7000_0_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
         internal sealed class JsonNullValue : JsonValue
         {
             internal static readonly JsonNullValue Instance = new();

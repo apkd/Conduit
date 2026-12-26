@@ -8,6 +8,9 @@ using UnityEngine;
 namespace Conduit
 {
     // Unity supplies no request ID. ExecutionContext carries snippet ownership across awaits.
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class BridgeLogs
     {
         static readonly object gate = new();

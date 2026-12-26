@@ -8,6 +8,9 @@ using UnityEditorInternal;
 namespace Conduit
 {
     /// <summary>The user's Profiler settings while a capture replaces them, kept across a domain reload.</summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class ProfilerUserSettings
     {
         const string StateKey = "Conduit.Profiler.UserSettings";

@@ -6,6 +6,9 @@ using System.Reflection;
 
 namespace Conduit
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     readonly struct WideMemberIndexEntry
     {
         internal readonly Type DeclaringType;

@@ -17,6 +17,9 @@ namespace Conduit
     /// Drives what suspended Edit Mode snippets wait for.
     /// An idle Editor runs continuations about 20 times per second, and frames and delayed calls sometimes not at all.
     /// </summary>
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class SuspendedSnippets
     {
         const BindingFlags AnyVisibility = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;

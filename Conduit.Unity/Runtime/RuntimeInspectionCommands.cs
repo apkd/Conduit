@@ -11,6 +11,9 @@ using Object = UnityEngine.Object;
 
 namespace Conduit.Runtime
 {
+#if UNITY_7000_0_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     static class RuntimeInspectionCommands
     {
         const int MaximumDisplayedFieldCount = 100;
