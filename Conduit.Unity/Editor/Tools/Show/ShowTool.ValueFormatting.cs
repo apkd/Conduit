@@ -24,11 +24,11 @@ namespace Conduit
             if (value is bool boolValue)
                 return boolValue ? "true" : "false";
 
-            if (value is Enum)
-                return value.ToString();
+            if (value is Enum enumValue)
+                return enumValue.ToString();
 
             if (value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal)
-                return Convert.ToString(value, CultureInfo.InvariantCulture);
+                return ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
 
             if (value is Vector2 vector2)
                 return FormatVector(vector2.x, vector2.y);

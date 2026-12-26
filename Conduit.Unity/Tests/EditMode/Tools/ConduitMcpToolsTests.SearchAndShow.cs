@@ -521,8 +521,7 @@ public sealed partial class ConduitMcpToolsTests
     [Test]
     public void Show_NonSerializableUnityIndexableFormatsByIndex()
     {
-        if (AppDomain.CurrentDomain
-            .GetAssemblies()
+        if (ScriptAssemblies.Loaded
             .All(assembly => assembly.GetName().Name != "Unity.Collections"))
             Assert.Ignore("Unity.Collections is not installed.");
 

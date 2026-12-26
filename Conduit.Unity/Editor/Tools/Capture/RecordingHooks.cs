@@ -16,7 +16,7 @@ namespace Conduit
 
         internal static readonly RecordingHooks None = new(null);
         static readonly Lazy<RecordingHooks> project = new(() => Discover(
-            AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType(ProviderName))));
+            ScriptAssemblies.Loaded.Select(assembly => assembly.GetType(ProviderName))));
 
         internal static RecordingHooks Project => project.Value;
 

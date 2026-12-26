@@ -208,11 +208,11 @@ namespace Conduit
             return null;
         }
 
-        static string TryGetLocation(Assembly assembly)
+        static string? TryGetLocation(Assembly assembly)
         {
             try
             {
-                return assembly.Location;
+                return ScriptAssemblies.PathOf(assembly);
             }
             catch (Exception exception) when (exception is NotSupportedException or FileNotFoundException)
             {

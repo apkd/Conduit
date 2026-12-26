@@ -166,35 +166,6 @@ namespace Conduit
                 _                       => "Test",
             };
 
-        static bool TryGetTestAssemblyMode(UnityEditor.Compilation.Assembly assembly, out TestSearchMode mode)
-        {
-            mode = default;
-            var hasTestReference = false;
-            foreach (var reference in assembly.assemblyReferences)
-                if (reference.name is "UnityEngine.TestRunner" or "UnityEditor.TestRunner")
-                {
-                    hasTestReference = true;
-                    break;
-                }
-            if (!hasTestReference)
-                return false;
-
-            var hasProjectSource = false;
-            foreach (var sourceFile in assembly.sourceFiles)
-                if (IsDiscoverableProjectSourceFile(sourceFile))
-                {
-                    hasProjectSource = true;
-                    break;
-                }
-            if (!hasProjectSource)
-                return false;
-
-            mode = (assembly.flags & UnityEditor.Compilation.AssemblyFlags.EditorAssembly) != 0
-                ? TestSearchMode.EditMode
-                : TestSearchMode.PlayMode;
-            return true;
-        }
-
         internal static bool IsDiscoverableProjectSourceFile(string sourceFile)
         {
             sourceFile = sourceFile.Replace('\\', '/');
@@ -218,17 +189,29 @@ namespace Conduit
                     return cachedTestAssemblies;
 
                 var runtimeAssemblies = new Dictionary<string, System.Reflection.Assembly>(StringComparer.Ordinal);
-                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                foreach (var assembly in ScriptAssemblies.Loaded)
                     if (assembly.GetName().Name is { Length: > 0 } name)
                         runtimeAssemblies.TryAdd(name, assembly);
 
                 var tests = new List<(System.Reflection.Assembly, TestSearchMode)>();
+#if UNITY_7000_0_OR_NEWER
+                foreach (var project in CompilationPipeline.GetProjects(ProjectTarget.Editor))
+                    if (project.referencedProjects.Any(IsTestRunner))
+                        Add(project.name, project.sourceFileRelativePaths, project.isEditorOnly);
+#else
                 foreach (var assembly in CompilationPipeline.GetAssemblies())
-                    if (TryGetTestAssemblyMode(assembly, out var mode)
-                        && runtimeAssemblies.TryGetValue(assembly.name, out var runtimeAssembly))
-                        tests.Add((runtimeAssembly, mode));
-
+                    if (assembly.assemblyReferences.Any(static reference => IsTestRunner(reference.name)))
+                        Add(assembly.name, assembly.sourceFiles, (assembly.flags & UnityEditor.Compilation.AssemblyFlags.EditorAssembly) != 0);
+#endif
                 return cachedTestAssemblies = tests.ToArray();
+
+                static bool IsTestRunner(string name) => name is "UnityEngine.TestRunner" or "UnityEditor.TestRunner";
+
+                void Add(string name, string[] sources, bool editorOnly)
+                {
+                    if (runtimeAssemblies.TryGetValue(name, out var assembly) && sources.Any(IsDiscoverableProjectSourceFile))
+                        tests.Add((assembly, editorOnly ? TestSearchMode.EditMode : TestSearchMode.PlayMode));
+                }
             }
         }
 

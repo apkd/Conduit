@@ -35,17 +35,17 @@ namespace Conduit
         static readonly MethodInfo updateRenderTarget = viewType.GetMethod("OnResized", Members)!;
 
         static Type EditorType(string name) => typeof(EditorWindow).Assembly.GetType("UnityEditor." + name, true)!;
-        static object Sizes => instance.GetValue(null);
-        static object Size(GameViewSizeGroupType group, int index) => getSize.Invoke(Group(group), new object[] { index });
+        static object Sizes => instance.GetValue(null)!;
+        static object Size(GameViewSizeGroupType group, int index) => getSize.Invoke(Group(group), new object[] { index })!;
 
         internal static string FilePath => Path.Combine(InternalEditorUtility.unityPreferencesFolder, "GameViewSizes.asset");
-        internal static object Group(GameViewSizeGroupType group) => getGroup.Invoke(Sizes, new object[] { group });
-        internal static GameViewSizeGroupType CurrentGroup => (GameViewSizeGroupType)currentGroup.GetValue(Sizes);
+        internal static object Group(GameViewSizeGroupType group) => getGroup.Invoke(Sizes, new object[] { group })!;
+        internal static GameViewSizeGroupType CurrentGroup => (GameViewSizeGroupType)currentGroup.GetValue(Sizes)!;
         internal static EditorWindow[] Views => Array.ConvertAll(Resources.FindObjectsOfTypeAll(viewType), view => (EditorWindow)view);
-        internal static int SelectedIndex(EditorWindow view) => (int)selectedIndex.GetValue(view);
-        internal static int[] SelectedIndices(EditorWindow view) => (int[])selectedIndices.GetValue(view);
+        internal static int SelectedIndex(EditorWindow view) => (int)selectedIndex.GetValue(view)!;
+        internal static int[] SelectedIndices(EditorWindow view) => (int[])selectedIndices.GetValue(view)!;
         internal static Preset Read(GameViewSizeGroupType group, int index) => Preset.From(Size(group, index));
-        internal static string[] Names(GameViewSizeGroupType group) => (string[])getNames.Invoke(Group(group), null);
+        internal static string[] Names(GameViewSizeGroupType group) => (string[])getNames.Invoke(Group(group), null)!;
         internal static void Remove(GameViewSizeGroupType group, int index) => remove.Invoke(Group(group), new object[] { index });
         internal static void Save() => save.Invoke(Sizes, null);
 
@@ -61,10 +61,10 @@ namespace Conduit
         }
 
         internal static bool IsCustom(GameViewSizeGroupType group, int index)
-            => (bool)isCustom.Invoke(Group(group), new object[] { index });
+            => (bool)isCustom.Invoke(Group(group), new object[] { index })!;
 
         internal static bool IsRemote(GameViewSizeGroupType group, int index)
-            => (bool)isRemote.Invoke(Sizes, new object[] { group, index });
+            => (bool)isRemote.Invoke(Sizes, new object[] { group, index })!;
 
         /// <summary>The serialized fields of Unity's internal <c>GameViewSize</c>.</summary>
         [Serializable]

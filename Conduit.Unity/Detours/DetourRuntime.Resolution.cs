@@ -48,7 +48,7 @@ namespace Conduit
                 var typeName = name.Substring(0, separator);
                 Type? type = null;
                 // exact assembly lookups avoid scanning every type or depending on the reflection UI layer.
-                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                foreach (var assembly in ScriptAssemblies.Loaded)
                 {
                     var candidate = assembly.GetType(typeName, throwOnError: false);
                     if (candidate == null || candidate == type)
@@ -111,7 +111,7 @@ namespace Conduit
             if (assemblyBytes == null || string.IsNullOrWhiteSpace(generatedTypeName))
                 throw new InvalidOperationException("The MCP server did not provide a compiled detour assembly.");
 
-            var assembly = CompiledAssembly.Load(assemblyBytes, pdbBytes);
+            var assembly = ScriptAssemblies.Load(assemblyBytes, pdbBytes);
 
             var type = assembly.GetType(generatedTypeName, throwOnError: true)
                        ?? throw new TypeLoadException($"Generated detour type `{generatedTypeName}` was not found.");
@@ -158,7 +158,7 @@ namespace Conduit
 
         static Module? FindModule(Guid moduleVersionId)
         {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in ScriptAssemblies.Loaded)
             foreach (var module in assembly.GetModules())
                 if (module.ModuleVersionId == moduleVersionId)
                     return module;

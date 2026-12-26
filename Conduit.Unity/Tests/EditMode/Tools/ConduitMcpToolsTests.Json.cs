@@ -137,15 +137,18 @@ public sealed partial class ConduitMcpToolsTests
             .FirstOrDefault(p => p.EndsWith(".mat") && UnityEditor.PackageManager.PackageInfo.FindForAssetPath(p) is
                 { source: UnityEditor.PackageManager.PackageSource.BuiltIn or UnityEditor.PackageManager.PackageSource.Registry });
         if (path == null)
+        {
             Assert.Ignore("No installed package contains a material.");
+            return;
+        }
 
         var before = File.ReadAllBytes(path);
-        var renderQueue = LoadMaterial(path!).renderQueue;
+        var renderQueue = LoadMaterial(path).renderQueue;
         var error = Assert.Throws<ToolInputException>(() =>
-            ConduitObjectJsonUtility.FromJsonOverwrite(path!, "{\"Material\":{\"m_CustomRenderQueue\":1234}}"));
+            ConduitObjectJsonUtility.FromJsonOverwrite(path, "{\"Material\":{\"m_CustomRenderQueue\":1234}}"));
 
         Assert.That(error!.Message, Does.Contain("read-only package"));
-        Assert.That(LoadMaterial(path!).renderQueue, Is.EqualTo(renderQueue));
+        Assert.That(LoadMaterial(path).renderQueue, Is.EqualTo(renderQueue));
         Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
     }
 

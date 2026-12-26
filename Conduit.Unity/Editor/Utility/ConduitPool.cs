@@ -57,7 +57,7 @@ namespace Conduit
             }
         }
 
-        internal struct PooledDictionaryHandle<TKey, TValue> : IDisposable
+        internal struct PooledDictionaryHandle<TKey, TValue> : IDisposable where TKey : notnull
         {
             Dictionary<TKey, TValue>? dictionary;
 
@@ -99,7 +99,7 @@ namespace Conduit
 
         /// <summary>Rents an empty pooled dictionary.</summary>
         internal static PooledDictionaryHandle<TKey, TValue> GetPooledDictionary<TKey, TValue>(
-            out Dictionary<TKey, TValue> dictionary)
+            out Dictionary<TKey, TValue> dictionary) where TKey : notnull
         {
             _ = DictionaryPool<TKey, TValue>.Get(out dictionary);
             return new(dictionary);

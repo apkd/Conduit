@@ -63,7 +63,7 @@ sealed class ConduitNativeIndexableAsset : ScriptableObject
 
         static System.Reflection.Assembly? FindLoadedAssembly(string name)
         {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in Conduit.ScriptAssemblies.Loaded)
                 if (assembly.GetName().Name == name)
                     return assembly;
 
@@ -72,7 +72,7 @@ sealed class ConduitNativeIndexableAsset : ScriptableObject
 
         static Type? FindLoadedType(string fullName)
         {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in Conduit.ScriptAssemblies.Loaded)
                 if (assembly.GetType(fullName) is { } type)
                     return type;
 
@@ -88,8 +88,8 @@ sealed class ConduitShowFormatAsset : ScriptableObject
 sealed class ConduitShowFieldKindsAsset : ScriptableObject
 {
     [HideInInspector] public int hiddenNumber = 41;
-    public Dictionary<string, int> scores = new() { ["first"] = 42 };
-    public Dictionary<string, object> containsItself = new();
+    [NonSerialized] public Dictionary<string, int> scores = new() { ["first"] = 42 };
+    [NonSerialized] public Dictionary<string, object> containsItself = new();
     public ConduitShowFieldKindsEntry[] entries = { new() { label = "sword", nested = { weight = 7 } } };
 }
 

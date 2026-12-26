@@ -37,7 +37,7 @@ namespace Conduit
 
             if (!snippets.TryGetValue(assemblyArtifact.sha256, out var snippet))
             {
-                var assembly = CompiledAssembly.Load(
+                var assembly = ScriptAssemblies.Load(
                     decode(assemblyArtifact),
                     pdb == null ? null : decode(pdb)
                 );

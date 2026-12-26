@@ -357,7 +357,7 @@ namespace Conduit
             );
 
         static bool IsUnitySerializableField(FieldInfo field)
-            => field is { IsStatic: false, IsInitOnly: false, IsNotSerialized: false } &&
+            => field is { IsStatic: false, IsInitOnly: false } && !field.IsDefined(typeof(NonSerializedAttribute), false) &&
                (field.IsPublic || field.IsDefined(typeof(SerializeField), false) || field.IsDefined(typeof(SerializeReference), false));
 
         static bool TryFormatFieldValue(FieldInfo field, object target, int depth, out string valueText)

@@ -108,7 +108,7 @@ namespace Conduit
             try
             {
                 using var cancellationRegistration = timeoutCts.Token.Register(
-                    static state => ((TaskCompletionSource<bool>)state).TrySetCanceled(),
+                    static state => ((TaskCompletionSource<bool>)state!).TrySetCanceled(),
                     outboundMessage.Completion
                 );
                 return await outboundMessage.Completion.Task.ConfigureAwait(false);

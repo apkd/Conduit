@@ -88,7 +88,7 @@ public sealed partial class DetourRuntimeTests
         object bounds = new Bounds(Vector3.one, Vector3.one);
         object content = new GUIContent("content");
         Func<long, string> format = EditorUtility.FormatBytes; // a direct call can be inlined
-        var calls = new Func<string>[] { bounds.ToString, content.ToString, () => format(5000L) };
+        var calls = new Func<string?>[] { bounds.ToString, content.ToString, () => format(5000L) };
         var originals = calls.Select(static call => call()).ToArray();
         using (new MethodDetour(typeof(Bounds).GetMethod(nameof(ToString), Type.EmptyTypes)!, Method(nameof(BoundsReplacement))))
         using (new MethodDetour(typeof(GUIContent).GetMethod(nameof(ToString))!, Method(nameof(ContentReplacement))))

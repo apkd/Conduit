@@ -37,7 +37,7 @@ namespace Conduit
                 types.Add(entry.Value, entry.Key);
         }
 
-        internal static bool TryGetName(Type type, out string name) => names.TryGetValue(type, out name);
+        internal static bool TryGetName(Type type, out string name) => names.TryGetValue(type, out name!);
 
         internal static Type? Resolve(string name) => types.TryGetValue(name, out var type) ? type : null;
     }

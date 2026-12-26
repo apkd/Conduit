@@ -68,7 +68,7 @@ namespace Conduit
         // UI, text, sprites and render pipelines draw with the help of scripts
         static bool IsNeededForRendering(Type script)
         {
-            var assembly = script.Assembly.GetName().Name;
+            var assembly = script.Assembly.GetName().Name ?? string.Empty;
             return assembly == "Unity.TextMeshPro"
                    || assembly == "UnityEngine.UI" && script.Namespace != "UnityEngine.EventSystems"
                    || assembly.StartsWith("Unity.RenderPipelines.", StringComparison.Ordinal)

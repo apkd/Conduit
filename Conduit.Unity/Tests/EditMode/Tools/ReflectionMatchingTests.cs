@@ -193,7 +193,7 @@ public sealed class ReflectionMatchingTests
         Assert.Throws<InvalidOperationException>(() => ConduitReflect.Type(displayName));
 
         static Type LoadNested(string outerName)
-            => CompiledAssembly.Load(EmittedAssembly.Build("ConduitShadow_" + Guid.NewGuid().ToString("N"), module =>
+            => ScriptAssemblies.Load(EmittedAssembly.Build("ConduitShadow_" + Guid.NewGuid().ToString("N"), module =>
             {
                 var outer = module.DefineType(outerName, TypeAttributes.Public | TypeAttributes.Sealed);
                 var inner = outer.DefineNestedType("Inner", TypeAttributes.NestedPublic | TypeAttributes.Sealed);

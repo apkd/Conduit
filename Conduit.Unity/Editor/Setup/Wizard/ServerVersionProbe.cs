@@ -158,30 +158,12 @@ namespace Conduit
             }
         }
 
-        static bool TryParseVersionCore(string value, out Version version)
+        static bool TryParseVersionCore(string value, out Version? version)
         {
-            version = new(0, 0);
-            if (string.IsNullOrWhiteSpace(value))
-                return false;
-
             int length = 0;
-            bool sawDigit = false;
-            for (; length < value.Length; length++)
-            {
-                char character = value[length];
-                if (character is >= '0' and <= '9')
-                {
-                    sawDigit = true;
-                    continue;
-                }
-
-                if (character == '.')
-                    continue;
-
-                break;
-            }
-
-            return sawDigit && Version.TryParse(value[..length], out version);
+            while (length < value.Length && value[length] is >= '0' and <= '9' or '.')
+                length++;
+            return Version.TryParse(value[..length], out version);
         }
 
         readonly struct CachedExecutableVersion

@@ -160,7 +160,7 @@ namespace Conduit
             return $"\"{compact}\"";
         }
 
-        static string TrimCompact(string value)
+        static string TrimCompact(string? value)
         {
             if (value is not { Length: > 0 })
                 return string.Empty;

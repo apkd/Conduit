@@ -26,7 +26,7 @@ namespace Conduit
             try
             {
                 var parameters = new[] { typeof(string[]) };
-                var type = typeof(EditorApplication).Assembly.GetType("UnityEditor.ScriptUpdater.UnityScriptUpdaterConsentAPI", throwOnError: true);
+                var type = typeof(EditorApplication).Assembly.GetType("UnityEditor.ScriptUpdater.UnityScriptUpdaterConsentAPI", throwOnError: true)!;
                 var target = type.GetMethod("AskFor", BindingFlags.Instance | BindingFlags.Public, null, parameters, null)
                     ?? throw new MissingMethodException(type.Name, "AskFor");
                 var dialog = type.GetMethod("AskThroughDialog", anyStatic, null, parameters, null)

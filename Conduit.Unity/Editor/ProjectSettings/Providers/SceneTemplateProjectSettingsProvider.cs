@@ -17,7 +17,7 @@ namespace Conduit
         [ConduitProjectSettingsProvider]
         static void Register(ProjectSettingsRegistry registry)
         {
-            if (AppDomain.CurrentDomain.GetAssemblies()
+            if (ScriptAssemblies.Loaded
                     .Select(assembly => assembly.GetType(SettingsTypeName, throwOnError: false))
                     .FirstOrDefault(type => type != null) is not { } settingsType)
                 return;
@@ -257,7 +257,7 @@ namespace Conduit
                 if (value == null)
                     return "null";
                 if (type == typeof(string) || type == typeof(char) || type.IsEnum)
-                    return ConduitSimpleJson.Quote(value.ToString());
+                    return ConduitSimpleJson.Quote(value.ToString()!);
                 return ProjectSettingValueCodec.Format(value, type);
             }
 

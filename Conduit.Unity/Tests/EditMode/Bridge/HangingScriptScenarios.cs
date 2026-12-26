@@ -200,7 +200,7 @@ public static class HangingScriptScenarios
         async Task StopAsync(string expectedStop, string expectedOutcome, int scripts = 1, bool usable = true)
         {
             // a test run needs several seconds to start its first test
-            for (var tries = 0; tries < 300 && !(bool)script.GetField("Hanging")!.GetValue(null); tries++)
+            for (var tries = 0; tries < 300 && script.GetField("Hanging")!.GetValue(null) is not true; tries++)
                 await Task.Delay(100);
             await Task.Delay(TimeSpan.FromSeconds(4));
             Check((await CallAsync("status")).Contains("paused=true"), "status");

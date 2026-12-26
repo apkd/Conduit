@@ -31,7 +31,7 @@ namespace Conduit
                 {
                     "fullscreenMode"     => typeof(FullScreenMode),
                     "insecureHttpOption" => typeof(InsecureHttpOption),
-                    "webGLLinkerTarget"  => typeof(WebGLLinkerTarget),
+                    "webGLLinkerTarget"  => typeof(PlayerSettings).Assembly.GetType("UnityEditor.WebGLLinkerTarget"),
                     _                    => null,
                 },
                 _ => null,

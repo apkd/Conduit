@@ -48,7 +48,7 @@ public sealed class RuntimeTransportTests
         using var connection = new RuntimeDuplexConnection(input, output, static () => true, readSynchronously: true);
         var client = (Task)typeof(RuntimeBridgeEndpoint)
             .GetMethod("RunClientAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(endpoint, new object[] { connection, shutdown.Token });
+            .Invoke(endpoint, new object[] { connection, shutdown.Token })!;
         await CompletesAsync(input.Entered.Task);
         if (handshakeComplete)
             await CompletesAsync(output.Written.Task);

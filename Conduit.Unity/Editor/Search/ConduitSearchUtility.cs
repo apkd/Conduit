@@ -311,10 +311,7 @@ namespace Conduit
                 SearchFlags.Synchronous
             );
 
-            var items = SearchService.GetItems(
-                context,
-                SearchFlags.Synchronous
-            );
+            using var items = SearchService.Request(context, SearchFlags.Synchronous);
 
             var matches = new List<ResolvedObjectMatch>(
                 maxResults == int.MaxValue ? MaxResults : Math.Min(maxResults, MaxResults + 1)

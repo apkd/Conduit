@@ -32,7 +32,7 @@ namespace Conduit
         {
             var types = new List<Type>();
             using var pooledWarnings = BridgeStringBuilderPool.Rent(out var unfinished);
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in ScriptAssemblies.Loaded)
                 if (assembly.IsDynamic)
                     AppendAssemblyTypes(types, assembly, unfinished);
 
@@ -58,7 +58,7 @@ namespace Conduit
             while (true)
             {
                 var addedAssembly = false;
-                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                foreach (var assembly in ScriptAssemblies.Loaded)
                 {
                     if (assembly.IsDynamic || !assemblies.Add(assembly))
                         continue;
@@ -79,9 +79,7 @@ namespace Conduit
         static void AppendAssemblyTypes(List<Type> types, Assembly assembly, StringBuilder warnings)
         {
             // snippets and detours stay loaded until the next domain reload and would flood every later search.
-            var assemblyName = GetAssemblyName(assembly);
-            if (assemblyName.StartsWith("ConduitSnippet_", StringComparison.Ordinal)
-                || assemblyName.StartsWith("ConduitDetour_", StringComparison.Ordinal))
+            if (ScriptAssemblies.IsGenerated(GetAssemblyName(assembly)))
                 return;
 
             try

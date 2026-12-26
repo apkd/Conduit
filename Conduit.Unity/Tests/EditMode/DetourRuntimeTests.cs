@@ -72,7 +72,7 @@ public sealed partial class DetourRuntimeTests
         );
         method.GetILGenerator().Emit(
             OpCodes.Call,
-            typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod
+            typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod!
         );
         method.GetILGenerator().Emit(OpCodes.Ret);
         var generated = type.CreateType();
@@ -113,7 +113,7 @@ public sealed partial class DetourRuntimeTests
             );
             accessProbe.GetILGenerator().Emit(
                 OpCodes.Call,
-                typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod
+                typeof(DetourAccessProbe).GetProperty("Value", BindingFlags.Static | BindingFlags.NonPublic)!.GetMethod!
             );
             accessProbe.GetILGenerator().Emit(OpCodes.Ret);
             type.CreateType();

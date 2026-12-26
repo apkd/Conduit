@@ -22,7 +22,7 @@ namespace Conduit
         };
         static string? cachedManifest;
         static string? cachedPreservedManifest;
-        static Dictionary<string, System.Reflection.Assembly>? cachedAssembliesById;
+        static Dictionary<string, string>? cachedPathsById;
         static int manifestGeneration;
 
         static AssemblyReferences()
@@ -53,32 +53,32 @@ namespace Conduit
                 var generation = manifestGeneration;
                 var manifest = BuildManifest(
                     out var preservedManifest,
-                    out var assembliesById
+                    out var pathsById
                 );
                 if (generation != manifestGeneration)
                     continue;
 
                 cachedManifest = manifest;
                 cachedPreservedManifest = preservedManifest;
-                cachedAssembliesById = assembliesById;
+                cachedPathsById = pathsById;
             }
         }
 
         static string BuildManifest(
             out string preservedManifest,
-            out Dictionary<string, System.Reflection.Assembly> assembliesById)
+            out Dictionary<string, string> pathsById)
         {
-            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            var references = new List<BridgeAssemblyReference>(assemblies.Length);
-            var seen = new HashSet<Guid>(assemblies.Length);
-            assembliesById = new(assemblies.Length, StringComparer.Ordinal);
+            var assemblies = ScriptAssemblies.Loaded;
+            var references = new List<BridgeAssemblyReference>(assemblies.Count);
+            var seen = new HashSet<Guid>(assemblies.Count);
+            pathsById = new(assemblies.Count, StringComparer.Ordinal);
             foreach (var assembly in assemblies)
             {
                 try
                 {
                     if (assembly.IsDynamic)
                         continue;
-                    var location = assembly.Location;
+                    var location = ScriptAssemblies.PathOf(assembly);
                     if (string.IsNullOrWhiteSpace(location))
                         continue;
 
@@ -87,7 +87,7 @@ namespace Conduit
                         continue;
 
                     var id = mvid.ToString("N");
-                    assembliesById.Add(id, assembly);
+                    pathsById.Add(id, location);
                     var file = new FileInfo(location);
                     references.Add(
                         new()
@@ -122,10 +122,7 @@ namespace Conduit
             try
             {
                 // generated snippets have no location and cannot become compiler references.
-                if (assembly.IsDynamic)
-                    return;
-                var location = assembly.Location;
-                if (string.IsNullOrWhiteSpace(location))
+                if (assembly.IsDynamic || ScriptAssemblies.IsGenerated(assembly.GetName().Name))
                     return;
             }
             catch (Exception) { }
@@ -134,7 +131,7 @@ namespace Conduit
             {
                 cachedManifest = null;
                 cachedPreservedManifest = null;
-                cachedAssembliesById = null;
+                cachedPathsById = null;
                 manifestGeneration++;
             }
         }
@@ -148,13 +145,13 @@ namespace Conduit
                     diagnostic = "No loaded assembly reference IDs were requested.",
                 };
 
-            Dictionary<string, System.Reflection.Assembly> assemblies;
+            Dictionary<string, string> paths;
             try
             {
                 lock (manifestGate)
                 {
                     EnsureManifest();
-                    assemblies = cachedAssembliesById!;
+                    paths = cachedPathsById!;
                 }
             }
             catch (Exception exception)
@@ -162,18 +159,18 @@ namespace Conduit
                 return BridgeCommandResult.FromException(exception);
             }
 
-            var selectedAssemblies = new System.Reflection.Assembly[referenceIds.Length];
+            var selectedPaths = new string[referenceIds.Length];
             for (var index = 0; index < referenceIds.Length; index++)
             {
                 var referenceId = referenceIds[index];
-                if (!assemblies.TryGetValue(referenceId, out var assembly))
+                if (!paths.TryGetValue(referenceId, out var path))
                     return new()
                     {
                         outcome = ToolOutcome.Exception,
                         diagnostic = $"Loaded assembly reference `{referenceId}` was not found.",
                     };
 
-                selectedAssemblies[index] = assembly;
+                selectedPaths[index] = path;
             }
 
             var artifacts = new BridgeArtifact[referenceIds.Length];
@@ -198,7 +195,7 @@ namespace Conduit
                     artifacts[index] = BridgeArtifact.FromBytes(
                         referenceIds[index] + ".dll",
                         "application/vnd.microsoft.portable-executable",
-                        File.ReadAllBytes(selectedAssemblies[index].Location)
+                        File.ReadAllBytes(selectedPaths[index])
                     );
                 }
                 catch (Exception exception)

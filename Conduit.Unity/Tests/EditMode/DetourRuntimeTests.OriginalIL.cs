@@ -41,7 +41,7 @@ public sealed partial class DetourRuntimeTests
             il.Emit(OpCodes.Ret);
             type.CreateType();
         });
-        var loaded = CompiledAssembly.Load(image, null).GetType("Fixture")!;
+        var loaded = ScriptAssemblies.Load(image, null).GetType("Fixture")!;
         var target = loaded.GetMethod("Fault")!;
         var direct = (Func<int, int>)target.CreateDelegate(typeof(Func<int, int>));
         var original = (Func<int, int>)OriginalMethod.CreateDelegate(target, typeof(Func<int, int>));

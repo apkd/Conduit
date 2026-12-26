@@ -344,7 +344,7 @@ public sealed partial class ConduitMcpToolsTests
             return;
         }
 
-        var calls = script.Assembly.GetType("PreviewScript", throwOnError: true).GetField("Calls");
+        var calls = script.Assembly.GetType("PreviewScript", throwOnError: true)!.GetField("Calls")!;
         var gameObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
         try
         {

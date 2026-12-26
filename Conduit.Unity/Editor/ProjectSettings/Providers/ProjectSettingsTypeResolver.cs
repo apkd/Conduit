@@ -16,7 +16,7 @@ namespace Conduit
                 try
                 {
                     // generated snippets cannot supply Unity package settings types.
-                    if (assembly.IsDynamic || string.IsNullOrWhiteSpace(assembly.Location))
+                    if (assembly.IsDynamic || ScriptAssemblies.IsGenerated(assembly.GetName().Name))
                         return;
                 }
                 catch (Exception) { }
@@ -38,7 +38,7 @@ namespace Conduit
                 if (resolvedTypeCache.TryGetValue(fullName, out var cached))
                     return cached;
 
-                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                foreach (var assembly in ScriptAssemblies.Loaded)
                     if (assembly.GetType(fullName, throwOnError: false) is { } type)
                         return resolvedTypeCache[fullName] = type;
 

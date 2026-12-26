@@ -26,7 +26,7 @@ namespace Conduit
 
         public SnippetResultAwaiter GetAwaiter() => this;
 
-        public bool IsCompleted => (bool)awaiter.GetType().GetProperty("IsCompleted")!.GetValue(awaiter);
+        public bool IsCompleted => (bool)awaiter.GetType().GetProperty("IsCompleted")!.GetValue(awaiter)!;
 
         public void OnCompleted(Action continuation) => awaiter.OnCompleted(continuation);
 

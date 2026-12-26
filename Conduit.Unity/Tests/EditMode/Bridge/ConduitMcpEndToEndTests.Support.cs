@@ -156,13 +156,15 @@ public sealed partial class ConduitMcpEndToEndTests
         if (searchProvidersWarmed)
             return;
 
-        using (var ctx1 = SearchService.CreateContext(new[] { "asset" }, "__conduit_search_prewarm__", SearchFlags.Synchronous))
-            _ = SearchService.GetItems(ctx1, SearchFlags.Synchronous).ToArray();
-
-        using (var ctx2 = SearchService.CreateContext(new[] { "scene" }, "t:GameObject", SearchFlags.Synchronous))
-            _ = SearchService.GetItems(ctx2, SearchFlags.Synchronous).ToArray();
-
+        Warm("asset", "__conduit_search_prewarm__");
+        Warm("scene", "t:GameObject");
         searchProvidersWarmed = true;
+
+        static void Warm(string provider, string query)
+        {
+            using var context = SearchService.CreateContext(new[] { provider }, query, SearchFlags.Synchronous);
+            using var items = SearchService.Request(context, SearchFlags.Synchronous);
+        }
     }
 
     string CreateTemporaryMaterialAssetCopy()

@@ -28,7 +28,7 @@ namespace Conduit
                 var rest = target.Substring(separator + 2);
                 var paren = rest.IndexOf('(');
                 if (paren < 0 || rest.AsSpan(0, paren).IndexOf('.') < 0
-                    || !AppDomain.CurrentDomain.GetAssemblies().Any(a => GetAssemblyName(a) == prefix))
+                    || !ScriptAssemblies.Loaded.Any(a => GetAssemblyName(a) == prefix))
                     return FindTargetMembers(prefix, rest);
                 assembly = prefix;
                 target = rest;

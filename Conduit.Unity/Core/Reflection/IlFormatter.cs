@@ -71,7 +71,8 @@ namespace Conduit
         static string TypeHeader(Type type, IlTypeNames names, TypeNameFormat format)
         {
             var builder = new StringBuilder();
-            if (type.IsSerializable)
+            var isDelegate = typeof(Delegate).IsAssignableFrom(type);
+            if (type.IsEnum || type.IsArray || isDelegate || type.IsDefined(typeof(SerializableAttribute), inherit: false))
                 builder.Append("[Serializable] ");
             if (type.IsPublic || type.IsNestedPublic)
                 builder.Append("public ");
@@ -79,7 +80,7 @@ namespace Conduit
                 builder.Append("protected ");
             else if (!type.IsNested || type.IsNestedAssembly)
                 builder.Append("internal ");
-            if (type.IsClass && !typeof(Delegate).IsAssignableFrom(type))
+            if (type.IsClass && !isDelegate)
             {
                 if (type.IsAbstract && type.IsSealed)
                     builder.Append("static ");

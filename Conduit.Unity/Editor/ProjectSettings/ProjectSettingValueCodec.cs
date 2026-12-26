@@ -26,8 +26,8 @@ namespace Conduit
                 return FormatString(value.ToString());
             if (type == typeof(bool))
                 return (bool)value ? "true" : "false";
-            if (type.IsEnum)
-                return value.ToString();
+            if (value is Enum enumValue)
+                return enumValue.ToString();
             if (value is Object unityObject)
                 return FormatObjectReference(unityObject);
             if (value is IFormattable formattable

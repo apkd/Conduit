@@ -161,13 +161,9 @@ public sealed partial class ConduitMcpToolsTests
     public void BridgeArtifact_VerifiesProjectRelativeFilesAndRejectsTraversal()
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes("compiled");
-        var path = Path.Combine(
-            ConduitAssetPathUtility.GetProjectRootPath(),
-            "Temp",
-            "ConduitTests",
-            "artifact.dll"
-        );
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var directory = Path.Combine(ConduitAssetPathUtility.GetProjectRootPath(), "Temp", "ConduitTests");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "artifact.dll");
         File.WriteAllBytes(path, bytes);
         try
         {

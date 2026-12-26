@@ -23,7 +23,7 @@ namespace Conduit
             return property.propertyType switch
             {
                 SerializedPropertyType.Integer         => ResolveIntegerEnumType(property) is { } enumType
-                    ? Enum.ToObject(enumType, property.longValue).ToString()
+                    ? Enum.Format(enumType, Enum.ToObject(enumType, property.longValue), "G")
                     : property.longValue.ToString(CultureInfo.InvariantCulture),
                 SerializedPropertyType.Boolean         => property.boolValue ? "true" : "false",
                 SerializedPropertyType.Float => property.doubleValue.ToString(

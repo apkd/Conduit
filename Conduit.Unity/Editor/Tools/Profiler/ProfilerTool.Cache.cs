@@ -84,7 +84,7 @@ namespace Conduit
         {
             var key = (frame, Thread: thread.ToLowerInvariant());
             diagnostic = "";
-            if (analysis != null && analysis.Overviews.TryGetValue(key, out rows))
+            if (analysis != null && analysis.Overviews.TryGetValue(key, out rows!))
                 return true;
 
             using var pooledSamples = ConduitPool.GetPooledList<SampleRow>(out var samples);

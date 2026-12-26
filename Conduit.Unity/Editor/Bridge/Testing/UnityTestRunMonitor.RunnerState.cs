@@ -78,7 +78,7 @@ namespace Conduit
 
             var own = jobs.Find(job => testJobDataGuidField?.GetValue(job) as string == run.TestRunGuid);
             return own != null && testJobDataResultsField!.GetValue(own) is { } result
-                ? (ITestResultAdaptor)createResultAdaptorMethod.Invoke(
+                ? (ITestResultAdaptor?)createResultAdaptorMethod.Invoke(
                     Activator.CreateInstance(createResultAdaptorMethod.DeclaringType!), new[] { result })
                 : null;
         }
