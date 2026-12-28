@@ -14,6 +14,7 @@ namespace Conduit
     {
         const string UserProtectedKey = "Conduit.IdleClose.UserProtected";
         const string LastUserInputKey = "Conduit.LastUserInput";
+        const double MemoryWantedMinutes = 5;
         static readonly string projectPath = Path.GetDirectoryName(Application.dataPath)!;
         static readonly FileInfo activity = ActivityFile(projectPath);
         static readonly EditorIdleCloseState state = new(
@@ -139,10 +140,16 @@ namespace Conduit
 
             return state.ShouldClose(
                 now,
-                settings.IdleCloseMinutes,
+                LimitIdleMinutes(projectPath, settings.IdleCloseMinutes),
                 inputSubscription == null || IsBlocked() ? EditorIdleAvailability.Busy : EditorIdleAvailability.Idle
             );
         }
+
+        /// <summary>Shortens the idle limit while an agent waits for memory. An external hook touches the marker again and again meanwhile.</summary>
+        internal static double LimitIdleMinutes(string project, double minutes)
+            => File.GetLastWriteTimeUtc(Path.Combine(project, "Library", "Conduit", "memory-wanted")) > DateTime.UtcNow.AddMinutes(-1)
+                ? Math.Min(minutes, MemoryWantedMinutes)
+                : minutes;
 
         static bool IsBlocked()
             => EditorApplication.isFocused

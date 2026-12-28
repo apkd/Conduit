@@ -129,6 +129,32 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void IdleClose_WaitingAgentsShortenTheLimitUnlessTheUserIsInvolved()
+    {
+        var project = Path.Combine(Path.GetTempPath(), $"conduit-idle-{Guid.NewGuid():N}");
+        var marker = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "Library", "Conduit")).FullName, "memory-wanted");
+        try
+        {
+            Assert.That(IsDue(EditorIdleOwnership.Agent, idleMinutes: 20, limit: 60), Is.False);
+
+            File.WriteAllText(marker, "");
+            Assert.That(IsDue(EditorIdleOwnership.Agent, idleMinutes: 20, limit: 60), Is.True);
+            Assert.That(IsDue(EditorIdleOwnership.Agent, idleMinutes: 1, limit: 60), Is.False);
+            Assert.That(IsDue(EditorIdleOwnership.Agent, idleMinutes: 1, limit: 0.5), Is.True);
+            Assert.That(IsDue(EditorIdleOwnership.User, idleMinutes: 20, limit: 60), Is.False);
+
+            // nobody waits anymore
+            File.SetLastWriteTimeUtc(marker, DateTime.UtcNow.AddMinutes(-2));
+            Assert.That(IsDue(EditorIdleOwnership.Agent, idleMinutes: 20, limit: 60), Is.False);
+        }
+        finally { Directory.Delete(project, recursive: true); }
+
+        bool IsDue(EditorIdleOwnership ownership, double idleMinutes, double limit)
+            => new EditorIdleCloseState(ownership, now: 0)
+                .ShouldClose(idleMinutes * 60, ConduitEditorIdleClose.LimitIdleMinutes(project, limit), EditorIdleAvailability.Idle);
+    }
+
+    [Test]
     public void IdleClose_BusyWorkRestartsTheIdleInterval()
     {
         var state = new EditorIdleCloseState(EditorIdleOwnership.Agent, now: 0);
