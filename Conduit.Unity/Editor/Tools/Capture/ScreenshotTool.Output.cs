@@ -5,66 +5,62 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
 namespace Conduit
 {
     static partial class ScreenshotTool
     {
-        static async Task<string> SaveRenderTextureAsync(
-            RenderTexture renderTexture,
-            string prefix,
-            bool flipVertically = false)
-        {
-            if (flipVertically)
-                return await SaveTextureAsync(renderTexture, prefix, flipVertically: true);
-
-#if MODULE_IMAGECONVERSION
-            var outputPath = AllocateOutputPath(
-                ConduitAssetPathUtility.GetProjectRootPath(),
-                prefix
-            );
-            try
-            {
-                await GpuCapture.SavePreparedJpegAsync(
-                    renderTexture,
-                    outputPath.AbsolutePath
-                );
-                return $"{outputPath.Prefix} image captured: {outputPath.RelativePath}";
-            }
-            catch
-            {
-                File.Delete(outputPath.AbsolutePath);
-                throw;
-            }
-#else
-            await Task.Yield();
-            throw new InvalidOperationException(ModuleUnavailableDiagnostic);
-#endif
-        }
+        const int JpegQuality = 95;
 
         static async Task<string> SaveTextureAsync(Texture texture, string prefix, bool flipVertically = false)
         {
-#if MODULE_IMAGECONVERSION
-            var outputPath = AllocateOutputPath(ConduitAssetPathUtility.GetProjectRootPath(), prefix);
+            var copy = GpuCapture.CreateStagingTexture(Mathf.Max(1, texture.width), Mathf.Max(1, texture.height));
+            GpuCapture.Copy(texture, copy, flipVertically);
+            return (await SaveAndDestroyAsync(copy, prefix)).Report;
+        }
+
+        /// <summary>Saves a capture that nothing else changes, then destroys it. The main thread only starts the work.</summary>
+        static async Task<ScreenshotOutputPath> SaveAndDestroyAsync(RenderTexture capture, string prefix)
+        {
             try
             {
-                await GpuCapture.SaveJpegAsync(
-                    texture,
-                    outputPath.AbsolutePath,
-                    flipVertically
-                );
-                return $"{outputPath.Prefix} image captured: {outputPath.RelativePath}";
-            }
-            catch
-            {
-                File.Delete(outputPath.AbsolutePath);
-                throw;
-            }
+#if MODULE_IMAGECONVERSION
+                uint width = (uint)capture.width, height = (uint)capture.height;
+                return await GpuReadback.EncodeAsync(capture, EditorWake.NextUpdateAsync, pixels =>
+                {
+                    using var jpeg = ImageConversion.EncodeNativeArrayToJPG(
+                        pixels, GraphicsFormat.R8G8B8A8_UNorm, width, height, 0, JpegQuality);
+                    var output = AllocateOutputPath(ConduitAssetPathUtility.GetProjectRootPath(), prefix);
+                    try
+                    {
+                        using var stream = new FileStream(output.AbsolutePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                        stream.Write(jpeg.AsReadOnlySpan());
+                        return output;
+                    }
+                    catch
+                    {
+                        File.Delete(output.AbsolutePath);
+                        throw;
+                    }
+                });
 #else
-            await Task.Yield();
-            throw new InvalidOperationException(ModuleUnavailableDiagnostic);
+                await Task.Yield();
+                throw new InvalidOperationException(ModuleUnavailableDiagnostic);
 #endif
+            }
+            finally
+            {
+                Destroy(capture);
+            }
+        }
+
+        static void Destroy(RenderTexture renderTexture)
+        {
+            renderTexture.Release();
+            Object.DestroyImmediate(renderTexture);
         }
 
         internal static ScreenshotOutputPath AllocateOutputPath(string projectPath, string prefix)
@@ -198,6 +194,7 @@ namespace Conduit
             internal string Prefix { get; }
             internal string RelativePath { get; }
             internal string AbsolutePath { get; }
+            internal string Report => $"{Prefix} image captured: {RelativePath}";
         }
     }
 }

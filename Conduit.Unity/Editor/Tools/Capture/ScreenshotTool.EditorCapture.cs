@@ -1,10 +1,8 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace Conduit
 {
@@ -16,52 +14,40 @@ namespace Conduit
         static async Task<string> CaptureEditorViewAsync(string target)
         {
             EnsureCanRenderScreenshot(target);
+            RenderTexture snapshot;
+            string name;
             ShowsOtherTab = true;
             try
             {
+                // the user's tab comes back before the image is encoded
                 using var source = await EditorCaptureSource.CreateAsync(target);
-                var output = await SaveLiveEditorSourceAsync(source, source.Target);
-                return $"{output.Prefix} image captured: {output.RelativePath}";
+                name = source.Target;
+                snapshot = TakeSnapshot(source);
             }
             finally
             {
                 ShowsOtherTab = false;
             }
+            return (await SaveAndDestroyAsync(snapshot, name)).Report;
         }
 
-        static async Task<ScreenshotOutputPath> SaveLiveEditorSourceAsync(
-            EditorCaptureSource source,
-            string prefix)
+        static RenderTexture TakeSnapshot(EditorCaptureSource source)
         {
-            var staging = GpuCapture.CreateStagingTexture(
+            var snapshot = GpuCapture.CreateStagingTexture(
                 source.Width,
                 source.Height,
                 readWrite: source.CaptureReadWrite
             );
             try
             {
-                if (!source.TryCapture(staging, out var diagnostic))
-                    throw new InvalidOperationException(diagnostic);
-
-                var output = AllocateOutputPath(
-                    ConduitAssetPathUtility.GetProjectRootPath(),
-                    prefix
-                );
-                try
-                {
-                    await GpuCapture.SavePreparedJpegAsync(staging, output.AbsolutePath);
-                    return output;
-                }
-                catch
-                {
-                    File.Delete(output.AbsolutePath);
-                    throw;
-                }
+                return source.TryCapture(snapshot, out var diagnostic)
+                    ? snapshot
+                    : throw new InvalidOperationException(diagnostic);
             }
-            finally
+            catch
             {
-                staging.Release();
-                Object.DestroyImmediate(staging);
+                Destroy(snapshot);
+                throw;
             }
         }
 

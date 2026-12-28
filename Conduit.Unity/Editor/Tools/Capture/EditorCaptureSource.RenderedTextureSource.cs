@@ -60,22 +60,9 @@ namespace Conduit
                     return false;
                 }
 
-                var previousActive = RenderTexture.active;
-                try
-                {
-                    Graphics.Blit(
-                        source,
-                        destination,
-                        flipVertically ? new(1f, -1f) : Vector2.one,
-                        flipVertically ? new(0f, 1f) : Vector2.zero
-                    );
-                    diagnostic = string.Empty;
-                    return true;
-                }
-                finally
-                {
-                    RenderTexture.active = previousActive;
-                }
+                GpuCapture.Copy(source!, destination, flipVertically);
+                diagnostic = string.Empty;
+                return true;
             }
 
             public override bool IsValid => window != null;

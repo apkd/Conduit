@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -103,21 +104,12 @@ namespace Conduit
             EnsureCanRenderScreenshot("editor");
             var sources = await EditorCaptureSource.CreateEditorSourcesAsync();
             using var pooledOutputs = ConduitPool.GetPooledList<ScreenshotOutputPath>(out var outputs);
-            using var pooledResults = ConduitPool.GetPooledList<string>(out var results);
-            if (outputs.Capacity < sources.Length)
-                outputs.Capacity = sources.Length;
-            if (results.Capacity < sources.Length)
-                results.Capacity = sources.Length;
             try
             {
                 foreach (var source in sources)
-                {
-                    var output = await SaveLiveEditorSourceAsync(source, source.Target);
-                    outputs.Add(output);
-                    results.Add($"{output.Prefix} image captured: {output.RelativePath}");
-                }
+                    outputs.Add(await SaveAndDestroyAsync(TakeSnapshot(source), source.Target));
 
-                return string.Join("\n", results);
+                return string.Join("\n", outputs.Select(output => output.Report));
             }
             catch
             {
@@ -147,10 +139,10 @@ namespace Conduit
                 if (!TryCalculateSceneBounds(previewScene, out var bounds))
                     throw new InvalidOperationException($"Scene `{sceneAssetPath}` has no visible renderer bounds to capture.");
 
-                return await SaveAndDestroyAsync(
+                return (await SaveAndDestroyAsync(
                     RenderSceneBounds(previewScene, bounds, topDown: true),
                     Path.GetFileNameWithoutExtension(sceneAssetPath)
-                );
+                )).Report;
             }
             finally
             {

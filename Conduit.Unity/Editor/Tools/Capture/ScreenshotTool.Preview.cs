@@ -32,14 +32,14 @@ namespace Conduit
                 throw;
             }
 
-            return await SaveAndDestroyAsync(renderTexture, prefix);
+            return (await SaveAndDestroyAsync(renderTexture, prefix)).Report;
         }
 
         static async Task<string> CaptureGameObjectPreviewAsync(GameObject previewSource, string prefix)
         {
             EnsureCanRenderScreenshot(prefix);
             // the copy is gone before anything else in the project runs again
-            return await SaveAndDestroyAsync(RenderPreview(previewSource), prefix);
+            return (await SaveAndDestroyAsync(RenderPreview(previewSource), prefix)).Report;
         }
 
         static RenderTexture RenderPreview(GameObject previewSource)
@@ -77,24 +77,6 @@ namespace Conduit
                 camera.targetTexture = previousTargetTexture;
                 RenderTexture.active = previousActive;
             }
-        }
-
-        static async Task<string> SaveAndDestroyAsync(RenderTexture renderTexture, string prefix)
-        {
-            try
-            {
-                return await SaveRenderTextureAsync(renderTexture, prefix);
-            }
-            finally
-            {
-                Destroy(renderTexture);
-            }
-        }
-
-        static void Destroy(RenderTexture renderTexture)
-        {
-            renderTexture.Release();
-            Object.DestroyImmediate(renderTexture);
         }
 
         static async Task<string> CaptureAssetPreviewAsync(Object target, string prefix)

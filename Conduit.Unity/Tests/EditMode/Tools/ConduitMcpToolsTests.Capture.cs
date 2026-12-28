@@ -394,26 +394,51 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public async Task GpuCapture_SaveJpegRestoresActiveRenderTexture()
+    public void GpuCapture_CopyRestoresActiveRenderTexture()
     {
         RequireInteractiveEditorWindows();
         var previousActive = RenderTexture.active;
         var sentinel = RenderTexture.GetTemporary(4, 4, 0);
         var source = RenderTexture.GetTemporary(4, 4, 0);
-        var path = Path.Combine(Path.GetTempPath(), $"conduit-gpu-capture-{Guid.NewGuid():N}.jpg");
+        var destination = RenderTexture.GetTemporary(4, 4, 0);
         try
         {
             RenderTexture.active = sentinel;
-            await GpuCapture.SaveJpegAsync(source, path, flipVertically: false);
+            GpuCapture.Copy(source, destination, flipVertically: true);
             Assert.That(RenderTexture.active, Is.SameAs(sentinel));
         }
         finally
         {
             RenderTexture.active = previousActive;
             RenderTexture.ReleaseTemporary(source);
+            RenderTexture.ReleaseTemporary(destination);
             RenderTexture.ReleaseTemporary(sentinel);
-            if (File.Exists(path))
-                File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task GpuReadback_ReturnsEveryRowInOrder()
+    {
+        RequireInteractiveEditorWindows();
+        const int width = 1024;
+        const int height = 1300; // needs several requests, and the last one is smaller
+        var pattern = new Texture2D(width, height, TextureFormat.RGBA32, false, linear: true);
+        var source = GpuCapture.CreateStagingTexture(width, height, readWrite: RenderTextureReadWrite.Linear);
+        try
+        {
+            var expected = pattern.GetRawTextureData<uint>();
+            for (var index = 0; index < expected.Length; index++)
+                expected[index] = (uint)index;
+            pattern.Apply(false);
+            Graphics.CopyTexture(pattern, source);
+
+            var actual = await GpuReadback.EncodeAsync(source, EditorWake.NextUpdateAsync, pixels => pixels.ToArray());
+            Assert.That(MemoryMarshal.Cast<byte, uint>(actual).SequenceEqual(expected.AsReadOnlySpan()), Is.True);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(pattern);
+            UnityEngine.Object.DestroyImmediate(source);
         }
     }
 
