@@ -9,16 +9,7 @@ public sealed class McpToolArgumentDiagnosticsTests
     [Test]
     public async Task InvalidArgumentsReturnSpecificDiagnostics()
     {
-        await using var client = await McpClient.CreateAsync(
-            new StdioClientTransport(
-                new()
-                {
-                    Command = "dotnet",
-                    Arguments = [typeof(UnityTools).Assembly.Location],
-                    Name = "Conduit argument diagnostic test",
-                }
-            )
-        );
+        await using var client = await CreateClientAsync();
 
         await AssertError(
             BridgeCommandTypes.ReimportAssets,
@@ -121,4 +112,43 @@ public sealed class McpToolArgumentDiagnosticsTests
             );
         }
     }
+
+    [Test]
+    public async Task RejectedArgumentsReturnTheReason()
+    {
+        await using var client = await CreateClientAsync();
+        foreach (var (tool, target) in new[]
+                 {
+                     (BridgeCommandTypes.Status, "game"),
+                     (BridgeCommandTypes.SaveScenes, "player:x"),
+                     (BridgeCommandTypes.Restart, ""),
+                 })
+        {
+            var reason = await Assert.That(() => BridgeTarget.Normalize(target)).Throws<ArgumentException>();
+            await Assert.That(await CallAsync(tool, new() { ["projectPath"] = target })).EndsWith(reason!.Message);
+        }
+
+        var invalidName = await CallAsync(BridgeCommandTypes.Restart, new()
+        {
+            ["projectPath"] = "/tmp/project",
+            ["environmentVariables"] = new Dictionary<string, string?> { ["A=B"] = "" },
+        });
+        await Assert.That(invalidName).Contains("`environmentVariables`");
+        await Assert.That(await CallAsync("help", new() { ["projectPath"] = "" })).IsEqualTo(HelpTool.ForTarget(null));
+
+        async Task<string> CallAsync(string tool, Dictionary<string, object?> arguments)
+            => ((TextContentBlock)(await client.CallToolAsync(tool, arguments)).Content.Single()).Text;
+    }
+
+    static Task<McpClient> CreateClientAsync()
+        => McpClient.CreateAsync(
+            new StdioClientTransport(
+                new()
+                {
+                    Command = "dotnet",
+                    Arguments = [typeof(UnityTools).Assembly.Location],
+                    Name = "Conduit argument diagnostic test",
+                }
+            )
+        );
 }

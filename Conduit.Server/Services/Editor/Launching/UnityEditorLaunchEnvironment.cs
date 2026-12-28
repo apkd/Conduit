@@ -67,15 +67,9 @@ static class UnityEditorLaunchEnvironment
         foreach (var (variableName, value) in environmentVariables)
         {
             if (!IsValidEnvironmentVariableName(variableName))
-                throw new ArgumentException(
-                    "Names in `environmentVariables` cannot be blank or contain `=` or a null character.",
-                    nameof(environmentVariables)
-                );
+                throw new ArgumentException("Names in `environmentVariables` cannot be blank or contain `=` or a null character.");
             if (value?.Contains('\0', StringComparison.Ordinal) == true)
-                throw new ArgumentException(
-                    "Values in `environmentVariables` cannot contain a null character.",
-                    nameof(environmentVariables)
-                );
+                throw new ArgumentException("Values in `environmentVariables` cannot contain a null character.");
         }
     }
 

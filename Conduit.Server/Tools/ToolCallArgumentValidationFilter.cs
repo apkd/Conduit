@@ -28,10 +28,18 @@ static class ToolCallArgumentValidationFilter
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Apply(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next
     )
-        => (request, ct) =>
+        => async (request, ct) =>
         {
             ValidateArguments(request);
-            return next(request, ct);
+            try
+            {
+                return await next(request, ct);
+            }
+            catch (ArgumentException exception)
+            {
+                // the MCP library hides the text of all other exceptions from the caller
+                throw new McpException(exception.Message, exception);
+            }
         };
 
     static void ValidateArguments(RequestContext<CallToolRequestParams> request)

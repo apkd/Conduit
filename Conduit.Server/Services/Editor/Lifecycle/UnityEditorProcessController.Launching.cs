@@ -161,10 +161,7 @@ public sealed partial class UnityEditorProcessController
 
         foreach (var argument in editorArguments)
             if (argument is null || argument.Contains('\0', StringComparison.Ordinal))
-                throw new ArgumentException(
-                    "Values in `editorArguments` cannot be null or contain a null character.",
-                    nameof(editorArguments)
-                );
+                throw new ArgumentException("Values in `editorArguments` cannot be null or contain a null character.");
     }
 
     static string? ResolveExecutablePath(string executableName, Func<string, string?> findExecutableOnPath, params string[] fallbackPaths)

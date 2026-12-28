@@ -16,6 +16,7 @@ static class EditorIdleCloseToolFilter
         if (request.Params is { Name: not (BridgeCommandTypes.Restart or BridgeCommandTypes.Status), Arguments: { } arguments }
             && arguments.TryGetValue("projectPath", out var target)
             && target.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(target.GetString())
             && request.Services!.GetRequiredService<UnityProjectOperations>()
                 .GetIdleCloseDiagnostic(target.GetString()!) is { } diagnostic)
         {
