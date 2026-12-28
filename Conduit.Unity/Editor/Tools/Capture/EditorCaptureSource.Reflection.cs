@@ -29,12 +29,7 @@ namespace Conduit
         }
 
         static RenderTexture? GetGameViewTexture(EditorWindow window)
-        {
-            var texture = gameViewRenderTextureField?.GetValue(window) as RenderTexture;
-            return IsUsable(texture)
-                ? texture
-                : playModeViewTargetTextureField?.GetValue(window) as RenderTexture;
-        }
+            => playModeViewTargetTextureField?.GetValue(window) as RenderTexture;
 
         static bool IsUsable(RenderTexture? texture)
             => texture != null && texture.IsCreated() && texture.width > 0 && texture.height > 0;

@@ -14,6 +14,10 @@ namespace Conduit
         static async Task<string> CaptureEditorViewAsync(string target)
         {
             EnsureCanRenderScreenshot(target);
+            if (string.Equals(target, "game_view", StringComparison.OrdinalIgnoreCase)
+                && EditorCaptureSource.DrawGameView() is { } gameView)
+                return await SaveTextureAsync(gameView, "game_view", EditorCaptureSource.ShouldFlipGameViewTexture());
+
             RenderTexture snapshot;
             string name;
             ShowsOtherTab = true;

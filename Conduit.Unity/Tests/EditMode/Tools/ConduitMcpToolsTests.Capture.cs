@@ -562,6 +562,43 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public async Task Screenshot_HiddenGameViewIsDrawnWithoutShowingItsTab()
+    {
+        RequireInteractiveEditorWindows();
+        var selected = ScriptableObject.CreateInstance<ConduitVisibilityProbeWindow>();
+        var camera = new GameObject("Magenta Camera") { hideFlags = HideFlags.HideAndDontSave }.AddComponent<Camera>();
+        var image = new Texture2D(1, 1);
+        try
+        {
+            ConduitEditorWindowDocking.DockAsTab(selected, ConduitGameView.FindOrOpen());
+            selected.ShowTab();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.magenta;
+            camera.cullingMask = 0;
+            camera.depth = 100;
+
+            var result = await InvokeScreenshotWithoutDesktopFocusChangeAsync("game_view");
+            try
+            {
+                ImageConversion.LoadImage(image, File.ReadAllBytes(GetCapturedImagePaths(result)[0]));
+                var center = image.GetPixel(image.width / 2, image.height / 2);
+                Assert.That(center.r > 0.9f && center.g < 0.1f && center.b > 0.9f, Is.True, $"The image is not current: {center}");
+                Assert.That(selected.WasHidden, Is.False);
+            }
+            finally
+            {
+                DeleteCapturedImages(result);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(image);
+            UnityEngine.Object.DestroyImmediate(camera.gameObject);
+            selected.Close();
+        }
+    }
+
+    [Test]
     public async Task Recording_WindowCaptureFollowsItsHostButRejectsAnotherTab()
     {
         RequireInteractiveEditorWindows();

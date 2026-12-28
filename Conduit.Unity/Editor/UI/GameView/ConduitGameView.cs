@@ -15,16 +15,19 @@ namespace Conduit
     {
         const BindingFlags StaticMembers = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         internal static readonly Type? GameViewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView");
-        static readonly Type? playModeViewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.PlayModeView");
-        static readonly MethodInfo? getMainPlayModeViewMethod = playModeViewType?.GetMethod(
-            "GetMainPlayModeView",
-            StaticMembers
-        );
+        static readonly Func<EditorWindow?>? getMainPlayModeView = typeof(EditorWindow).Assembly
+                .GetType("UnityEditor.PlayModeView")
+                ?.GetMethod("GetMainPlayModeView", StaticMembers)
+                ?.CreateDelegate(typeof(Func<EditorWindow>))
+            as Func<EditorWindow>;
         static readonly Func<EditorWindow?>? getMaximizedWindow = typeof(EditorWindow).Assembly
                 .GetType("UnityEditor.WindowLayout")
                 ?.GetMethod("GetMaximizedWindow", StaticMembers)
                 ?.CreateDelegate(typeof(Func<EditorWindow>))
             as Func<EditorWindow>;
+
+        /// <summary>The open Game or Simulator view that had the focus last.</summary>
+        internal static EditorWindow? Main => getMainPlayModeView?.Invoke() is { } view && view != null ? view : null;
 
         internal static void PrepareForPlayMode()
         {
@@ -42,12 +45,7 @@ namespace Conduit
             if (GameViewType is null)
                 throw new TypeLoadException("UnityEditor.GameView");
 
-            EditorWindow? existingGameView = null;
-            if (getMainPlayModeViewMethod?.Invoke(null, null) is EditorWindow mainGameView
-                && mainGameView != null
-                && GameViewType.IsInstanceOfType(mainGameView))
-                existingGameView = mainGameView;
-
+            var existingGameView = GameViewType.IsInstanceOfType(Main) ? Main : null;
             foreach (var candidate in Resources.FindObjectsOfTypeAll(GameViewType))
                 if (candidate is EditorWindow gameView && gameView != null)
                 {

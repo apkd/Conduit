@@ -37,3 +37,12 @@ sealed class ConduitCaptureProbeWindow : EditorWindow
 
     void OnGUI() => GUILayout.Label("Conduit Capture Probe");
 }
+
+sealed class ConduitVisibilityProbeWindow : EditorWindow
+{
+    internal bool WasHidden { get; private set; }
+
+    void OnEnable() => titleContent = new("Conduit Visibility Probe");
+
+    void OnBecameInvisible() => WasHidden = true;
+}

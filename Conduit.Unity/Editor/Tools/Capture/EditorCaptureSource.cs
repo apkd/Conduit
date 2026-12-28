@@ -28,20 +28,32 @@ namespace Conduit
             .GetType("UnityEditor.ContainerWindow");
         static readonly Type? viewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.View");
         static readonly Type? guiViewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.GUIView");
-        static readonly Type? gameViewType = Type.GetType("UnityEditor.GameView,UnityEditor");
         static readonly Type? playModeViewType = Type.GetType("UnityEditor.PlayModeView,UnityEditor");
-        static readonly MethodInfo? getMainPlayModeViewMethod = playModeViewType?.GetMethod(
-            "GetMainPlayModeView",
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
-        );
-        static readonly FieldInfo? gameViewRenderTextureField = gameViewType?.GetField(
-            "m_RenderTexture",
-            BindingFlags.Instance | BindingFlags.NonPublic
-        );
         static readonly FieldInfo? playModeViewTargetTextureField = playModeViewType?.GetField(
             "m_TargetTexture",
             BindingFlags.Instance | BindingFlags.NonPublic
         );
+        static readonly PropertyInfo? gameViewRenderSizeProperty = ConduitGameView.GameViewType
+            ?.GetProperty("targetRenderSize", InstanceMembers);
+        static readonly PropertyInfo? playModeViewSizeProperty = playModeViewType?.GetProperty("targetSize", InstanceMembers);
+        static readonly PropertyInfo? playModeViewDisplayProperty = playModeViewType?.GetProperty("targetDisplay", InstanceMembers);
+        static readonly PropertyInfo? playModeViewGizmosProperty = playModeViewType?.GetProperty("showGizmos", InstanceMembers);
+        static readonly MethodInfo? playModeViewRenderMethod = playModeViewType?.GetMethod(
+            "RenderView",
+            InstanceMembers,
+            null,
+            new[] { typeof(Vector2), typeof(bool) },
+            null
+        );
+        static readonly Action<RenderTexture, int, Vector2, bool, bool>? renderPlayModeViewCameras = typeof(EditorGUIUtility)
+            .GetMethod(
+                "RenderPlayModeViewCamerasInternal",
+                StaticMembers,
+                null,
+                new[] { typeof(RenderTexture), typeof(int), typeof(Vector2), typeof(bool), typeof(bool) },
+                null
+            )
+            ?.CreateDelegate(typeof(Action<RenderTexture, int, Vector2, bool, bool>)) as Action<RenderTexture, int, Vector2, bool, bool>;
         static readonly FieldInfo? editorWindowParentField = typeof(EditorWindow).GetField(
             "m_Parent",
             InstanceMembers

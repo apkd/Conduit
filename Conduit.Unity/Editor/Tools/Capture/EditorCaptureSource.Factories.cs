@@ -13,18 +13,51 @@ namespace Conduit
 {
     abstract partial class EditorCaptureSource : IDisposable
     {
+        /// <summary>
+        /// Returns the current image of the Game view, even if its tab is hidden.
+        /// A running game draws a visible Game view in every frame. In all other cases this draws it.
+        /// </summary>
+        /// <returns>Null without an open Game view, or if this Unity version cannot draw it directly.</returns>
+        internal static RenderTexture? DrawGameView()
+        {
+            if (ConduitGameView.Main is not { } view)
+                return null;
+
+            if (EditorApplication.isPlaying && !EditorApplication.isPaused && GetSelectedHost(view) != null
+                && GetGameViewTexture(view) is { } drawn && IsUsable(drawn))
+                return drawn;
+
+            if (renderPlayModeViewCameras == null || playModeViewDisplayProperty == null || playModeViewGizmosProperty == null)
+                return null;
+
+            // a hidden view still has the size from when it was last visible
+            if (ConduitGameView.GameViewType!.IsInstanceOfType(view) && gameViewRenderSizeProperty?.GetValue(view) is Vector2 size)
+                playModeViewSizeProperty?.SetValue(view, size);
+            // outside of a repaint, this only prepares the texture
+            var clear = !EditorApplication.isPlaying;
+            var texture = playModeViewRenderMethod?.Invoke(view, new object[] { Vector2.zero, clear }) as RenderTexture;
+            if (!IsUsable(texture))
+                return null;
+
+            renderPlayModeViewCameras(
+                texture!,
+                (int)playModeViewDisplayProperty.GetValue(view)!,
+                Vector2.zero,
+                (bool)playModeViewGizmosProperty.GetValue(view)!,
+                true
+            );
+            return texture;
+        }
+
         static async Task<EditorCaptureSource> CreateGameViewAsync()
         {
-            if (gameViewType == null || playModeViewType == null)
+            if (ConduitGameView.GameViewType == null || playModeViewType == null)
                 throw new InvalidOperationException("`game_view` capture is not supported in this Unity version.");
 
             var initialState = EditorWindowState.Capture();
-            var window = FindOpenWindow(gameViewType);
+            var window = ConduitGameView.Main;
             if (window == null)
-                window = getMainPlayModeViewMethod?.Invoke(null, null) as EditorWindow;
-
-            if (window == null)
-                window = ConduitEditorWindowDocking.CreateDockedTab(gameViewType);
+                window = ConduitEditorWindowDocking.CreateDockedTab(ConduitGameView.GameViewType);
 
             if (window == null)
                 throw new InvalidOperationException("Could not find or create the Game View window.");
