@@ -4,7 +4,15 @@ using System.Text.Json;
 
 namespace Conduit;
 
-readonly record struct RestartTarget(UnityEditorProcessRuntimeInfo Editor, EditorLogSnapshot? StalledLog = null, bool Unresponsive = false);
+readonly record struct RestartTarget(UnityEditorProcessRuntimeInfo Editor, EditorLogSnapshot? StalledLog = null, bool Unresponsive = false)
+{
+    /// <summary>
+    /// Whether the accepted warning also covers the Editor as it is now. The one about an Editor that does not answer
+    /// is stricter, so it still counts when a slow Editor answers the repeated call in time.
+    /// </summary>
+    internal bool Covers(UnityEditorProcessRuntimeInfo editor, bool responsive)
+        => StalledLog == null && Editor == editor && (Unresponsive || responsive);
+}
 readonly record struct RestartCaller(string? ThreadId, string? SessionId);
 
 sealed class RestartPrompt(RestartTarget target)

@@ -66,6 +66,21 @@ public sealed partial class UnityRestartAndPreflightPolicyTests
     }
 
     [Test]
+    public async Task OnlyTheWarningAboutLostWorkCoversAnEditorThatChangesBetweenBothStates()
+    {
+        var editor = new UnityEditorProcessRuntimeInfo(42, DateTimeOffset.UtcNow);
+        var restarted = editor with { StartedAtUtc = editor.StartedAtUtc.AddMinutes(1) };
+        var answered = new RestartTarget(editor);
+        var unresponsive = new RestartTarget(editor, Unresponsive: true);
+
+        await Assert.That(answered.Covers(editor, responsive: true)).IsTrue();
+        await Assert.That(answered.Covers(editor, responsive: false)).IsFalse();
+        await Assert.That(unresponsive.Covers(editor, responsive: false)).IsTrue();
+        await Assert.That(unresponsive.Covers(editor, responsive: true)).IsTrue();
+        await Assert.That(unresponsive.Covers(restarted, responsive: true)).IsFalse();
+    }
+
+    [Test]
     public async Task ConcurrentCancelledAndExpiredRestartRequestsDoNotAuthorizeShutdown(CancellationToken ct)
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();

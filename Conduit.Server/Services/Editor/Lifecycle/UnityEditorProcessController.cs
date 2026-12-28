@@ -157,10 +157,11 @@ public sealed partial class UnityEditorProcessController(
                     || currentEditor.HasValue && currentEditor != actual
                     || handshake != null && !ProcessInspection.MatchesReportedId(actual.ProcessId, handshake.EditorProcessId))
                     return ToolExecutionResult.NotConnected(projectPath, "The Unity Editor changed during the restart check.");
-                if (responsive && confirmed != new RestartTarget(actual))
+                var accepted = confirmed is { } warning && warning.Covers(actual, responsive);
+                if (responsive && !accepted)
                     return ResponsivePrompt(actual, status, notes);
                 // an unanswered request means a busy main thread more often than a hang
-                if (!responsive && blocker == null && confirmed is not { StalledLog: not null } && confirmed != new RestartTarget(actual, Unresponsive: true))
+                if (!responsive && !accepted && blocker == null && confirmed is not { StalledLog: not null })
                     return UnresponsivePrompt(projectPath, actual, environmentInspector.ResolveEditorLogPath(snapshot) ?? restartLogPath, notes);
                 if (confirmed is { StalledLog: { } stalledLog } approval
                     && (approval.Editor != actual || stalledLog != environmentInspector.GetEditorLogSnapshot(log.Path)))
