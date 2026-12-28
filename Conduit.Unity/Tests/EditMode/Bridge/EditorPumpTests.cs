@@ -9,6 +9,10 @@ using UnityEngine.TestTools;
 
 public sealed class EditorPumpTests
 {
+    [Test]
+    public void WorkersCanWakeAnIdleEditor()
+        => Assert.That(EditorWake.signalTick, Is.Not.Null, "Unity changed `EditorApplication.SignalTick` or how it marks thread-safe methods.");
+
     [UnityTest]
     public IEnumerator HandlersKeepRunningWhenOthersThrow([Values] bool aheadOfThePump)
     {

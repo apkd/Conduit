@@ -25,7 +25,6 @@ namespace Conduit
                 // a large project takes minutes, and Unity must stay usable meanwhile
                 if (EditorApplication.timeSinceStartup >= pause)
                 {
-                    EditorWake.Signal();
                     await EditorWake.NextUpdateAsync();
                     pause = EditorApplication.timeSinceStartup + SecondsPerUpdate;
                 }
