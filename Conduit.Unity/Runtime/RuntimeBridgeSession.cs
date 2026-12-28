@@ -90,7 +90,8 @@ namespace Conduit.Runtime
             }
             try
             {
-                await SendAsync(BridgeMessage.CreateCommandResult(request.Id, result));
+                // hashing and writing an image would hold up the game
+                await Task.Run(() => SendAsync(BridgeMessage.CreateCommandResult(request.Id, result)));
             }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
             catch (OperationCanceledException) when (endpointToken.IsCancellationRequested) { }

@@ -1,6 +1,6 @@
 #nullable enable
 
-#if MODULE_SCREENCAPTURE
+#if MODULE_IMAGECONVERSION && MODULE_SCREENCAPTURE
 using System;
 using System.Collections;
 using System.Threading;
@@ -48,16 +48,16 @@ namespace Conduit.Runtime
 
         internal void RequestQuit() => quitAt = Time.realtimeSinceStartup + 0.5f;
 
-#if MODULE_SCREENCAPTURE
-        internal Task<Texture2D> CaptureScreenshotAsync(CancellationToken ct)
+#if MODULE_IMAGECONVERSION && MODULE_SCREENCAPTURE
+        internal Task<RenderTexture> CaptureScreenshotAsync(CancellationToken ct)
         {
-            var completion = new TaskCompletionSource<Texture2D>();
+            var completion = new TaskCompletionSource<RenderTexture>();
             StartCoroutine(CaptureScreenshotAtEndOfFrame(completion, ct));
             return completion.Task;
         }
 
         static IEnumerator CaptureScreenshotAtEndOfFrame(
-            TaskCompletionSource<Texture2D> completion,
+            TaskCompletionSource<RenderTexture> completion,
             CancellationToken ct)
         {
             yield return new WaitForEndOfFrame();
@@ -69,20 +69,7 @@ namespace Conduit.Runtime
 
             try
             {
-                Texture2D? texture = null;
-                if (!Application.isBatchMode)
-                    texture = ScreenCapture.CaptureScreenshotAsTexture();
-                if (texture == null)
-                {
-                    var camera = Camera.main
-                                 ?? UnityEngine.Object.FindAnyObjectByType<Camera>();
-                    if (camera == null)
-                        throw new InvalidOperationException(
-                            "Unity did not produce a player screenshot texture and no camera is available."
-                        );
-                    texture = RuntimeScreenshotCommand.CaptureCamera(camera);
-                }
-                completion.TrySetResult(texture);
+                completion.TrySetResult(RuntimeScreenshotCommand.CaptureScreen());
             }
             catch (Exception exception)
             {

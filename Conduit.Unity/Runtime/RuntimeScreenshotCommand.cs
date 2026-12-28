@@ -3,9 +3,10 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 namespace Conduit.Runtime
 {
@@ -71,7 +72,7 @@ namespace Conduit.Runtime
                 };
             }
 
-            Texture2D texture;
+            RenderTexture capture;
             if (normalized.StartsWith("eid:", StringComparison.OrdinalIgnoreCase)
                 || normalized.StartsWith("id:", StringComparison.OrdinalIgnoreCase)
                 || normalized.StartsWith("/", StringComparison.Ordinal))
@@ -80,57 +81,75 @@ namespace Conduit.Runtime
                 var camera = resolved as Camera ?? resolved.AsGameObject()?.GetComponent<Camera>();
                 if (camera == null)
                     throw new InvalidOperationException($"Screenshot target '{normalized}' is not a camera.");
-                texture = CaptureCamera(camera);
+                capture = CaptureCamera(camera);
             }
             else
-                texture = await RuntimeBridgeBootstrap.CaptureScreenshotAsync(ct);
+                capture = await RuntimeBridgeBootstrap.CaptureScreenshotAsync(ct);
 
             try
             {
-                var bytes = texture.EncodeToPNG();
+                uint width = (uint)capture.width, height = (uint)capture.height;
                 return new()
                 {
                     return_value = "Player image captured.",
                     artifacts = new[]
                     {
-                        BridgeArtifact.FromBytes(
-                            $"player-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png",
-                            "image/png",
-                            bytes
-                        ),
+                        await GpuReadback.EncodeAsync(capture, NextFrameAsync, pixels => EncodePng(pixels, width, height)),
                     },
                 };
             }
             finally
             {
-                Object.Destroy(texture);
+                RenderTexture.ReleaseTemporary(capture);
             }
         }
-#endif
 
-        internal static Texture2D CaptureCamera(Camera camera)
+        static async Task NextFrameAsync() => await Awaitable.NextFrameAsync();
+
+        static BridgeArtifact EncodePng(NativeArray<byte> pixels, uint width, uint height)
         {
-            var width = Math.Max(1, Screen.width);
-            var height = Math.Max(1, Screen.height);
-            var renderTexture = RenderTexture.GetTemporary(width, height, 24);
+            var bytes = pixels.AsSpan();
+            for (var alpha = 3; alpha < bytes.Length; alpha += 4)
+                bytes[alpha] = byte.MaxValue; // a camera can leave the background transparent
+
+            using var png = ImageConversion.EncodeNativeArrayToPNG(pixels, GraphicsFormat.R8G8B8A8_UNorm, width, height);
+            return BridgeArtifact.FromBytes($"player-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png", "image/png", png.ToArray());
+        }
+
+        /// <summary>Copies the finished frame. Works only at the end of a frame.</summary>
+        internal static RenderTexture CaptureScreen()
+        {
+            var screen = RenderTexture.GetTemporary(Screen.width, Screen.height, 0);
+            ScreenCapture.CaptureScreenshotIntoRenderTexture(screen);
+            if (!SystemInfo.graphicsUVStartsAtTop)
+                return screen;
+
+            // with these graphics APIs, the copy is upside down
+            var upright = RenderTexture.GetTemporary(screen.descriptor);
+            var previousActive = RenderTexture.active;
+            Graphics.Blit(screen, upright, new Vector2(1f, -1f), new Vector2(0f, 1f));
+            RenderTexture.active = previousActive;
+            RenderTexture.ReleaseTemporary(screen);
+            return upright;
+        }
+
+        static RenderTexture CaptureCamera(Camera camera)
+        {
+            var renderTexture = RenderTexture.GetTemporary(Math.Max(1, Screen.width), Math.Max(1, Screen.height), 24);
             var previousTarget = camera.targetTexture;
             var previousActive = RenderTexture.active;
             try
             {
                 camera.targetTexture = renderTexture;
                 camera.Render();
-                RenderTexture.active = renderTexture;
-                var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
-                texture.ReadPixels(new Rect(0, 0, width, height), 0, 0); // encoding reads CPU pixels; no GPU upload is needed
-                return texture;
+                return renderTexture;
             }
             finally
             {
                 camera.targetTexture = previousTarget;
                 RenderTexture.active = previousActive;
-                RenderTexture.ReleaseTemporary(renderTexture);
             }
         }
-
+#endif
     }
 }

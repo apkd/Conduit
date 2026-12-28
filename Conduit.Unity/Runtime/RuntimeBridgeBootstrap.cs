@@ -3,7 +3,7 @@
 #if ENABLE_CORECLR
 using System.Diagnostics.CodeAnalysis;
 #endif
-#if MODULE_SCREENCAPTURE
+#if MODULE_IMAGECONVERSION && MODULE_SCREENCAPTURE
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,11 +49,11 @@ namespace Conduit.Runtime
                 behaviour.RequestQuit();
         }
 
-#if MODULE_SCREENCAPTURE
-        internal static Task<Texture2D> CaptureScreenshotAsync(CancellationToken ct) =>
+#if MODULE_IMAGECONVERSION && MODULE_SCREENCAPTURE
+        internal static Task<RenderTexture> CaptureScreenshotAsync(CancellationToken ct) =>
             behaviour != null
                 ? behaviour.CaptureScreenshotAsync(ct)
-                : Task.FromException<Texture2D>(
+                : Task.FromException<RenderTexture>(
                     new InvalidOperationException("The MCP player bridge is not initialized.")
                 );
 #endif
