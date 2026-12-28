@@ -104,18 +104,8 @@ static partial class LinuxProcessQuery
             || string.Equals(candidate, processName + ".exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    static string? TryReadExecutablePath(string directoryPath)
-    {
-        try
-        {
-            var target = File.ResolveLinkTarget(Path.Combine(directoryPath, "exe"), false);
-            return target?.FullName;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    // unlike `File.ResolveLinkTarget`, this throws no slow exception for each process of another user
+    static string? TryReadExecutablePath(string directoryPath) => new FileInfo(Path.Combine(directoryPath, "exe")).LinkTarget;
 
     static string? TryReadComm(string directoryPath)
     {
