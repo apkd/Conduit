@@ -22,6 +22,28 @@ namespace Conduit
         const int MaxCandidates = 25;
         const string ValidModes = "types, classes, structs, enums, interfaces, delegates, members, fields, properties, methods, constructors";
 
+        internal static async Task<BridgeCommandResult> ReflectAsync(string[] args)
+        {
+            await PrepareIndexAsync();
+            if (args.Length < 3 || !string.IsNullOrWhiteSpace(args[1]) || string.IsNullOrWhiteSpace(args[2])
+                || !TryParseMode(args[0], out var mode))
+                return Reflect(args);
+
+            var query = new MemberQuery(args[2]);
+            // Even with a warm index, a .ctor(...) search checks every constructor's parameters.
+            if (!query.Text.StartsWith(".ctor(", StringComparison.OrdinalIgnoreCase)
+                && HasWideMemberIndexes(mode.MemberKind, query))
+                return Reflect(args);
+
+            // Unity 7 needs the main thread for assembly discovery and for paths used by detour diagnostics.
+            var index = LoadIndex(out var warning);
+            if (mode.Category == ReflectCategory.Types)
+                return await Task.Run(() => SearchTypes(index, mode, args[1], args[2], warning));
+
+            var matches = await Task.Run(() => CollectWideMemberMatches(index, mode.MemberKind, query));
+            return ReportWideMembers(matches, query, warning);
+        }
+
         internal static BridgeCommandResult Reflect(string[] args)
         {
             var mode = args.Length > 0 ? args[0] : string.Empty;
@@ -180,7 +202,8 @@ namespace Conduit
             if (normalizedType.Length > 0)
                 return SearchSpecificTypeMembers(index, mode, normalizedType, normalizedMember, loadWarning);
 
-            return SearchWideMembers(index, mode, normalizedMember, loadWarning);
+            var matches = CollectWideMemberMatches(index, mode.MemberKind, normalizedMember);
+            return ReportWideMembers(matches, normalizedMember, loadWarning);
         }
 
         static BridgeCommandResult SearchSpecificTypeMembers(
@@ -220,15 +243,12 @@ namespace Conduit
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 
-        static BridgeCommandResult SearchWideMembers(
-            IReadOnlyList<Type> index,
-            ReflectMode mode,
+        static BridgeCommandResult ReportWideMembers(
+            WideMemberCollector collector,
             MemberQuery memberQuery,
             string loadWarning
         )
         {
-            var collector = new WideMemberCollector();
-            AppendWideMemberMatches(collector, index, mode.MemberKind, memberQuery);
             var hiddenStubs = collector.HideNativeStubs(memberQuery);
 
             var matches = collector.GetSortedMatches();

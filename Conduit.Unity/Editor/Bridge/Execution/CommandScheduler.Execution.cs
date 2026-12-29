@@ -113,13 +113,17 @@ namespace Conduit
                         : await executeSnippet(operation, cancellation.Token);
                 }
                 else
+                {
+                    if (operation.Kind == BridgeCommandKind.ViewIl)
+                        await ReflectionTool.PrepareAsync();
                     result = operation.Kind switch
                     {
                         BridgeCommandKind.Record => await RecordTool.ExecuteAsync(operation),
-                        BridgeCommandKind.Reflect => ReflectionTool.Reflect(operation.Args),
+                        BridgeCommandKind.Reflect => await ReflectionTool.ReflectAsync(operation.Args),
                         BridgeCommandKind.ViewIl => ViewIlTool.Execute(operation.Target ?? string.Empty),
                         _ => BridgeCommandResult.UnsupportedEditorTool(operation.CommandType),
                     };
+                }
             }
             catch (OperationCanceledException) when (operation.Cancellation?.IsRequested == true)
             {

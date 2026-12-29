@@ -89,15 +89,11 @@ namespace Conduit
             MemberQuery memberQuery)
         {
             var matches = new HashSet<Type>();
-            Append(ReflectMemberKind.Field);
-            Append(ReflectMemberKind.Property);
-            Append(ReflectMemberKind.Method);
-            if (memberQuery.IncludesAccessors)
-                Append(ReflectMemberKind.Method, accessorsOnly: true);
-            Append(ReflectMemberKind.Constructor);
+            foreach (var (kind, accessorsOnly) in WideIndexKeys(ReflectMemberKind.None, memberQuery))
+                Append(kind, accessorsOnly);
             return matches;
 
-            void Append(ReflectMemberKind kind, bool accessorsOnly = false)
+            void Append(ReflectMemberKind kind, bool accessorsOnly)
             {
                 var segments = GetWideMemberIndex(types, kind, accessorsOnly).Segments;
                 int entryCount = 0;

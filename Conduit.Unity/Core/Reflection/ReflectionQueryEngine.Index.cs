@@ -31,14 +31,12 @@ namespace Conduit
         static readonly ConcurrentDictionary<Type, TypeSearchInfo> typeSearchInfoCache = new();
 
         static TypeIndex? cachedIndex;
+        static Task<(TypeIndex Index, Dictionary<string, Type?> ExactTypes, HashSet<Assembly> Assemblies, string Warning)?>? indexBuild;
         static List<Type>? pendingLoadedTypes;
         static readonly HashSet<Type> dynamicTypes = new();
         static Dictionary<string, Type?>? exactTypeLookup;
-        static WideMemberIndex? wideFieldIndex;
-        static WideMemberIndex? widePropertyIndex;
-        static WideMemberIndex? wideMethodIndex;
-        static WideMemberIndex? wideAccessorIndex;
-        static WideMemberIndex? wideConstructorIndex;
+        static readonly Dictionary<(ReflectMemberKind Kind, bool AccessorsOnly), WideMemberIndex> wideIndexes = new();
+        static readonly object WideBuildLock = new();
         static string cachedLoadWarning = string.Empty;
 
         static ReflectionQueryEngine()
@@ -49,7 +47,7 @@ namespace Conduit
             if (assembly.IsDynamic)
                 return;
             lock (IndexLock)
-                if (cachedIndex == null)
+                if (cachedIndex == null && indexBuild == null)
                     return;
 
             var addedTypes = new List<Type>();
@@ -58,7 +56,7 @@ namespace Conduit
 
             lock (IndexLock)
             {
-                if (cachedIndex == null)
+                if (cachedIndex == null && indexBuild == null)
                     return;
 
                 if (addedTypes.Count > 0)

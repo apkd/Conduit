@@ -289,28 +289,15 @@ namespace Conduit
             return members;
         }
 
-        static void AppendWideMemberMatches(
-            WideMemberCollector matches,
+        static WideMemberCollector CollectWideMemberMatches(
             IReadOnlyList<Type> types,
             ReflectMemberKind kind,
             MemberQuery memberQuery)
         {
-            var includeAccessors = memberQuery.IncludesAccessors;
-            if (kind is ReflectMemberKind.None or ReflectMemberKind.Field)
-                Append(GetWideMemberIndex(types, ReflectMemberKind.Field), ReflectMemberKind.Field);
-            if (kind is ReflectMemberKind.None or ReflectMemberKind.Property)
-                Append(GetWideMemberIndex(types, ReflectMemberKind.Property), ReflectMemberKind.Property);
-            if (kind is ReflectMemberKind.None or ReflectMemberKind.Method)
-            {
-                Append(GetWideMemberIndex(types, ReflectMemberKind.Method), ReflectMemberKind.Method);
-                if (includeAccessors)
-                    Append(
-                        GetWideMemberIndex(types, ReflectMemberKind.Method, accessorsOnly: true),
-                        ReflectMemberKind.Method
-                    );
-            }
-            if (kind is ReflectMemberKind.None or ReflectMemberKind.Constructor)
-                Append(GetWideMemberIndex(types, ReflectMemberKind.Constructor), ReflectMemberKind.Constructor);
+            var matches = new WideMemberCollector();
+            foreach (var (memberKind, accessorsOnly) in WideIndexKeys(kind, memberQuery))
+                Append(GetWideMemberIndex(types, memberKind, accessorsOnly), memberKind);
+            return matches;
 
             void Append(WideMemberIndex members, ReflectMemberKind memberKind)
             {

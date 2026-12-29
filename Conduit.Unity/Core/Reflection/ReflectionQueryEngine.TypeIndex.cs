@@ -18,12 +18,60 @@ namespace Conduit
         {
             lock (IndexLock)
             {
-                cachedIndex ??= BuildIndex(out cachedLoadWarning);
+                if (cachedIndex == null)
+                {
+                    if (indexBuild is { IsCompletedSuccessfully: true, Result: var (index, exactTypes, assemblies, buildWarning) })
+                    {
+                        var laterWarning = cachedLoadWarning;
+                        cachedIndex = index;
+                        exactTypeLookup = exactTypes;
+                        cachedLoadWarning = buildWarning;
+                        if (laterWarning.Length > 0)
+                            AppendLoadWarning(laterWarning);
+                        pendingLoadedTypes?.RemoveAll(type => assemblies.Contains(type.Assembly));
+                    }
+                    else
+                    {
+                        cachedIndex = BuildIndex(out cachedLoadWarning);
+                        // collected for an unfinished worker, and now part of this index
+                        pendingLoadedTypes = null;
+                    }
+
+                    indexBuild = null;
+                }
+
                 AddDynamicTypes();
                 // generated snippets are folded into the sorted index only when reflection needs them.
                 ApplyPendingLoadedTypes();
                 warning = cachedLoadWarning;
                 return cachedIndex;
+            }
+        }
+
+        /// <summary>Builds the index on a worker. The first one after a script reload takes over a second.</summary>
+        internal static Task PrepareIndexAsync()
+        {
+            lock (IndexLock)
+            {
+                if (cachedIndex != null)
+                    return Task.CompletedTask;
+                if (indexBuild != null)
+                    return indexBuild;
+
+                // Unity 7 lists the loaded assemblies on the main thread only. later ones arrive through AddLoadedAssembly.
+                var loaded = new List<Assembly>(ScriptAssemblies.Loaded);
+                return indexBuild = Task.Run(() =>
+                {
+                    try
+                    {
+                        return BuildIndex(loaded);
+                    }
+                    catch (Exception)
+                    {
+                        // the main thread builds the index instead and reports the error
+                        return ((TypeIndex, Dictionary<string, Type?>, HashSet<Assembly>, string)?)null;
+                    }
+                });
             }
         }
 
@@ -50,30 +98,42 @@ namespace Conduit
                 Math.Max(1, entryCount / ParallelScanEntriesPerWorker)
             );
 
-        static TypeIndex BuildIndex(out string warning)
+        internal static TypeIndex BuildIndex(out string warning)
         {
             var types = new List<Type>();
             using var pooledWarnings = BridgeStringBuilderPool.Rent(out var warnings);
             var assemblies = new HashSet<Assembly>();
-            while (true)
-            {
-                var addedAssembly = false;
-                foreach (var assembly in ScriptAssemblies.Loaded)
-                {
-                    if (assembly.IsDynamic || !assemblies.Add(assembly))
-                        continue;
-
-                    addedAssembly = true;
-                    AppendAssemblyTypes(types, assembly, warnings);
-                }
-
-                // GetTypes can load dependencies reentrantly; include them before publishing the index.
-                if (!addedAssembly)
-                    break;
-            }
+            // GetTypes can load dependencies reentrantly; include them before publishing the index.
+            while (AppendNewAssemblies(types, assemblies, ScriptAssemblies.Loaded, warnings)) { }
 
             warning = warnings.ToTrimmedString();
             return SortIndex(types);
+        }
+
+        internal static (TypeIndex Index, Dictionary<string, Type?> ExactTypes, HashSet<Assembly> Assemblies, string Warning)? BuildIndex(
+            IReadOnlyList<Assembly> loaded)
+        {
+            var types = new List<Type>();
+            var assemblies = new HashSet<Assembly>();
+            using var pooledWarnings = BridgeStringBuilderPool.Rent(out var warnings);
+            AppendNewAssemblies(types, assemblies, loaded, warnings);
+            var index = SortIndex(types);
+            return (index, BuildExactTypeLookup(index), assemblies, warnings.ToTrimmedString());
+        }
+
+        static bool AppendNewAssemblies(List<Type> types, HashSet<Assembly> known, IReadOnlyList<Assembly> loaded, StringBuilder warnings)
+        {
+            var added = false;
+            foreach (var assembly in loaded)
+            {
+                if (assembly.IsDynamic || !known.Add(assembly))
+                    continue;
+
+                added = true;
+                AppendAssemblyTypes(types, assembly, warnings);
+            }
+
+            return added;
         }
 
         static void AppendAssemblyTypes(List<Type> types, Assembly assembly, StringBuilder warnings)

@@ -1,12 +1,14 @@
 #nullable enable
 
 using System;
+using System.Collections;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using Conduit;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 public sealed class ReflectionMatchingTests
 {
@@ -247,6 +249,32 @@ public sealed class ReflectionMatchingTests
         Assert.That(ConduitReflect.Types(name), Is.EqualTo(new[] { first }));
         var second = module.DefineType(name + "_Second", TypeAttributes.Public).CreateType();
         Assert.That(ConduitReflect.Types(name), Is.EquivalentTo(new[] { first, second }));
+    }
+
+    [UnityTest]
+    public IEnumerator WideSearchIncludesTypesAddedAfterIndexing()
+    {
+        var name = "ConduitWide_" + Guid.NewGuid().ToString("N");
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run).DefineDynamicModule(name);
+        var args = new[] { "fields", string.Empty, name };
+        AddType("First");
+        var first = ReflectionTool.ReflectAsync(args);
+        while (!first.IsCompleted)
+            yield return null;
+        Assert.That(first.Result.return_value, Does.Contain(name + "First"));
+
+        AddType("Second");
+        var next = ReflectionTool.ReflectAsync(args);
+        while (!next.IsCompleted)
+            yield return null;
+        Assert.That(next.Result.return_value, Does.Contain(name + "First").And.Contain(name + "Second"));
+
+        void AddType(string suffix)
+        {
+            var type = module.DefineType(name + suffix, TypeAttributes.Public);
+            type.DefineField(name, typeof(int), FieldAttributes.Public);
+            type.CreateType();
+        }
     }
 
     [TestCase("rSt.Escaped.@event")]

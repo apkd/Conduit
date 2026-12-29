@@ -1,41 +1,70 @@
 #nullable enable
 
 using System;
-using System.Collections;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Reflection;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Conduit
 {
     static partial class ReflectionQueryEngine
     {
-        internal static WideMemberIndex GetWideMemberIndex(
-            IReadOnlyList<Type> types,
-            ReflectMemberKind kind,
-            bool accessorsOnly = false)
+        static IEnumerable<(ReflectMemberKind Kind, bool AccessorsOnly)> WideIndexKeys(
+            ReflectMemberKind kind, MemberQuery query)
+        {
+            if (kind is ReflectMemberKind.None or ReflectMemberKind.Field)
+                yield return (ReflectMemberKind.Field, false);
+            if (kind is ReflectMemberKind.None or ReflectMemberKind.Property)
+                yield return (ReflectMemberKind.Property, false);
+            if (kind is ReflectMemberKind.None or ReflectMemberKind.Method)
+            {
+                yield return (ReflectMemberKind.Method, false);
+                if (query.IncludesAccessors)
+                    yield return (ReflectMemberKind.Method, true);
+            }
+            if (kind is ReflectMemberKind.None or ReflectMemberKind.Constructor)
+                yield return (ReflectMemberKind.Constructor, false);
+        }
+
+        static bool HasWideMemberIndexes(ReflectMemberKind kind, MemberQuery query)
         {
             lock (IndexLock)
+                foreach (var key in WideIndexKeys(kind, query))
+                    if (!wideIndexes.ContainsKey(key))
+                        return false;
+            return true;
+        }
+
+        static WideMemberIndex GetWideMemberIndex(
+            IReadOnlyList<Type> types,
+            ReflectMemberKind kind,
+            bool accessorsOnly)
+        {
+            var key = (kind, accessorsOnly);
+            lock (IndexLock)
+                if (wideIndexes.TryGetValue(key, out var cached))
+                    return cached;
+
+            // Share cold builds without blocking assembly loads or unrelated queries on IndexLock.
+            lock (WideBuildLock)
             {
                 while (true)
                 {
-                    if (TryGetCachedWideMemberIndex(kind, accessorsOnly, out var cached))
-                        return cached;
+                    lock (IndexLock)
+                    {
+                        if (wideIndexes.TryGetValue(key, out var cached))
+                            return cached;
+                        types = cachedIndex ?? types;
+                    }
 
-                    var currentTypes = cachedIndex ?? types;
-                    var built = new WideMemberIndex(
-                        BuildWideMemberIndex(currentTypes, kind, accessorsOnly)
-                    );
-                    // reflecting metadata can load another assembly and replace the type index reentrantly.
-                    if (!ReferenceEquals(currentTypes, cachedIndex))
-                        continue;
+                    var built = new WideMemberIndex(BuildWideMemberIndex(types, kind, accessorsOnly));
+                    lock (IndexLock)
+                    {
+                        if (!ReferenceEquals(types, cachedIndex))
+                            continue;
 
-                    SetCachedWideMemberIndex(kind, accessorsOnly, built);
-                    return built;
+                        wideIndexes.Add(key, built);
+                        return built;
+                    }
                 }
             }
         }
@@ -51,11 +80,11 @@ namespace Conduit
             for (var position = 0; position < types.Count; position++)
             {
                 var type = types[position];
-                var assemblyName = GetTypeSearchInfo(types, position).AssemblyName;
-                if (currentAssemblyName != assemblyName)
+                var info = GetTypeSearchInfo(types, position);
+                if (currentAssemblyName != info.AssemblyName)
                 {
                     FlushSegment();
-                    currentAssemblyName = assemblyName;
+                    currentAssemblyName = info.AssemblyName;
                 }
 
                 var groupStart = members.Count;
@@ -103,6 +132,14 @@ namespace Conduit
                         throw new ArgumentOutOfRangeException(nameof(kind));
                 }
 
+                if (members.Count == groupStart)
+                    continue;
+
+                // Cached searches rank types and match constructors by short name on the main thread.
+                info = typeSearchInfoCache.GetOrAdd(type, info);
+                if (kind == ReflectMemberKind.Constructor && (info.IsGenericType || info.IsNested))
+                    info.ShortDisplayName(type);
+
                 members.Sort(
                     groupStart,
                     members.Count - groupStart,
@@ -143,109 +180,23 @@ namespace Conduit
                     members.Add(new(declaringType, value));
         }
 
-        static bool TryGetCachedWideMemberIndex(
-            ReflectMemberKind kind,
-            bool accessorsOnly,
-            out WideMemberIndex members)
-        {
-            WideMemberIndex? cached = (kind, accessorsOnly) switch
-            {
-                (ReflectMemberKind.Field, false) => wideFieldIndex,
-                (ReflectMemberKind.Property, false) => widePropertyIndex,
-                (ReflectMemberKind.Method, false) => wideMethodIndex,
-                (ReflectMemberKind.Method, true) => wideAccessorIndex,
-                (ReflectMemberKind.Constructor, false) => wideConstructorIndex,
-                _ => null,
-            };
-            members = cached!;
-            return cached != null;
-        }
-
-        static void SetCachedWideMemberIndex(
-            ReflectMemberKind kind,
-            bool accessorsOnly,
-            WideMemberIndex members)
-        {
-            if (accessorsOnly)
-            {
-                wideAccessorIndex = members;
-                return;
-            }
-
-            switch (kind)
-            {
-                case ReflectMemberKind.Field:
-                    wideFieldIndex = members;
-                    break;
-                case ReflectMemberKind.Property:
-                    widePropertyIndex = members;
-                    break;
-                case ReflectMemberKind.Method:
-                    wideMethodIndex = members;
-                    break;
-                case ReflectMemberKind.Constructor:
-                    wideConstructorIndex = members;
-                    break;
-            }
-        }
-
-        static void InvalidateWideMemberIndexes()
-        {
-            wideFieldIndex = null;
-            widePropertyIndex = null;
-            wideMethodIndex = null;
-            wideAccessorIndex = null;
-            wideConstructorIndex = null;
-        }
-
         static void ExtendWideMemberIndexes(
             IReadOnlyList<Type> addedTypes,
             IReadOnlyList<Type> expectedTypeIndex)
         {
-            if (wideFieldIndex == null
-                && widePropertyIndex == null
-                && wideMethodIndex == null
-                && wideAccessorIndex == null
-                && wideConstructorIndex == null)
-                return;
-
-            var fields = wideFieldIndex == null
-                ? null
-                : BuildWideMemberIndex(addedTypes, ReflectMemberKind.Field);
-            var properties = widePropertyIndex == null
-                ? null
-                : BuildWideMemberIndex(addedTypes, ReflectMemberKind.Property);
-            var methods = wideMethodIndex == null
-                ? null
-                : BuildWideMemberIndex(addedTypes, ReflectMemberKind.Method);
-            var accessors = wideAccessorIndex == null
-                ? null
-                : BuildWideMemberIndex(
-                    addedTypes,
-                    ReflectMemberKind.Method,
-                    accessorsOnly: true
-                );
-            var constructors = wideConstructorIndex == null
-                ? null
-                : BuildWideMemberIndex(addedTypes, ReflectMemberKind.Constructor);
-
-            // metadata inspection can load another assembly reentrantly; its handler owns the newer indexes.
-            if (!ReferenceEquals(expectedTypeIndex, cachedIndex))
+            foreach (var (key, index) in wideIndexes)
             {
-                InvalidateWideMemberIndexes();
-                return;
-            }
+                var segments = BuildWideMemberIndex(addedTypes, key.Kind, key.AccessorsOnly);
+                // Metadata inspection can load another assembly reentrantly.
+                if (!ReferenceEquals(expectedTypeIndex, cachedIndex))
+                {
+                    wideIndexes.Clear();
+                    return;
+                }
 
-            if (fields is { Length: > 0 })
-                wideFieldIndex!.AddSegments(fields);
-            if (properties is { Length: > 0 })
-                widePropertyIndex!.AddSegments(properties);
-            if (methods is { Length: > 0 })
-                wideMethodIndex!.AddSegments(methods);
-            if (accessors is { Length: > 0 })
-                wideAccessorIndex!.AddSegments(accessors);
-            if (constructors is { Length: > 0 })
-                wideConstructorIndex!.AddSegments(constructors);
+                if (segments.Length > 0)
+                    index.AddSegments(segments);
+            }
         }
 
         internal static int CompareWideMemberEntries(

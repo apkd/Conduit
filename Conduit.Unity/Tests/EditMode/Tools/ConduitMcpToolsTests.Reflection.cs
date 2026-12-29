@@ -29,6 +29,18 @@ public sealed partial class ConduitMcpToolsTests
         Assert.That(command, Is.EqualTo(BridgeCommandKind.Reflect));
     }
 
+    [UnityTest]
+    public IEnumerator ReflectIndex_BuiltOnAWorkerMatchesTheMainThread()
+    {
+        var loaded = new List<Assembly>(ScriptAssemblies.Loaded);
+        var build = Task.Run(() => ReflectionQueryEngine.BuildIndex(loaded));
+        while (!build.IsCompleted)
+            yield return null;
+
+        var expected = ReflectionQueryEngine.BuildIndex(out _);
+        Assert.That(build.Result!.Value.Index.SequenceEqual(expected), Is.True);
+    }
+
     [Test]
     public void ReflectTypes_SearchesByTypeNameAndKind()
     {
