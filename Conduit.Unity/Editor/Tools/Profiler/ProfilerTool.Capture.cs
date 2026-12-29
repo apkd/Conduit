@@ -60,8 +60,9 @@ namespace Conduit
                     ProfilerDriver.enabled = true;
 
                     var deadlineUtc = DateTime.UtcNow + BuildCaptureTimeout(frames);
+                    // Unity records one frame per pass of its main loop, so an idle Editor needs a wake for each
                     while (CountAvailableFrames() < frames && DateTime.UtcNow < deadlineUtc)
-                        await Task.Delay(50);
+                        await EditorWake.NextUpdateAsync();
 
                     await StopRecordingAsync();
                     capturedFrames = CountAvailableFrames();

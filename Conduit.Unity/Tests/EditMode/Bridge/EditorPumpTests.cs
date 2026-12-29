@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections;
+using System.Threading.Tasks;
 using Conduit;
 using NUnit.Framework;
 using UnityEditor;
@@ -12,6 +13,34 @@ public sealed class EditorPumpTests
     [Test]
     public void WorkersCanWakeAnIdleEditor()
         => Assert.That(EditorWake.signalTick, Is.Not.Null, "Unity changed `EditorApplication.SignalTick` or how it marks thread-safe methods.");
+
+    [UnityTest]
+    public IEnumerator NextUpdateContinuesInsideTheUpdate()
+    {
+        var updates = 0;
+        // runs after the connection's handler, which completes the wait
+        EditorPump.Update += Count;
+        try
+        {
+            var wait = CountUpdatesUntilResumed();
+            while (!wait.IsCompleted)
+                yield return null;
+            Assert.That(wait.Result, Is.Zero, "The waiting code ran after the update, so it lost a pass of Unity's main loop.");
+        }
+        finally
+        {
+            EditorPump.Update -= Count;
+        }
+
+        void Count() => updates++;
+
+        async Task<int> CountUpdatesUntilResumed()
+        {
+            var before = updates;
+            await EditorWake.NextUpdateAsync();
+            return updates - before;
+        }
+    }
 
     [UnityTest]
     public IEnumerator HandlersKeepRunningWhenOthersThrow([Values] bool aheadOfThePump)

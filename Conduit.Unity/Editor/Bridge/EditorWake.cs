@@ -45,19 +45,17 @@ namespace Conduit
         {
             Signal();
             // share the permanent update pump instead of modifying Unity's delegate field for each repaint
-            return (nextUpdate ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            return (nextUpdate ??= new()).Task;
         }
 
         internal static void OnEditorUpdate()
         {
             Volatile.Write(ref signalled, 0);
             Volatile.Write(ref lastUpdate, System.Diagnostics.Stopwatch.GetTimestamp());
-            if (nextUpdate == null)
-                return;
-
-            nextUpdate.SetResult(true);
+            // the waiting code continues here, and can already wait for the update after this one
+            var waiting = nextUpdate;
             nextUpdate = null;
-            Signal(); // the waiting code can miss this pass of the main loop
+            waiting?.SetResult(true);
         }
     }
 }
