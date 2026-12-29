@@ -107,12 +107,6 @@ namespace Conduit
             }
 
             builder.AppendLine($"Sample thread: {thread}; available frames: {available}/{frames.Count}; missing: {frames.Count - available}");
-            builder.AppendLine(mode == "gc_kb"
-                ? "Per-frame GC totals, KB. Absent samples count as zero; missing frames are excluded."
-                : "Per-frame inclusive totals, ms. Absent samples count as zero; missing frames are excluded.");
-            if (thread == "all_workers")
-                builder.AppendLine("Worker CPU is summed across threads; it is not elapsed frame time.");
-            builder.AppendLine("p95 uses nearest rank. Paths are measured separately; parent and child totals overlap.");
 
             var ranked = new List<RangeSample>();
             foreach (var sample in samples.Values)

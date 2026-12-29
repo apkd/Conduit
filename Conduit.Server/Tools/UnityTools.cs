@@ -496,7 +496,10 @@ public sealed class UnityTools
     [McpServerTool(Name = CMD.ProfilerOverview, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         """
-        Summarizes captured frames and sample costs: mean, p95, maximum, and worst-frame references.
+        Summarizes captured frames and sample costs: mean, p95 (nearest rank), maximum, and worst-frame references.
+        Totals are inclusive and per frame: ms for `cpu_ms`, KB for `gc_kb`. A frame without the sample counts as zero.
+        Each path is measured separately, so parent and child totals overlap.
+        `all_workers` sums CPU time across threads; it is not elapsed frame time.
         """
     )]
     public static Task<CallToolResult> ProfilerOverview(
@@ -520,6 +523,9 @@ public sealed class UnityTools
         """
         Browses a captured frame. Open a row for submitting scopes and completion details;
         follow calls or invocation references through `root` for individual timings and recorded evidence.
+        Job flows are followed within the frame and its neighbours only.
+        Job execution comes from recorded BeginJob/EndJob scopes; `unclassified` is other work or waiting.
+        Execution samples show full sample durations, not a critical path. Flow endpoint times are those of the enclosing samples.
         """
     )]
     public static Task<CallToolResult> ProfilerBrowse(

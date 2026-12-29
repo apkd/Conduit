@@ -228,6 +228,16 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void ProfilerOverview_ThreadLabelsCollapseRunsOfWorkers()
+    {
+        var labels = ProfilerThreadLabels.FormatThreadLabels(
+            new[] { "main", "worker0", "worker1", "worker2", "worker3", "worker5", "worker6", "worker8" }
+        );
+
+        Assert.That(labels, Is.EqualTo("main, worker0..worker3, worker5, worker6, worker8"));
+    }
+
+    [Test]
     public void ProfilerOverview_InterestingSampleFilterSkipsContainersAndNoise()
     {
         Assert.That(

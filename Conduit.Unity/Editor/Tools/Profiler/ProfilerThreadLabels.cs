@@ -94,7 +94,31 @@ namespace Conduit
             foreach (var label in labels)
                 sorted.Add(label);
             sorted.Sort(CompareThreadLabels);
-            return sorted.Count == 0 ? "none" : string.Join(", ", sorted);
+            if (sorted.Count == 0)
+                return "none";
+
+            using var pooledBuilder = ConduitPool.GetStringBuilder(out var builder);
+            for (var index = 0; index < sorted.Count; index++)
+            {
+                // a machine with 32 cores would list 31 workers one by one
+                var last = index;
+                while (last + 1 < sorted.Count
+                       && TryParseWorkerLabel(sorted[last], out var worker)
+                       && TryParseWorkerLabel(sorted[last + 1], out var next)
+                       && next == worker + 1)
+                    last++;
+
+                if (index > 0)
+                    builder.Append(", ");
+                builder.Append(sorted[index]);
+                if (last - index < 2)
+                    continue;
+
+                builder.Append("..").Append(sorted[last]);
+                index = last;
+            }
+
+            return builder.ToString();
         }
 
         static int CompareThreadLabels(string left, string right)

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel;
@@ -54,7 +55,7 @@ namespace Conduit
             }
             if (groups.Count > 0)
             {
-                builder.AppendLine("Submitted from (recorded Begin scope; CPU sums the selected invocations):");
+                builder.AppendLine("Submitted from:");
                 builder.AppendLine("calls  job_cpu_ms  longest_ms  calls_reference  source_reference  scope");
                 var ordered = new List<SubmissionGroup>(groups.Values);
                 ordered.Sort((left, right) => right.CpuMs.CompareTo(left.CpuMs));
@@ -70,10 +71,9 @@ namespace Conduit
                 }
                 AppendOmitted(builder, ordered.Count, limit);
             }
-            builder.Append("Flow coverage:");
-            foreach (var entry in coverage)
-                builder.Append($" {entry.Key}={entry.Value};");
-            builder.AppendLine(" lookup limited to this frame and its available neighbours.");
+            builder.Append("Flow coverage: ")
+                .AppendJoin("; ", coverage.Select(static entry => $"{entry.Key}={entry.Value}"))
+                .AppendLine();
             AppendCompletion(builder, reader, calls, limit);
         }
 
@@ -187,7 +187,7 @@ namespace Conduit
                 missingEnds += hasEnd ? 0 : 1;
             }
             points.Sort((left, right) => left.Point.StartNs.CompareTo(right.Point.StartNs));
-            builder.AppendLine("Recorded flow endpoints (this frame and neighbours; times describe enclosing samples, not event timestamps):");
+            builder.AppendLine("Recorded flow endpoints:");
             builder.AppendLine("flow  event  unity_frame  thread  start_ms  duration_ms  reference  scope");
             for (var index = 0; index < Math.Min(limit, points.Count); index++)
             {
@@ -282,7 +282,6 @@ namespace Conduit
                 execution += executionNs / 1_000_000.0;
             }
             builder.AppendLine($"Completion totals ({completions.Count} scopes inside selection), ms: elapsed={ProfilerValueFormatter.FormatNumber(duration)}; recorded_idle={ProfilerValueFormatter.FormatNumber(idle)}; main_thread_jobs={ProfilerValueFormatter.FormatNumber(execution)}; unclassified={ProfilerValueFormatter.FormatNumber(Math.Max(0, duration - idle - execution))}");
-            builder.AppendLine("Job execution uses recorded BeginJob/EndJob scopes; unclassified includes other work or waits.");
             if (unresolvedFlows > 0)
                 builder.AppendLine($"Completion flows with ambiguous or missing execution: {unresolvedFlows}.");
             if (linked.Count == 0)
@@ -292,7 +291,7 @@ namespace Conduit
             }
             var relatedCalls = new List<SampleCall>(linked.Values);
             relatedCalls.Sort((left, right) => right.DurationMs.CompareTo(left.DurationMs));
-            builder.AppendLine("Execution samples sharing a recorded completion flow (full sample durations; not a critical-path estimate):");
+            builder.AppendLine("Execution samples sharing a recorded completion flow:");
             foreach (var call in relatedCalls.GetRange(0, Math.Min(limit, relatedCalls.Count)))
                 builder.AppendLine($"{reader.Reference(call)}  {call.Thread.Label}  {ProfilerValueFormatter.FormatNumber(call.DurationMs)} ms  {ProfilerValueFormatter.FormatSampleName(call.Name)}");
             AppendOmitted(builder, relatedCalls.Count, limit);
