@@ -13,6 +13,7 @@ namespace Conduit
 #endif
     static partial class ReflectionMemberFormatter
     {
+        internal const string NativeStubSuffix = "_Injected";
         static readonly ConcurrentDictionary<MemberInfo, string> memberSignatureCache = new();
 
         internal static MemberDisplay FormatMemberMatch(MemberMatch match)
@@ -25,9 +26,15 @@ namespace Conduit
                 FormatMemberSignature(match),
                 match.MatchRank,
                 method != null && MethodDetourSupport.GetUnsupportedReason(method) != null,
-                method is MethodInfo methodInfo && IsExtern(methodInfo)
+                method is MethodInfo methodInfo && IsExtern(methodInfo),
+                IsNativeStub(match.Member)
             );
         }
+
+        /// <summary>Unity generates one for most engine methods: <c>extern</c> on Mono, a call through a function pointer on CoreCLR.</summary>
+        internal static bool IsNativeStub(MemberInfo member)
+            => member is MethodInfo { IsStatic: true, IsPublic: false }
+               && member.Name.EndsWith(NativeStubSuffix, StringComparison.Ordinal);
 
         static string FormatMemberSignature(MemberMatch match)
             => FormatMemberSignature(match.Member);
@@ -305,7 +312,7 @@ namespace Conduit
                 : string.Compare(left.Signature, right.Signature, StringComparison.Ordinal);
         }
 
-        static int CompareMemberMatches(MemberMatch left, MemberMatch right)
+        internal static int CompareMemberMatches(MemberMatch left, MemberMatch right)
         {
             var rank = left.MatchRank.CompareTo(right.MatchRank);
             if (rank != 0)

@@ -210,6 +210,34 @@ public sealed class ReflectionMatchingTests
     }
 
     [Test]
+    public void WideSearchTruncatesOverloadsInSignatureOrder()
+    {
+        var name = "Overloads_" + Guid.NewGuid().ToString("N");
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);
+        var type = assembly.DefineDynamicModule(name).DefineType(name, TypeAttributes.Public);
+        // Emit more overloads than fit in the reply, in a different order from their signatures.
+        for (var mask = 0; mask < 256; mask++)
+        {
+            var parameters = Enumerable.Range(0, 8)
+                .Select(bit => (mask & (1 << bit)) == 0 ? typeof(int) : typeof(bool))
+                .ToArray();
+            type.DefineMethod(name, MethodAttributes.Public | MethodAttributes.Static, typeof(void), parameters)
+                .GetILGenerator().Emit(OpCodes.Ret);
+        }
+        type.CreateType();
+
+        var all = Signatures(name);
+        var limited = Signatures(string.Empty);
+        Assert.That(limited, Is.Not.Empty);
+        Assert.That(limited.Length, Is.LessThan(all.Length));
+        Assert.That(limited, Is.EqualTo(all.Take(limited.Length)));
+
+        string[] Signatures(string target) =>
+            ReflectionTool.Reflect(new[] { "methods", target, name }).return_value!
+                .Split('\n').Where(line => line.Contains(name + "(")).ToArray();
+    }
+
+    [Test]
     public void TypesOfDynamicAssembliesAreFoundOnceTheyExist()
     {
         string name = "ConduitDynamic_" + Guid.NewGuid().ToString("N");

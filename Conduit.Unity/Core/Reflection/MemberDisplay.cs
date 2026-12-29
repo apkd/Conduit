@@ -13,6 +13,7 @@ namespace Conduit
         internal readonly int MatchRank;
         internal readonly bool IsDetourIncompatible;
         internal readonly bool IsExtern;
+        internal readonly bool IsNativeStub;
 
         internal MemberDisplay(
             Type declaringType,
@@ -21,7 +22,8 @@ namespace Conduit
             string signature,
             int matchRank,
             bool isDetourIncompatible,
-            bool isExtern)
+            bool isExtern,
+            bool isNativeStub)
         {
             DeclaringType = declaringType;
             Kind = kind;
@@ -30,6 +32,7 @@ namespace Conduit
             MatchRank = matchRank;
             IsDetourIncompatible = isDetourIncompatible;
             IsExtern = isExtern;
+            IsNativeStub = isNativeStub;
         }
     }
 }

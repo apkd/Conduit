@@ -147,6 +147,41 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
+    public void ReflectMethods_HideManyNativeStubsUnlessAskedFor([Values("ConduitReflectStubFixture", "")] string type)
+    {
+        var hidden = ReflectionTool.Reflect(new[] { "methods", type, "ConduitStub" }).return_value!;
+        Assert.That(hidden, Does.Contain("ConduitStubNeighbour()"));
+        Assert.That(hidden, Does.Not.Contain("ConduitStub_Injected()"));
+        Assert.That(hidden, Does.Contain("Hidden: 5 native binding stubs"));
+
+        var listed = ReflectionTool.Reflect(new[] { "methods", type, "ConduitStub_Injected" }).return_value!;
+        Assert.That(listed, Does.Contain("Five_ConduitStub_Injected()"));
+        Assert.That(listed, Does.Not.Contain("Hidden:"));
+
+        var few = ReflectionTool.Reflect(new[] { "methods", type.Replace("Stub", "FewStubs"), "ConduitFewStub" }).return_value!;
+        Assert.That(few, Does.Contain("One_ConduitFewStub_Injected()"));
+        Assert.That(few, Does.Contain("ConduitFewStubNeighbour()"));
+        Assert.That(few, Does.Not.Contain("Hidden:"));
+    }
+
+    [Test]
+    public void ReflectTypes_HideManyGeneratedTypesUnlessAskedFor()
+    {
+        var hidden = ReflectionTool.Reflect(new[] { "types", "ConduitReflectGeneratedFixture", string.Empty }).return_value!;
+        Assert.That(hidden, Does.Contain("class ConduitReflectGeneratedFixture |"));
+        Assert.That(hidden, Does.Not.Contain("d__"));
+        Assert.That(hidden, Does.Contain("Hidden: 5 compiler-generated types"));
+
+        var listed = ReflectionTool.Reflect(new[] { "types", "ConduitReflectGeneratedFixture.<", string.Empty }).return_value!;
+        Assert.That(listed, Does.Contain("ConduitReflectGeneratedFixture.<Five>d__"));
+        Assert.That(listed, Does.Not.Contain("Hidden:"));
+
+        var few = ReflectionTool.Reflect(new[] { "types", "ConduitReflectFewGeneratedFixture", string.Empty }).return_value!;
+        Assert.That(few, Does.Contain("ConduitReflectFewGeneratedFixture.<One>d__"));
+        Assert.That(few, Does.Not.Contain("Hidden:"));
+    }
+
+    [Test]
     public void ReflectMethods_SummarizesManyExternOnlyIncompatibilities()
     {
         var scoped = ReflectionTool.Reflect(

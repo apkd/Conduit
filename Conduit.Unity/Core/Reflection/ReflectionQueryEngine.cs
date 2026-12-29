@@ -59,28 +59,47 @@ namespace Conduit
                 : null;
             var matches = new List<Type>(MaxTypeRows);
             var totalCount = 0;
-            var workerCount = GetParallelScanWorkerCount(index.Count);
-            if (workerCount == 1)
-                Scan(0, index.Count, matches, ref totalCount);
-            else
+            var generatedCount = 0;
+            var listGenerated = normalizedType.Contains('<');
+            ScanIndex();
+            // a few generated types are worth their rows, and so are all of them if nothing else matched
+            if (generatedCount > 0 && (generatedCount <= MaxListedNoiseRows || totalCount == 0))
             {
+                listGenerated = true;
+                generatedCount = 0;
+                ScanIndex();
+            }
+
+            void ScanIndex()
+            {
+                matches.Clear();
+                totalCount = 0;
+                var workerCount = GetParallelScanWorkerCount(index.Count);
+                if (workerCount == 1)
+                {
+                    Scan(0, index.Count, matches, ref totalCount, ref generatedCount);
+                    return;
+                }
+
                 // each worker owns a contiguous range so merging preserves the sorted index order.
                 var workerMatches = new List<Type>[workerCount];
-                var workerCounts = new int[workerCount];
+                var workerCounts = new (int Total, int Generated)[workerCount];
                 Parallel.For(0, workerCount, workerIndex =>
                 {
                     var localMatches = new List<Type>(MaxTypeRows);
                     var localCount = 0;
+                    var localGenerated = 0;
                     var start = (int)((long)index.Count * workerIndex / workerCount);
                     var end = (int)((long)index.Count * (workerIndex + 1) / workerCount);
-                    Scan(start, end, localMatches, ref localCount);
+                    Scan(start, end, localMatches, ref localCount, ref localGenerated);
                     workerMatches[workerIndex] = localMatches;
-                    workerCounts[workerIndex] = localCount;
+                    workerCounts[workerIndex] = (localCount, localGenerated);
                 });
 
                 for (var workerIndex = 0; workerIndex < workerCount; workerIndex++)
                 {
-                    totalCount += workerCounts[workerIndex];
+                    totalCount += workerCounts[workerIndex].Total;
+                    generatedCount += workerCounts[workerIndex].Generated;
                     var remaining = MaxTypeRows - matches.Count;
                     var localMatches = workerMatches[workerIndex];
                     var toCopy = Math.Min(remaining, localMatches.Count);
@@ -89,7 +108,7 @@ namespace Conduit
                 }
             }
 
-            void Scan(int start, int end, List<Type> destination, ref int count)
+            void Scan(int start, int end, List<Type> destination, ref int count, ref int generated)
             {
                 for (var indexPosition = start; indexPosition < end; indexPosition++)
                 {
@@ -105,6 +124,12 @@ namespace Conduit
                         && !(declaringTypes?.Contains(type)
                              ?? TypeDeclaresMatchingMember(type, mode.MemberKind, normalizedMember)))
                         continue;
+
+                    if (!listGenerated && GetTypeSearchInfo(index, indexPosition).Name.StartsWith('<'))
+                    {
+                        generated++;
+                        continue;
+                    }
 
                     count++;
                     if (destination.Count < MaxTypeRows)
@@ -128,6 +153,11 @@ namespace Conduit
                 AppendType(builder, matches[matchIndex]);
 
             AppendTruncation(builder, totalCount, MaxTypeRows, "types");
+            if (generatedCount > 0)
+            {
+                builder.AppendLine();
+                builder.AppendLine($"Hidden: {generatedCount} compiler-generated types. A `type` that contains `<` lists them.");
+            }
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 
@@ -199,6 +229,7 @@ namespace Conduit
         {
             var collector = new WideMemberCollector();
             AppendWideMemberMatches(collector, index, mode.MemberKind, memberQuery);
+            var hiddenStubs = collector.HideNativeStubs(memberQuery);
 
             var matches = collector.GetSortedMatches();
             var members = new List<MemberDisplay>(matches.Count);
@@ -252,6 +283,7 @@ namespace Conduit
             }
 
             AppendTruncation(builder, collector.TotalCount, MaxWideMemberRows, "members");
+            AppendHiddenNativeStubs(builder, hiddenStubs);
             return BridgeCommandResult.Success(builder.ToTrimmedString());
         }
 

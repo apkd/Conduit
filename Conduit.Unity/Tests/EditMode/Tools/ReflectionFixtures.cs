@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 interface ConduitReflectInterfaceFixture
@@ -124,6 +125,48 @@ sealed class ConduitReflectManyExternFixture
     static extern void ConduitExternFive();
 
     static T ConduitUnsupported<T>() => default!;
+}
+
+sealed class ConduitReflectStubFixture
+{
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void One_ConduitStub_Injected();
+
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void Two_ConduitStub_Injected();
+
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void Three_ConduitStub_Injected();
+
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void Four_ConduitStub_Injected();
+
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void Five_ConduitStub_Injected();
+
+    public void ConduitStubNeighbour() { }
+}
+
+sealed class ConduitReflectFewStubsFixture
+{
+    [DllImport("ConduitReflectMissingNativeLibrary")]
+    static extern void One_ConduitFewStub_Injected();
+
+    public void ConduitFewStubNeighbour() { }
+}
+
+sealed class ConduitReflectGeneratedFixture
+{
+    public IEnumerable<int> One() { yield return 1; }
+    public IEnumerable<int> Two() { yield return 2; }
+    public IEnumerable<int> Three() { yield return 3; }
+    public IEnumerable<int> Four() { yield return 4; }
+    public IEnumerable<int> Five() { yield return 5; }
+}
+
+sealed class ConduitReflectFewGeneratedFixture
+{
+    public IEnumerable<int> One() { yield return 1; }
 }
 
 sealed class ConduitReflectExactRankFixture

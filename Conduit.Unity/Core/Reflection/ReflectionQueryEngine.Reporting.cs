@@ -15,6 +15,8 @@ namespace Conduit
         const int MaxInlineExternCompatibilityAnnotations = 4;
         const string ExternDetourCompatibilityNote =
             "Note: `detour` cannot replace `extern` methods.";
+        // Unity generates a native stub for most engine methods, and the compiler a type for each lambda and iterator
+        const int MaxListedNoiseRows = 4;
 
         enum DetourCompatibilityDisplay : byte
         {
@@ -55,6 +57,18 @@ namespace Conduit
             if (containers.Count == 0)
                 return false;
 
+            var hiddenStubs = 0;
+            if (!ListsNativeStubs(memberQuery)
+                && allMembers.FindAll(static member => member.IsNativeStub).Count is > MaxListedNoiseRows and var stubs
+                && stubs < allMembers.Count)
+            {
+                hiddenStubs = stubs;
+                allMembers.RemoveAll(static member => member.IsNativeStub);
+                foreach (var (_, members) in containers)
+                    members.RemoveAll(static member => member.IsNativeStub);
+                containers.RemoveAll(static container => container.Members.Count == 0);
+            }
+
             var compatibilityDisplay = GetDetourCompatibilityDisplay(allMembers);
             var isFirst = true;
             foreach (var (label, members) in containers)
@@ -67,6 +81,7 @@ namespace Conduit
                 isFirst = false;
             }
 
+            AppendHiddenNativeStubs(builder, hiddenStubs);
             return true;
 
             void AppendContainer(Type containingType, string label)
@@ -82,6 +97,19 @@ namespace Conduit
 
         static void AppendHeader(StringBuilder builder, string title, int total, int shown)
             => builder.AppendLine($"{title}: {total} {(total == 1 ? "match" : "matches")}; showing {shown}.");
+
+        static bool ListsNativeStubs(MemberQuery query)
+            => query.Text.IndexOf(ReflectionMemberFormatter.NativeStubSuffix, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        static void AppendHiddenNativeStubs(StringBuilder builder, int count)
+        {
+            if (count == 0)
+                return;
+
+            builder.AppendLine();
+            builder.AppendLine($"Hidden: {count} native binding stubs (`*{ReflectionMemberFormatter.NativeStubSuffix}`). "
+                               + $"Add `{ReflectionMemberFormatter.NativeStubSuffix}` to `member` to list them.");
+        }
 
         static void AppendLoadWarning(StringBuilder builder, string loadWarning)
         {

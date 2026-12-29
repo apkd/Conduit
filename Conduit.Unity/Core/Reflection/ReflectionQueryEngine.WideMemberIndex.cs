@@ -266,13 +266,15 @@ namespace Conduit
         sealed class WideMemberCollector
         {
             readonly List<MemberMatch> matches = new(MaxWideMemberRows);
+            WideMemberCollector? nativeStubs;
 
             internal int TotalCount { get; private set; }
 
             internal void Add(MemberMatch match)
             {
-                TotalCount++;
-                AddCandidate(match);
+                var destination = ReflectionMemberFormatter.IsNativeStub(match.Member) ? nativeStubs ??= new() : this;
+                destination.TotalCount++;
+                destination.AddCandidate(match);
             }
 
             internal void MergeInto(WideMemberCollector destination)
@@ -280,6 +282,22 @@ namespace Conduit
                 destination.TotalCount += TotalCount;
                 foreach (var match in matches)
                     destination.AddCandidate(match);
+                nativeStubs?.MergeInto(destination.nativeStubs ??= new());
+            }
+
+            /// <summary>Lists the native stubs if the search is for them or found little else.</summary>
+            /// <returns>How many stay out of the result.</returns>
+            internal int HideNativeStubs(MemberQuery query)
+            {
+                if (nativeStubs is not { } stubs)
+                    return 0;
+
+                nativeStubs = null;
+                if (stubs.TotalCount > MaxListedNoiseRows && TotalCount > 0 && !ListsNativeStubs(query))
+                    return stubs.TotalCount;
+
+                stubs.MergeInto(this);
+                return 0;
             }
 
             void AddCandidate(MemberMatch match)
@@ -292,25 +310,42 @@ namespace Conduit
                     return;
                 }
 
-                if (ReflectionMemberFormatter.CompareMemberMatchesWithSignatures(
-                        match,
-                        matches[0]
-                    ) >= 0)
+                // Only the first MaxWideMemberRows form the heap. Overloads tied at the
+                // cutoff follow it so discarded groups never need their signatures read.
+                var cutoff = matches[0];
+                var rank = ReflectionMemberFormatter.CompareMemberMatches(match, cutoff);
+                if (rank > 0)
                     return;
+                if (rank == 0)
+                {
+                    matches.Add(match);
+                    return;
+                }
 
                 matches[0] = match;
                 SiftDown(0);
+                if (ReflectionMemberFormatter.CompareMemberMatches(cutoff, matches[0]) == 0)
+                    matches.Add(cutoff);
+                else
+                    TrimTies();
             }
 
             internal List<MemberMatch> GetSortedMatches()
             {
                 matches.Sort(ReflectionMemberFormatter.CompareMemberMatchesWithSignatures);
+                TrimTies();
                 return matches;
+            }
+
+            void TrimTies()
+            {
+                if (matches.Count > MaxWideMemberRows)
+                    matches.RemoveRange(MaxWideMemberRows, matches.Count - MaxWideMemberRows);
             }
 
             void BuildHeap()
             {
-                for (var index = matches.Count / 2 - 1; index >= 0; index--)
+                for (var index = MaxWideMemberRows / 2 - 1; index >= 0; index--)
                     SiftDown(index);
             }
 
@@ -319,21 +354,15 @@ namespace Conduit
                 while (true)
                 {
                     var left = index * 2 + 1;
-                    if (left >= matches.Count)
+                    if (left >= MaxWideMemberRows)
                         return;
 
                     var right = left + 1;
-                    var worse = right < matches.Count
-                                && ReflectionMemberFormatter.CompareMemberMatchesWithSignatures(
-                                    matches[right],
-                                    matches[left]
-                                ) > 0
+                    var worse = right < MaxWideMemberRows
+                                && ReflectionMemberFormatter.CompareMemberMatches(matches[right], matches[left]) > 0
                         ? right
                         : left;
-                    if (ReflectionMemberFormatter.CompareMemberMatchesWithSignatures(
-                            matches[worse],
-                            matches[index]
-                        ) <= 0)
+                    if (ReflectionMemberFormatter.CompareMemberMatches(matches[worse], matches[index]) <= 0)
                         return;
 
                     (matches[index], matches[worse]) = (matches[worse], matches[index]);
