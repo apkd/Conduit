@@ -15,6 +15,9 @@ namespace Conduit
     static class EditorWake
     {
         internal static readonly Action? signalTick = FindSignalTick();
+        static readonly Action? runDelayedCalls = typeof(EditorApplication)
+            .GetMethod("Internal_CallDelayFunctions", BindingFlags.Static | BindingFlags.NonPublic, null, Type.EmptyTypes, null)
+            ?.CreateDelegate(typeof(Action)) as Action;
         static int signalled;
         static long lastUpdate = System.Diagnostics.Stopwatch.GetTimestamp();
         static TaskCompletionSource<bool>? nextUpdate;
@@ -38,6 +41,19 @@ namespace Conduit
         {
             if (Interlocked.Exchange(ref signalled, 1) == 0)
                 signalTick?.Invoke();
+        }
+
+        /// <summary>Runs the handlers in <see cref="EditorApplication.delayCall"/>. An idle Editor can leave them waiting for good.</summary>
+        internal static void RunDelayedCalls()
+        {
+            try
+            {
+                runDelayedCalls?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
+            }
         }
 
         /// <summary>Waits for the next update. An idle Editor runs it right away.</summary>

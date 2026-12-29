@@ -172,16 +172,16 @@ public sealed partial class ConduitMcpToolsTests
     }
 
     [Test]
-    public void ReimportSettlement_WaitsForIdleSettleWindow()
+    public void ReimportSettlement_WaitsForDelayedCallsAndQuietUpdates()
     {
-        Assert.That(ConduitToolRunner.ReimportIdleSettleUpdates, Is.EqualTo(8));
+        const int quiet = ConduitToolRunner.ReimportIdleSettleUpdates;
 
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(false, false, false, 8), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, true, false, 8), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, true, 8), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, 0), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, 7), Is.True);
-        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, 8), Is.False);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(false, false, false, true, quiet), Is.True);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, true, false, true, quiet), Is.True);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, true, true, quiet), Is.True);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, false, quiet), Is.True);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, true, quiet - 1), Is.True);
+        Assert.That(ConduitToolRunner.ShouldWaitForReimportIdle(true, false, false, true, quiet), Is.False);
     }
 
     [TestCase("Assets/Example.cs", false, true)]

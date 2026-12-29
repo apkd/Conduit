@@ -35,6 +35,7 @@ namespace Conduit
         BridgeCommandKind commandKind;
         bool hooksInstalled;
         bool refreshReturned;
+        bool delayedCallsRan;
         int idleUpdateCount;
         double? lockedSince;
         ListRequest? packageResolution;
@@ -169,10 +170,11 @@ namespace Conduit
         internal static string BuildPlayModeDiagnostic(string commandType = BridgeCommandTypes.RefreshAssetDatabase)
             => $"Cannot run `{commandType}` in Play Mode. Call `editmode` first.";
 
-        internal static bool ShouldWaitForIdle(bool refreshReturned, bool isCompiling, bool isUpdating, int idleUpdateCount)
+        internal static bool ShouldWaitForIdle(bool refreshReturned, bool isCompiling, bool isUpdating, bool delayedCallsRan, int idleUpdateCount)
             => !refreshReturned
                || isCompiling
                || isUpdating
+               || !delayedCallsRan
                || idleUpdateCount < IdleSettleUpdates;
 
         internal static bool IsCompilationInputAssetPath(string assetPath, bool isManagedAssembly)
@@ -351,6 +353,7 @@ namespace Conduit
             if (isCompiling || isUpdating)
             {
                 idleUpdateCount = 0;
+                delayedCallsRan = false;
                 if (!isCompiling || !ScriptCompilation.IsLocked)
                     lockedSince = null;
                 else if (EditorApplication.timeSinceStartup - (lockedSince ??= EditorApplication.timeSinceStartup) > LockedReloadSeconds)
@@ -358,11 +361,20 @@ namespace Conduit
                 return;
             }
 
-            if (countIdleUpdate && idleUpdateCount < IdleSettleUpdates)
+            if (countIdleUpdate && !delayedCallsRan)
+            {
+                // the import left handlers in EditorApplication.delayCall, and one of them can start the next import
+                EditorWake.RunDelayedCalls();
+                delayedCallsRan = true;
+            }
+            else if (countIdleUpdate && idleUpdateCount < IdleSettleUpdates)
                 idleUpdateCount++;
 
-            if (ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, idleUpdateCount))
+            if (ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, delayedCallsRan, idleUpdateCount))
+            {
+                EditorWake.Signal(); // an idle Editor would spend most of a second on these updates
                 return;
+            }
 
             operation.Timings?.Split(BridgePhase.Settlement);
 
@@ -428,6 +440,7 @@ namespace Conduit
         void ResetSettlementState()
         {
             refreshReturned = false;
+            delayedCallsRan = false;
             idleUpdateCount = 0;
             lockedSince = null;
             packageResolution = null;

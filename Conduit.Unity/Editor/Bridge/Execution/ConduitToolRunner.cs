@@ -127,8 +127,8 @@ namespace Conduit
         internal static string BuildReimportPlayModeDiagnostic(string commandType = BridgeCommandTypes.RefreshAssetDatabase)
             => AssetImportMonitor.BuildPlayModeDiagnostic(commandType);
 
-        internal static bool ShouldWaitForReimportIdle(bool refreshReturned, bool isCompiling, bool isUpdating, int idleUpdateCount)
-            => AssetImportMonitor.ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, idleUpdateCount);
+        internal static bool ShouldWaitForReimportIdle(bool refreshReturned, bool isCompiling, bool isUpdating, bool delayedCallsRan, int idleUpdateCount)
+            => AssetImportMonitor.ShouldWaitForIdle(refreshReturned, isCompiling, isUpdating, delayedCallsRan, idleUpdateCount);
 
         internal static string FormatReimportedAssetFilenames(string? assetPathPayload)
             => AssetImportMonitor.FormatReimportedAssetFilenames(assetPathPayload);

@@ -31,7 +31,6 @@ namespace Conduit
 
         static readonly List<(Task Execution, SnippetApis Apis, CancellationToken Cancellation)> snippets = new();
         static readonly Action? tick = Bind<Action>(typeof(EditorApplication), "SignalTick");
-        static readonly Action? runDelayedCalls = Bind<Action>(typeof(EditorApplication), "Internal_CallDelayFunctions");
         static readonly Action? runQueuedFrame = Bind<Action>(typeof(EditorApplication), "UpdateSceneIfNeeded");
         static readonly Action? endFrame = Bind<Action>(typeof(Awaitable), "OnEndOfFrame");
         static readonly Action? runContinuations = Bind<Action>(SynchronizationContext.Current?.GetType(), "ExecuteTasks");
@@ -101,7 +100,7 @@ namespace Conduit
                 return;
 
             if (EditorApplication.delayCall != null && AnyUses(SnippetApis.DelayedCalls))
-                Run(runDelayedCalls);
+                EditorWake.RunDelayedCalls();
 
             var now = EditorApplication.timeSinceStartup;
             if (ticked)
