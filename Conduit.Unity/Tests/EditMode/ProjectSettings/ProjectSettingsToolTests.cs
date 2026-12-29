@@ -212,6 +212,44 @@ public sealed class ProjectSettingsToolTests
     }
 
     [Test]
+    public void GetReadsAGroupAloneLikeAmongAllGroups()
+    {
+        var all = ProjectSettingsRegistry.Build();
+        Assert.That(all.TopLevelGroups, Is.Not.Empty);
+        foreach (var group in all.TopLevelGroups)
+            Assert.That(Read(ProjectSettingsRegistry.Build(group), group), Is.EqualTo(Read(all, group)), group);
+
+        // a fixture group registers one key twice
+        static string Read(ProjectSettingsRegistry registry, string group)
+        {
+            try
+            {
+                return Execute(registry, "get", group);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return exception.Message;
+            }
+        }
+    }
+
+    [Test]
+    public void GetFindsASettingWithoutItsGroup()
+    {
+        var result = ProjectSettingsTool.Execute(
+            new PendingOperationState
+            {
+                RequestID = "project-settings-search",
+                CommandType = BridgeCommandTypes.ProjectSettings,
+                Target = "log shader compilation",
+                Args = new[] { "get" },
+            }
+        );
+
+        Assert.That(result, Does.Contain("graphics_settings.log_shader_compilation"));
+    }
+
+    [Test]
     public void RestoredSetConfirmsTheAppliedValueWithoutReplayingIt()
     {
         alphaValue = "already_changed";

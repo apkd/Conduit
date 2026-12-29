@@ -18,7 +18,14 @@ namespace Conduit
         static readonly string[] restartSettings = { "player_settings.active_input_handler", "player_settings.gc_incremental" };
 
         internal static string Execute(PendingOperationState operation)
-            => Execute(operation, ProjectSettingsRegistry.Build());
+        {
+            // a read that names its group needs none of the others, which take most of the time to collect
+            var group = ParseOperation(operation.Args.Length > 0 ? operation.Args[0] : null) == ProjectSettingsOperation.Get
+                ? ProjectSettingKey.Canonicalize(operation.Target ?? string.Empty).Split('.')[0]
+                : string.Empty;
+            var registry = group.Length > 0 ? ProjectSettingsRegistry.Build(group) : null;
+            return Execute(operation, registry is { Settings: { Count: > 0 } } ? registry : ProjectSettingsRegistry.Build());
+        }
 
         internal static string Execute(
             PendingOperationState operation,

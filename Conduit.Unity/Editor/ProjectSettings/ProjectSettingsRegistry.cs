@@ -19,6 +19,7 @@ namespace Conduit
         List<ProjectSetting>? distinctSettings;
         Dictionary<string, (ProjectSetting Setting, int Count)>? registrations;
         string[]? topLevelGroups;
+        string? group;
 
         internal IReadOnlyList<ProjectSetting> Settings => settings;
 
@@ -100,10 +101,24 @@ namespace Conduit
                     nameof(key)
                 );
 
+            if (!Includes(canonicalKey))
+                return;
+
             settings.Add(new(canonicalKey, read, set, add, remove, clearsOnRemove));
             distinctSettings = null;
             registrations = null;
             topLevelGroups = null;
+        }
+
+        /// <summary>False for a key outside the only group that this registry collects. Its provider can skip loading it.</summary>
+        internal bool Includes(string key)
+        {
+            if (group == null)
+                return true;
+
+            var canonicalKey = ProjectSettingKey.Canonicalize(key);
+            var separator = canonicalKey.IndexOf('.');
+            return canonicalKey.AsSpan(0, separator < 0 ? canonicalKey.Length : separator).SequenceEqual(group);
         }
 
         internal int CountRegistrations(string key)
@@ -159,9 +174,10 @@ namespace Conduit
             Array.Sort(topLevelGroups, StringComparer.Ordinal);
         }
 
-        internal static ProjectSettingsRegistry Build()
+        /// <param name="group">Collects the settings of one top-level group, which takes a fraction of the time.</param>
+        internal static ProjectSettingsRegistry Build(string? group = null)
         {
-            var registry = new ProjectSettingsRegistry();
+            var registry = new ProjectSettingsRegistry { group = group };
 
             // built-in and package providers share one discovery and failure-isolation path.
             foreach (var method in TypeCache.GetMethodsWithAttribute<ConduitProjectSettingsProviderAttribute>())

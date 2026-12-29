@@ -36,6 +36,9 @@ namespace Conduit
             string prefix,
             Func<string, string?>? mapPath = null)
         {
+            if (!registry.Includes(prefix))
+                return;
+
             var guids = AssetDatabase.FindAssets($"t:{type.Name}", assetsSearchFolders);
             var candidates = new List<(string Guid, Object Asset, string Name)>(guids.Length);
             var nameCounts = new Dictionary<string, int>(guids.Length, StringComparer.Ordinal);

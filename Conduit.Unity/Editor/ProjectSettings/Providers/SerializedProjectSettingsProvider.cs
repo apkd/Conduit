@@ -37,7 +37,7 @@ namespace Conduit
             string path,
             Func<string, string?>? mapPath = null)
         {
-            if (!File.Exists(path))
+            if (!registry.Includes(prefix) || !File.Exists(path))
                 return;
 
             if (LoadSettingsAsset(path) is not { } target)
@@ -62,7 +62,7 @@ namespace Conduit
             Action? save,
             Func<string, string?>? mapPath = null)
         {
-            if (target == null)
+            if (target == null || !registry.Includes(prefix))
                 return;
 
             using var serializedObject = new SerializedObject(target);

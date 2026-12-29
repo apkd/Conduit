@@ -14,7 +14,7 @@ namespace Conduit
         static void RegisterQualitySettings(ProjectSettingsRegistry registry)
         {
             const string path = "ProjectSettings/QualitySettings.asset";
-            if (!File.Exists(path))
+            if (!registry.Includes("quality_settings") || !File.Exists(path))
                 return;
 
             var catalog = ReadQualityCatalog(path);

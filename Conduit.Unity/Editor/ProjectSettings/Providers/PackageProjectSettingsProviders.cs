@@ -202,7 +202,8 @@ namespace Conduit
             Func<string, string?>? mapPath = null,
             bool requireProjectAssetForWrite = false)
         {
-            if (ProjectSettingsTypeResolver.Resolve(typeName)?.GetProperty(
+            if (!registry.Includes(prefix)
+                || ProjectSettingsTypeResolver.Resolve(typeName)?.GetProperty(
                     propertyName,
                     BindingFlags.Public
                     | BindingFlags.NonPublic
