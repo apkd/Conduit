@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -8,6 +9,10 @@ namespace Conduit;
 
 sealed partial class MethodCatalog
 {
+    // a script reload rewrites a few assemblies of several hundred
+    static readonly ConcurrentDictionary<string, (long Length, DateTime WriteTimeUtc, MethodTarget[] Methods)> readAssemblies =
+        new(StringComparer.OrdinalIgnoreCase);
+
     internal static MethodCatalog Create(IEnumerable<string> referencePaths)
     {
         var paths = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -45,6 +50,12 @@ sealed partial class MethodCatalog
             var methodCount = 0;
             try
             {
+                // stamped before reading, so a file rewritten meanwhile is read again next time
+                var file = new FileInfo(path);
+                var (length, writeTimeUtc) = (file.Length, file.LastWriteTimeUtc);
+                if (readAssemblies.TryGetValue(path, out var known) && (known.Length, known.WriteTimeUtc) == (length, writeTimeUtc))
+                    return known.Methods;
+
                 using var stream = File.OpenRead(path);
                 using var pe = new PEReader(stream);
                 if (!pe.HasMetadata)
@@ -97,6 +108,8 @@ sealed partial class MethodCatalog
                         unsupported
                     );
                 }
+
+                readAssemblies[path] = (length, writeTimeUtc, methods);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BadImageFormatException)
             {

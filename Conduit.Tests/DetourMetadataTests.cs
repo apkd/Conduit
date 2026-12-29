@@ -9,6 +9,44 @@ namespace Conduit;
 public sealed class DetourMetadataTests
 {
     [Test]
+    public async Task CatalogReadsOnlyChangedAssembliesAgain()
+    {
+        var directory = Directory.CreateTempSubdirectory("conduit-method-catalog-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "fixture.dll");
+            await Assert.That(Resolve("CatalogOwner.First")).IsNull();
+
+            Emit("public static class CatalogOwner { public static int First() => 1; }");
+            var first = Resolve("CatalogOwner.First");
+            await Assert.That(first).IsNotNull();
+            await Assert.That(Resolve("CatalogOwner.First")).IsSameReferenceAs(first);
+
+            Emit("public static class CatalogOwner { public static int First() => 1; public static int Second() => 2; }");
+            await Assert.That(Resolve("CatalogOwner.Second")).IsNotNull();
+
+            MethodTarget? Resolve(string selector) => MethodCatalog.Create([path]).Resolve(selector).Target;
+
+            void Emit(string source)
+            {
+                using var output = File.Create(path);
+                var emitted = CSharpCompilation.Create(
+                    "MethodCatalogFixture",
+                    [CSharpSyntaxTree.ParseText(source)],
+                    [CompilationMetadata.CreateReference(typeof(object).Assembly.Location)],
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                ).Emit(output);
+                if (!emitted.Success)
+                    throw new InvalidOperationException(string.Join("\n", emitted.Diagnostics));
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public async Task CatalogDescribesRequiredAbiShapes()
     {
         var catalog = MethodCatalog.Create([typeof(DetourMetadataTests).Assembly.Location]);
